@@ -571,9 +571,9 @@ launch_daemon() {
   [[ -x $exe ]] || return 0
   daemon_running "$exe" && return 0
   if command -v setsid >/dev/null 2>&1; then
-    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 || true
+    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 8>&- || true
   else
-    nohup "$exe" --background </dev/null >/dev/null 2>&1 &
+    nohup "$exe" --background </dev/null >/dev/null 2>&1 8>&- &
   fi
   for _ in {1..20}; do
     daemon_running "$exe" && break
@@ -587,9 +587,9 @@ launch_watcher() {
   local watch="$ext_dir/watch.sh"
   [[ -x $watch ]] || return 0
   if command -v setsid >/dev/null 2>&1; then
-    setsid -f "$watch" </dev/null >/dev/null 2>&1 || true
+    setsid -f "$watch" </dev/null >/dev/null 2>&1 8>&- || true
   else
-    nohup "$watch" </dev/null >/dev/null 2>&1 &
+    nohup "$watch" </dev/null >/dev/null 2>&1 8>&- &
   fi
 }
 

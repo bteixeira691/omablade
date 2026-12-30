@@ -200,6 +200,35 @@ STUB
   chmod 0755 "$path"
 }
 
+write_persistent_stub_binary() {
+  local path=$1 rundir=$2
+  mkdir -p "${path%/*}"
+  cat > "$path" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
+  if [[ -f "$rundir/running" ]]; then
+    printf '{"running":true}\n'
+  else
+    printf '{"running":false}\n'
+  fi
+  exit 0
+fi
+if [[ \${1:-} == --background ]]; then
+  mkdir -p "$rundir"
+  printf '%s\n' "\$\$" > "$rundir/pid"
+  : > "$rundir/running"
+  while true; do sleep 1; done
+fi
+if [[ \${1:-} == ctl && \${2:-} == quit ]]; then
+  if [[ -f "$rundir/pid" ]]; then kill "\$(cat "$rundir/pid")" 2>/dev/null || true; fi
+  rm -f "$rundir/running" "$rundir/pid"
+  exit 0
+fi
+exit 0
+STUB
+  chmod 0755 "$path"
+}
+
 write_stateful_stub_binary() {
   local path=$1 rundir=$2
   mkdir -p "${path%/*}"
@@ -1735,6 +1764,27 @@ SH
 }
 
 # 16. Bootstrap failures stop retrying and never overwrite unmanaged or modified files.
+test_bootstrap_lock() {
+  echo "== test 17: bootstrap lock is released before detached daemon"
+  new_case test17
+  new_home bootstrap-lock
+  local h marker pid
+  h=$CASE_HOME
+  marker="$CASE_DIR/lock-runtime"
+  write_persistent_stub_binary "$CASE_REPO/.build/switchblade" "$marker"
+  ctl_ok "$h" --bootstrap
+  [[ -f "$marker/running" ]] || fail "bootstrap did not start a persistent daemon"
+  pid="$(cat "$marker/pid" 2>/dev/null || true)"
+  if [[ -n $pid ]]; then PIDS+=("$pid"); fi
+  rm -f "$h/.local/share/applications/omablade.desktop"
+  ctl_ok "$h" --bootstrap
+  [[ -f "$h/.local/share/applications/omablade.desktop" ]] \
+    || fail "second bootstrap skipped while the daemon held the bootstrap lock"
+  if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+  rm -f "$marker/running" "$marker/pid"
+  echo "  ok"
+}
+
 test_bootstrap_safety() {
   echo "== test 16: bootstrap failure cooldown and ownership preservation"
   new_case test16
@@ -1882,6 +1932,7 @@ test_prebuilt_install
 test_menu_sync_status_doctor
 test_setup_hyprland
 test_bootstrap
+test_bootstrap_lock
 test_bootstrap_safety
 
 echo "All omablade-ctl ownership tests passed."
