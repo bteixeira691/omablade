@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "text_linux_atlas.h"
 #include "icon_linux_internal.h"
+#include "emoji_linux.h"
 #include "os_linux_desktop.h"
 #include <fontconfig/fontconfig.h>
 #include <ft2build.h>
@@ -28,6 +29,7 @@ typedef struct {
 struct Gui2LinuxIcon {
     FT_Library ft;
     FT_Face    emoji_face;
+    cairo_font_face_t *emoji_cairo;
     hb_font_t *emoji_hb;
     hb_buffer_t *emoji_buf;
     IconEntry  map[ICON_MAP_CAP];
@@ -54,7 +56,8 @@ static blood_f16x4 rgba8_to_p3_premul(const uint8_t rgba[4]) {
     return (blood_f16x4){ (_Float16)(pr * a), (_Float16)(pg * a), (_Float16)(pb * a), (_Float16)a };
 }
 
-static bool fc_find_emoji(char *out, size_t sz) {
+static bool fc_find_emoji(char *out, size_t sz, int *out_index) {
+    if (out_index) *out_index = 0;
     FcPattern *pat = FcNameParse((const FcChar8 *)"Noto Color Emoji");
     if (!pat) return false;
     FcConfigSubstitute(NULL, pat, FcMatchPattern);
@@ -66,6 +69,8 @@ static bool fc_find_emoji(char *out, size_t sz) {
         FcChar8 *file = NULL;
         if (FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && file) {
             snprintf(out, sz, "%s", (const char *)file);
+            int idx = 0;
+            if (out_index && FcPatternGetInteger(m, FC_INDEX, 0, &idx) == FcResultMatch && idx > 0) *out_index = idx;
             ok = true;
         }
         FcPatternDestroy(m);
@@ -81,12 +86,17 @@ Gui2LinuxIcon *gui2_linux_icon_create(void) {
     ic->pen_x = 1; ic->pen_y = 1; ic->shelf_h = 0; ic->dirty = false;
     if (FT_Init_FreeType(&ic->ft) == 0) {
         char epath[512] = { 0 };
-        if (fc_find_emoji(epath, sizeof(epath))) {
-            if (FT_New_Face(ic->ft, epath, 0, &ic->emoji_face) == 0) {
-                if (ic->emoji_face->num_fixed_sizes > 0) {
-                    FT_Select_Size(ic->emoji_face, 0);
+        int eidx = 0;
+        if (fc_find_emoji(epath, sizeof(epath), &eidx)) {
+            if (FT_New_Face(ic->ft, epath, (FT_Long)eidx, &ic->emoji_face) == 0) {
+                (void)sb_emoji_select_ft_size(ic->emoji_face, 128.0f, NULL);
+                if (FT_HAS_COLOR(ic->emoji_face) && FT_IS_SCALABLE(ic->emoji_face)) {
+                    ic->emoji_cairo = sb_emoji_cairo_face_from_file(epath, eidx);
                 }
                 ic->emoji_hb = hb_ft_font_create_referenced(ic->emoji_face);
+                if (ic->emoji_hb && FT_HAS_COLOR(ic->emoji_face)) {
+                    hb_ft_font_set_load_flags(ic->emoji_hb, FT_LOAD_COLOR);
+                }
                 ic->emoji_buf = hb_buffer_create();
             }
         }
@@ -98,6 +108,7 @@ void gui2_linux_icon_destroy(Gui2LinuxIcon *ic) {
     if (!ic) return;
     if (ic->emoji_buf) hb_buffer_destroy(ic->emoji_buf);
     if (ic->emoji_hb) hb_font_destroy(ic->emoji_hb);
+    if (ic->emoji_cairo) cairo_font_face_destroy(ic->emoji_cairo);
     if (ic->emoji_face) FT_Done_Face(ic->emoji_face);
     if (ic->ft) FT_Done_FreeType(ic->ft);
     free(ic->atlas);
@@ -509,7 +520,7 @@ bool gui2_linux_find_desktop_icon(const char *desktop_path, char *out, uint64_t 
     return find_desktop_icon(desktop_path, out, (size_t)out_sz);
 }
 
-static bool draw_emoji_ft(Gui2LinuxIcon *ic, cairo_t *cr, const uint8_t *utf8, uint32_t len, uint32_t px_w, uint32_t px_h) {
+static bool draw_emoji_ft(Gui2LinuxIcon *ic, cairo_t *cr, cairo_surface_t *surf, const uint8_t *utf8, uint32_t len, uint32_t px_w, uint32_t px_h) {
     if (!ic->emoji_face || len == 0) return false;
     FT_UInt gid = 0;
     // Shape with HarfBuzz first so ZWJ sequences (e.g. astronaut), skin tones, and flags pick their ligature glyph.
@@ -527,30 +538,7 @@ static bool draw_emoji_ft(Gui2LinuxIcon *ic, cairo_t *cr, const uint8_t *utf8, u
         gid = FT_Get_Char_Index(ic->emoji_face, cp);
     }
     if (!gid) return false;
-    if (FT_Load_Glyph(ic->emoji_face, gid, FT_LOAD_COLOR) != 0) return false;
-    if (FT_Render_Glyph(ic->emoji_face->glyph, FT_RENDER_MODE_NORMAL) != 0) return false;
-    FT_Bitmap *bm = &ic->emoji_face->glyph->bitmap;
-    if (bm->pixel_mode != FT_PIXEL_MODE_BGRA || bm->width == 0 || bm->rows == 0) return false;
-
-    cairo_surface_t *src = cairo_image_surface_create_for_data(
-        bm->buffer, CAIRO_FORMAT_ARGB32, (int)bm->width, (int)bm->rows, bm->pitch
-    );
-    if (!src || cairo_surface_status(src) != CAIRO_STATUS_SUCCESS) {
-        if (src) cairo_surface_destroy(src);
-        return false;
-    }
-    double sc = fmin((double)px_w / (double)bm->width, (double)px_h / (double)bm->rows) * 0.90;
-    double ox = ((double)px_w - (double)bm->width * sc) * 0.5;
-    double oy = ((double)px_h - (double)bm->rows * sc) * 0.5;
-    cairo_save(cr);
-    cairo_translate(cr, ox, oy);
-    cairo_scale(cr, sc, sc);
-    cairo_set_source_surface(cr, src, 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_BEST);
-    cairo_paint(cr);
-    cairo_restore(cr);
-    cairo_surface_destroy(src);
-    return true;
+    return sb_emoji_draw_glyph(ic->emoji_face, ic->emoji_cairo, cr, surf, (uint32_t)gid, px_w, px_h, 0.90);
 }
 
 static IconEntry *atlas_get_or_raster(
@@ -625,7 +613,7 @@ static IconEntry *atlas_get_or_raster(
             sb_icon_draw_sf_symbol(cr, nbuf, px_w, px_h, weight);
         }
     } else if (base_kind == GUI2_ICON_EMOJI) {
-        if (!draw_emoji_ft(ic, cr, str, slen, px_w, px_h)) {
+        if (!draw_emoji_ft(ic, cr, surf, str, slen, px_w, px_h)) {
             sb_icon_draw_sf_symbol(cr, "face.smiling", px_w, px_h, 1);
         }
     } else if (base_kind == GUI2_ICON_FOLDER) {

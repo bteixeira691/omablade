@@ -46,6 +46,10 @@ priv fn now_epoch_s() -> i64 needs { std.sys.Clock } {
     std.sys.Clock.wall().ns / 1000000000
 }
 
+priv fn now_epoch_ms() -> i64 needs { std.sys.Clock } {
+    std.sys.Clock.wall().ns / 1_000_000
+}
+
 /// Directory for user-editable config files (`$SWITCHBLADE_HOME/config` or `~/.config/switchblade`).
 priv fn host_config_dir(home: str) -> str {
     match store_custom_root(home) {

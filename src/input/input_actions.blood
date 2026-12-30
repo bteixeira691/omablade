@@ -189,6 +189,8 @@ priv fn app_handle_actions_key(mut st: LauncherState, mut vs: LauncherViewState,
         if actions_find_shortcut(st.overlay.actions, shortcut) is .Some(act) {
             actions_close_dispatch(mut st, mut vs, host, act.kind, act.payload_idx, now_ns)
         }
+    } else if st.mode is ViewMode.Plugin && !(win && mods.ctrl) && !is_repeat && key != KEY_BACKSPACE && plugin_format_chord(key, mods).len() > 0 && actions_find_shortcut(st.overlay.actions, plugin_format_chord(key, mods)) is .Some(act) {
+        actions_close_dispatch(mut st, mut vs, host, act.kind, act.payload_idx, now_ns)
     } else if key == KEY_BACKSPACE && st.overlay.actions.query.len() > 0 {
         let nq = if st.overlay.actions.query_sel_all || (mods.cmd && !win) { "" }
             else if (mods.cmd && win) || mods.alt || (mods.ctrl && !win) {

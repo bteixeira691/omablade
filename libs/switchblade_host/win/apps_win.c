@@ -3271,10 +3271,20 @@ typedef struct {
     size_t npids;
 } SbRestartJob;
 
+#ifndef SB_RESTART_WAIT_MS
+#define SB_RESTART_WAIT_MS 60000u
+#endif
+#ifndef SB_RESTART_FAST_MS
+#define SB_RESTART_FAST_MS 4000u
+#endif
+#ifndef APPS_WIN_TEST_HOOKS
+extern uint64_t switchblade_win_tray_balloon(const wchar_t *title, const wchar_t *body, const wchar_t *url, bool sound);
+#endif
+
 static DWORD WINAPI sb_restart_thread(LPVOID arg) {
     SbRestartJob *job = (SbRestartJob *)arg;
     bool all_gone = false;
-    for (int step = 0; step <= 80; step++) {
+    for (DWORD elapsed = 0; ; ) {
         bool alive = false;
         for (size_t i = 0; i < job->npids; i++) {
             HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, job->pids[i]);
@@ -3286,13 +3296,21 @@ static DWORD WINAPI sb_restart_thread(LPVOID arg) {
             if (alive) break;
         }
         if (!alive) { all_gone = true; break; }
-        if (step < 80) Sleep(50);
+        if (elapsed >= SB_RESTART_WAIT_MS) break;
+        DWORD step = elapsed < SB_RESTART_FAST_MS ? 50u : 250u;
+        if (elapsed + step > SB_RESTART_WAIT_MS) step = SB_RESTART_WAIT_MS - elapsed;
+        Sleep(step);
+        elapsed += step;
     }
     if (all_gone) {
         SbCom com;
         sb_com_enter(&com);
         (void)sb_launch_spec_ex(job->spec, true);
         sb_com_leave(&com);
+#ifndef APPS_WIN_TEST_HOOKS
+    } else {
+        (void)switchblade_win_tray_balloon(L"Restart timed out", L"The app is still running and was not reopened.", NULL, false);
+#endif
     }
     free(job->pids);
     free(job);
@@ -3573,7 +3591,7 @@ int64_t switchblade_mac_app_lifecycle(const uint8_t *path_or_bid, uint64_t len, 
     if (!signaled) { free(matched); return 0; }
     SbRestartJob *job = (SbRestartJob *)calloc(1, sizeof(SbRestartJob));
     DWORD *jpids = job ? (DWORD *)malloc(nmatched * sizeof(DWORD)) : NULL;
-    if (!job || !jpids) { free(jpids); free(job); free(matched); return 1; }
+    if (!job || !jpids) { free(jpids); free(job); free(matched); return 0; }
     sb_copy_w(job->spec, SB_WPATH, s);
     job->pids = jpids;
     job->npids = nmatched;
@@ -3581,7 +3599,7 @@ int64_t switchblade_mac_app_lifecycle(const uint8_t *path_or_bid, uint64_t len, 
     free(matched);
     HANDLE th = CreateThread(NULL, 0, sb_restart_thread, job, 0, NULL);
     if (th) CloseHandle(th);
-    else { free(job->pids); free(job); }
+    else { free(job->pids); free(job); return 0; }
     return 1;
 }
 

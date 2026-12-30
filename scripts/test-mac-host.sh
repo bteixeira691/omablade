@@ -82,6 +82,10 @@ run_suite cursor_rects_mac_test "${OBJC_FLAGS[@]}" \
   -framework Cocoa \
   libs/ui/mac/a11y_mac.m tests/cursor_rects_mac_test.m
 
+run_suite dict_mac_test "${C23_FLAGS[@]}" \
+  -framework Cocoa -framework CoreServices -Wl,-dead_strip \
+  tests/dict_mac_test.m
+
 run_suite keys_mac_test "${C23_FLAGS[@]}" \
   -framework Cocoa -framework Carbon \
   tests/keys_mac_test.m

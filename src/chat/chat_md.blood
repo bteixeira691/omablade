@@ -304,6 +304,7 @@ priv fn cx_put_inline(mut cx: ChatLayoutCx, line: str, base: ChatRunStyle, stron
             MdStyle.Plain => base
             MdStyle.Strong => strong
             MdStyle.Emphasis => chat_style_emphasis(base)
+            MdStyle.StrongEmphasis => chat_style_emphasis(strong)
             MdStyle.Code => chat_style_code_chip()
         }
         cx_put_text(mut cx, run.text, style)

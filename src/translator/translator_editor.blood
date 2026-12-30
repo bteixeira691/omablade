@@ -237,7 +237,7 @@ priv fn app_tr_editor_key(mut st: LauncherState, mut vs: LauncherViewState, host
         tr_history(mut st, mut vs, host, m.shift)
     } else if key == KEY_UP || key == KEY_DOWN || key == KEY_PAGEUP || key == KEY_PAGEDOWN {
         tr_move_vertical(mut st, key, m)
-    } else if key == KEY_HOME || key == KEY_END || (m.cmd && (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_BACKSPACE)) {
+    } else if key == KEY_HOME || key == KEY_END || (m.cmd && !st.platform.is_windows() && (key == KEY_LEFT || key == KEY_RIGHT || key == KEY_BACKSPACE)) {
         let row = st.live.translator.left.row(st.input.query_cursor, st.live.translator.upstream)
         let line = st.live.translator.left.lines[row]
         if key == KEY_BACKSPACE {

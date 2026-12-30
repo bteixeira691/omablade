@@ -58,7 +58,7 @@ test "wide lines stay readable in clipboard, Dev Inspector, and plugin code pane
                         view: if split { .List(plugin.ListView { sections: [plugin.section("", [plugin.item("a", "T", detail: md)])], show_detail: true }) } else { .Detail(plugin.DetailView { markdown: md }) },
                     }
                     if split { plugin_rebuild_flat(mut st.live.plugin, "") }
-                    let pane = if split { plugin_split_pane_rect() } else { plugin_detail_pane_rect() }
+                    let pane = if split { plugin_split_pane_rect(plugin_content_top(st.live.plugin)) } else { plugin_detail_pane_rect() }
                     left = pane.x
                     right = pane.right()
                 }

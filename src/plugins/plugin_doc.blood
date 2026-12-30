@@ -234,6 +234,7 @@ priv fn doc_md_spans(cx: DocCx, text: str, base: DocStyle) -> Vec<DocSpan> {
             MdStyle.Plain => base
             MdStyle.Strong => DocStyle { size: base.size, weight: std.num.max(base.weight, 1), ink: Ink.Title }
             MdStyle.Emphasis => DocStyle { size: base.size, weight: if base.weight == 0 { WEIGHT_ITALIC } else { WEIGHT_ITALIC_MEDIUM }, ink: base.ink }
+            MdStyle.StrongEmphasis => DocStyle { size: base.size, weight: WEIGHT_ITALIC_MEDIUM, ink: Ink.Title }
             MdStyle.Code => DocStyle { size: TYPE_MICRO, weight: 4, ink: Ink.Text, chip: true }
         }
         if url.len() > 0 { style.ink = Ink.Link }

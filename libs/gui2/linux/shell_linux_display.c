@@ -589,7 +589,7 @@ static void pump_xcb_events(LinuxShell *s) {
         } else if (rt == XCB_MAPPING_NOTIFY) {
             xcb_mapping_notify_event_t *mn = (xcb_mapping_notify_event_t *)ev;
             if (mn->request == XCB_MAPPING_KEYBOARD || mn->request == XCB_MAPPING_MODIFIER) {
-                sb_sh_xcb_xkb_reload(s, false);
+                sb_sh_xcb_xkb_reload(s, true);
             }
         } else if (rt == XCB_PROPERTY_NOTIFY) {
             xcb_property_notify_event_t *pn = (xcb_property_notify_event_t *)ev;

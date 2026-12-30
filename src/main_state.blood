@@ -8,6 +8,7 @@ pub struct HostRuntimeState {
     pub user_home: str = ""
     pub xdg_config_home: str = ""
     pub xdg_state_home: str = ""
+    pub xdg_download_dir: str = ""
     pub moz_legacy_home: bool = false
     pub custom_roots: Vec<str> = []
     pub win_env: WinEnv = WinEnv {}

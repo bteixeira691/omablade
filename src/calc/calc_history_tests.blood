@@ -77,8 +77,10 @@ test "copying or pasting a Root answer through its primary action records it, an
             app_exec_root_action(mut st, mut vs, host, 0, calc_copy, 1000)
             assert !st.visible
             assert st.calc_history.items.len() == 1
-            assert st.calc_history.items[0].is_calc() && st.calc_history.items[0].copy_text == "1440"
-            assert st.calc_history.items[0].full_text() == "${st.calc_history.items[0].expr} = 1440"
+            assert st.calc_history.items[0].is_calc() && st.calc_history.items[0].title == "1,440" && st.calc_history.items[0].copy_text == "1440"
+            assert st.calc_history.items[0].full_text() == "${st.calc_history.items[0].expr} = 1,440"
+            assert calc_history_filter(st.calc_history.items, "1440").len() == 1
+            assert calc_history_filter(st.calc_history.items, "1,440").len() == 1
 
             // ⌘↵ on a crypto conversion pastes and records a Crypto entry.
             ch_type(mut st, mut vs, host, "0.5 btc in eur")

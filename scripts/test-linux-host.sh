@@ -199,11 +199,11 @@ run_suite ime_linux_test \
 
 run_suite input_linux_test -I"$XDG_INC" \
   tests/input_linux_test.c libs/gui2/linux/shell_linux_xkb.c "$XDG_OBJ" \
-  "${XKB_WL_XCB_FLAGS[@]}" -lm
+  "${XKB_WL_XCB_FLAGS[@]}" -ldl -lm
 
-run_suite keys_linux_test \
+run_suite keys_linux_test -DSB_XKB_TEST_HOOK \
   tests/keys_linux_test.c libs/gui2/linux/shell_linux_xkb.c \
-  "${XKB_XCB_FLAGS[@]}"
+  "${XKB_XCB_FLAGS[@]}" -ldl
 
 run_suite media_linux_test \
   tests/media_linux_test.c libs/gui2/linux/os_linux.c \
@@ -269,7 +269,7 @@ run_suite wayland_backdrop_linux_test \
 
 run_suite wayland_repeat_linux_test -I"$XDG_INC" \
   tests/wayland_repeat_linux_test.c libs/gui2/linux/shell_linux_xkb.c "$XDG_OBJ" \
-  "${XKB_WL_XCB_FLAGS[@]}" -lm
+  "${XKB_WL_XCB_FLAGS[@]}" -ldl -lm
 
 run_suite wayland_svg_linux_test \
   tests/wayland_svg_linux_test.c libs/gui2/linux/icon_linux_render.c "$SVG_OBJ" \

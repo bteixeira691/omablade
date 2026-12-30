@@ -4,6 +4,12 @@ priv fn ti_is_word_byte(b: u8) -> bool {
     std.text.is_ascii_alnum(b) || b == '_' || b >= 128
 }
 
+priv fn ti_is_word_at(s: str, pos: u64) -> bool {
+    let b = s.byte(pos)
+    if b < 128 { return std.text.is_ascii_alnum(b) || b == '_' }
+    std.text.is_alphanumeric(std.text.decode_char(s, pos).c)
+}
+
 priv fn ti_clamp(s: str, pos: u64) -> u64 {
     let p = if pos > s.len() { s.len() } else { pos }
     while p > 0 && p < s.len() && (s.byte(p) & 192) == 128 { p = p - 1 }
@@ -13,30 +19,34 @@ priv fn ti_clamp(s: str, pos: u64) -> u64 {
 priv fn ti_prev_char(s: str, pos: u64) -> u64 {
     let p = ti_clamp(s, pos)
     if p == 0 { return 0 }
-    p = p - 1
-    while p > 0 && (s.byte(p) & 192) == 128 { p = p - 1 }
-    p
+    std.text.prev_grapheme(s, p)
 }
 
 priv fn ti_next_char(s: str, pos: u64) -> u64 {
     let p = ti_clamp(s, pos)
     if p >= s.len() { return s.len() }
-    p = p + 1
-    while p < s.len() && (s.byte(p) & 192) == 128 { p = p + 1 }
-    p
+    std.text.next_grapheme(s, p)
 }
 
 priv fn ti_prev_word(s: str, pos: u64) -> u64 {
     let p = ti_clamp(s, pos)
-    while p > 0 && !ti_is_word_byte(s.byte(ti_prev_char(s, p))) { p = ti_prev_char(s, p) }
-    while p > 0 && ti_is_word_byte(s.byte(ti_prev_char(s, p))) { p = ti_prev_char(s, p) }
+    while p > 0 {
+        let prev = ti_prev_char(s, p)
+        if ti_is_word_at(s, prev) { break }
+        p = prev
+    }
+    while p > 0 {
+        let prev = ti_prev_char(s, p)
+        if !ti_is_word_at(s, prev) { break }
+        p = prev
+    }
     p
 }
 
 priv fn ti_next_word(s: str, pos: u64) -> u64 {
     let p = ti_clamp(s, pos)
-    while p < s.len() && !ti_is_word_byte(s.byte(p)) { p = ti_next_char(s, p) }
-    while p < s.len() && ti_is_word_byte(s.byte(p)) { p = ti_next_char(s, p) }
+    while p < s.len() && !ti_is_word_at(s, p) { p = ti_next_char(s, p) }
+    while p < s.len() && ti_is_word_at(s, p) { p = ti_next_char(s, p) }
     p
 }
 

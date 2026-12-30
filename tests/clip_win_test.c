@@ -880,6 +880,126 @@ static void test_image_size_cap_matches_write_limit(void) {
     }
 }
 
+static uint8_t *make_solid_png(UINT w, UINT h, size_t *out_len) {
+    *out_len = 0u;
+    ClipWic wic;
+    if (!clip_wic_open(&wic)) return NULL;
+    IStream *mem = NULL;
+    IWICBitmapEncoder *enc = NULL;
+    IWICBitmapFrameEncode *fr = NULL;
+    uint8_t *out = NULL;
+    bool ok = SUCCEEDED(CreateStreamOnHGlobal(NULL, TRUE, &mem)) && mem &&
+              SUCCEEDED(wic.factory->lpVtbl->CreateEncoder(wic.factory, &GUID_ContainerFormatPng, NULL, &enc)) && enc &&
+              SUCCEEDED(enc->lpVtbl->Initialize(enc, mem, WICBitmapEncoderNoCache)) &&
+              SUCCEEDED(enc->lpVtbl->CreateNewFrame(enc, &fr, NULL)) && fr &&
+              SUCCEEDED(fr->lpVtbl->Initialize(fr, NULL)) &&
+              SUCCEEDED(fr->lpVtbl->SetSize(fr, w, h));
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat24bppBGR;
+    if (ok) ok = SUCCEEDED(fr->lpVtbl->SetPixelFormat(fr, &fmt));
+    if (ok) {
+        UINT stride = w * 3u;
+        BYTE *row = (BYTE *)calloc(1u, stride);
+        if (!row) {
+            ok = false;
+        } else {
+            for (UINT y = 0u; y < h && ok; y++) {
+                ok = SUCCEEDED(fr->lpVtbl->WritePixels(fr, 1u, stride, stride, row));
+            }
+            free(row);
+        }
+    }
+    if (ok) ok = SUCCEEDED(fr->lpVtbl->Commit(fr)) && SUCCEEDED(enc->lpVtbl->Commit(enc));
+    if (fr) fr->lpVtbl->Release(fr);
+    if (enc) enc->lpVtbl->Release(enc);
+    if (ok) {
+        STATSTG st;
+        memset(&st, 0, sizeof(st));
+        HGLOBAL hg = NULL;
+        if (SUCCEEDED(mem->lpVtbl->Stat(mem, &st, STATFLAG_NONAME)) &&
+            st.cbSize.QuadPart > 0 && st.cbSize.QuadPart <= (ULONGLONG)CLIP_IMAGE_CAP &&
+            SUCCEEDED(GetHGlobalFromStream(mem, &hg)) && hg) {
+            void *d = GlobalLock(hg);
+            if (d) {
+                size_t n = (size_t)st.cbSize.QuadPart;
+                out = (uint8_t *)malloc(n);
+                if (out) {
+                    memcpy(out, d, n);
+                    *out_len = n;
+                }
+                GlobalUnlock(hg);
+            }
+        }
+    }
+    if (mem) mem->lpVtbl->Release(mem);
+    clip_wic_close(&wic);
+    return out;
+}
+
+static bool write_temp_bytes(const wchar_t *path, const uint8_t *data, size_t len) {
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DWORD wrote = 0u;
+    BOOL ok = WriteFile(h, data, (DWORD)len, &wrote, NULL);
+    CloseHandle(h);
+    return ok && (size_t)wrote == len;
+}
+
+static void test_tall_png_copies_back_without_oversized_dib(void) {
+    wchar_t base[MAX_PATH] = { 0 };
+    DWORD bn = GetTempPathW(MAX_PATH, base);
+    CHECK(bn > 0u && bn < MAX_PATH);
+    if (bn == 0u || bn >= MAX_PATH) return;
+
+    UINT png_fmt = fake_RegisterClipboardFormatW(L"PNG");
+    const char *dir = "C:/tmp/clip-images";
+    uint8_t out[256] = { 0 };
+
+    // 1920x14000 exceeds CLIP_DIB_CAP (96 MiB) when unpacked to 32bpp BGRA, yet is a tiny PNG:
+    // it must record and copy back as PNG without allocating an oversized CF_DIB.
+    size_t tall_len = 0u;
+    uint8_t *tall = make_solid_png(1920u, 14000u, &tall_len);
+    CHECK(tall != NULL && tall_len > 0u && tall_len < CLIP_IMAGE_CAP);
+    if (tall) {
+        reset_all();
+        fake_put_bytes(png_fmt, tall, tall_len);
+        CHECK(switchblade_mac_clipboard_poll_image(42u, (const uint8_t *)dir, strlen(dir), out, sizeof(out)) > 0u);
+        CHECK(g_fake_private_writes == 1);
+
+        wchar_t wpath[MAX_PATH] = { 0 };
+        swprintf(wpath, MAX_PATH, L"%lssb-clip-tall-%lu.png", base, (unsigned long)GetCurrentProcessId());
+        CHECK(write_temp_bytes(wpath, tall, tall_len));
+        char upath[MAX_PATH * 3] = { 0 };
+        int un = WideCharToMultiByte(CP_UTF8, 0, wpath, -1, upath, (int)sizeof(upath), NULL, NULL);
+        CHECK(un > 1);
+
+        reset_all();
+        CHECK(switchblade_mac_write_clipboard_image(42u, (const uint8_t *)upath, (uint64_t)(un - 1)) == 1u);
+        CHECK(fake_IsClipboardFormatAvailable(png_fmt) == TRUE);
+        CHECK(fake_IsClipboardFormatAvailable(CF_DIB) == FALSE);
+        DeleteFileW(wpath);
+        free(tall);
+    }
+
+    // Small PNG still publishes both CF_DIB and PNG.
+    size_t small_len = 0u;
+    uint8_t *small_png = make_solid_png(16u, 16u, &small_len);
+    CHECK(small_png != NULL && small_len > 0u);
+    if (small_png) {
+        wchar_t spath[MAX_PATH] = { 0 };
+        swprintf(spath, MAX_PATH, L"%lssb-clip-small-%lu.png", base, (unsigned long)GetCurrentProcessId());
+        CHECK(write_temp_bytes(spath, small_png, small_len));
+        char supath[MAX_PATH * 3] = { 0 };
+        int sn = WideCharToMultiByte(CP_UTF8, 0, spath, -1, supath, (int)sizeof(supath), NULL, NULL);
+        CHECK(sn > 1);
+        reset_all();
+        CHECK(switchblade_mac_write_clipboard_image(42u, (const uint8_t *)supath, (uint64_t)(sn - 1)) == 1u);
+        CHECK(fake_IsClipboardFormatAvailable(png_fmt) == TRUE);
+        CHECK(fake_IsClipboardFormatAvailable(CF_DIB) == TRUE);
+        DeleteFileW(spath);
+        free(small_png);
+    }
+}
+
 static void test_paste_back_skips_closed_recorded_target(void) {
     reset_all();
     g_fake_has_prev_window = 1;
@@ -896,6 +1016,7 @@ int main(void) {
     test_image_poll_busy_toctou_and_private_write();
     test_recopy_after_delete_and_other_kind();
     test_image_size_cap_matches_write_limit();
+    test_tall_png_copies_back_without_oversized_dib();
     test_listener_wake_retry_and_teardown();
     test_busy_text_not_swallowed_by_image_poll();
     test_integrity_helper();

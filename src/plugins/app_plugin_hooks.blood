@@ -48,7 +48,7 @@ priv fn plugin_hook_config() -> plugin.host.Config {
 /// Build a `TurnInput` for a lifecycle hook without ever reading the user's clipboard.
 priv fn plugin_hook_make_turn(now_ns: u64) -> plugin.host.TurnInput needs { std.sys.Clock } {
     plugin.host.TurnInput {
-        now_ms: now_epoch_s() * 1000,
+        now_ms: now_epoch_ms(),
         mono_ms: now_ns / 1_000_000,
         clipboard_text: "",
         clipboard_html: "",
@@ -407,7 +407,12 @@ priv fn app_plugin_hooks_prune(mut st: LauncherState, host: HostHandle) needs { 
         let still_valid = false
         if !entry.trapped && OverrideStore.ext_allows(st.overrides, ext_pack_key(entry.slug)) {
             for p in st.catalog.exts.packs {
-                if p.slug == entry.slug && p.wasm_path == entry.wasm_path && p.hooks.any() {
+                if p.slug == entry.slug
+                    && p.wasm_path == entry.wasm_path
+                    && p.version == entry.version
+                    && plugin_hook_grants(p.wasm_grants) == entry.grants
+                    && p.hooks.any()
+                {
                     entry.hooks = p.hooks
                     still_valid = true
                     break ()
@@ -523,7 +528,7 @@ priv fn app_plugin_hooks_on_http(
 priv fn app_plugin_hooks_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
     if !st.visible || st.live.plugin_root.hook_plugins.is_empty() { return () }
     let mono_ms = now_ns / 1_000_000
-    let now_ms: i64 = now_epoch_s() * 1000
+    let now_ms: i64 = now_epoch_ms()
     let count = st.live.plugin_root.hook_plugins.len()
     for i: u64 in 0..count {
         if !st.visible || i >= st.live.plugin_root.hook_plugins.len() { return () }

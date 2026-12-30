@@ -321,9 +321,10 @@ priv fn app_try_cmd_chord(mut st: LauncherState, mut vs: LauncherViewState, host
         st.input.query_sel_all = true
         app_sync_query_metrics(mut st, host)
         st.dirty = true
-    } else if m.only_cmd() && key == 'v' && !st.demo && !(st.mode is ViewMode.SystemMonitor | ViewMode.Speedtest) {
+    } else if m.only_cmd() && key == 'v' && !st.demo && !(st.mode is ViewMode.AppIcon | ViewMode.SystemMonitor | ViewMode.Speedtest | ViewMode.Uninstall) {
         st.live.strip_sel = .None
-        let pasted = host_read_paste_line(host)
+        let multiline = st.mode is ViewMode.Plugin && plugin_form_focused_is_textarea(st.live.plugin)
+        let pasted = if multiline { host_read_paste_text(host) } else { host_read_paste_line(host) }
         if pasted.len() > 0 {
             if st.mode is ViewMode.Plugin && plugin_is_form(st.live.plugin) {
                 app_plugin_form_insert(mut st, host, pasted, now_ns)
@@ -426,6 +427,8 @@ priv fn app_handle_backspace(mut st: LauncherState, mut vs: LauncherViewState, h
             ViewMode.CalcHistory => app_exec_calc_history_action(mut st, host, RowActionKind.CalcHistoryDelete, now_ns)
             _ => app_exec_proc_action(mut st, mut vs, host, RowActionKind.KillForce, now_ns)
         }
+    } else if !is_repeat && st.mode is ViewMode.Plugin && !plugin_is_form(st.live.plugin) && st.query.len() == 0 && (m.cmd || m.alt || m.ctrl) && app_plugin_try_shortcut(mut st, host, KEY_BACKSPACE, m, now_ns) {
+        ()
     } else if st.mode is ViewMode.Plugin && plugin_is_form(st.live.plugin) {
         app_plugin_form_backspace(mut st, host, m, now_ns)
     } else if st.mode is ViewMode.Chat && st.query.len() == 0 && st.chat.attachments.len() > 0 {

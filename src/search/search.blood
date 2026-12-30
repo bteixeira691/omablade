@@ -552,12 +552,10 @@ priv fn f2p_learned_file_hits(
     }
     extra
 }
-/// Drop the final UTF-8 scalar from s without splitting multi-byte sequences.
+/// Drop the final extended grapheme cluster from `s` without splitting multi-byte or composed glyphs.
 priv fn pop_last_utf8_char(s: str) -> str {
     if s.len() == 0 { return "" }
-    let i = s.len() - 1
-    while i > 0 && (s.byte(i) & 0xc0) == 0x80 { i = i - 1 }
-    s[0..i].clone()
+    s[0..std.text.prev_grapheme(s, s.len())].clone()
 }
 
 /// True when `query` (trimmed) starts like an explicit filesystem path with no interior whitespace:

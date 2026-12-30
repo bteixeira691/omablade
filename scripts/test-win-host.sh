@@ -80,7 +80,7 @@ echo "=== d3d12_adapter_win_test ==="
 run_exe "$WORK/d3d12_adapter_win_test.exe"
 
 echo "=== preview_win_test ==="
-"$CC" "${CFLAGS[@]}" tests/preview_win_test.c libs/switchblade_host/win/preview_win.c \
+"$CC" "${CFLAGS[@]}" -DPREVIEW_WIN_TEST_HOOKS tests/preview_win_test.c libs/switchblade_host/win/preview_win.c \
   -o "$WORK/preview_win_test.exe" \
   -lole32 -lwindowscodecs -luuid -lgdi32 -luser32 -ldwmapi -lshell32 -ladvapi32
 run_exe "$WORK/preview_win_test.exe"

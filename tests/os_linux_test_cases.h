@@ -724,3 +724,35 @@ static void test_clip_oversize_and_x11_string(const char *root) {
     unsetenv("SB_X_PNG");
     printf("PASS test_clip_oversize_and_x11_string\n");
 }
+
+// #1055: switchblade_mac_tz_offset_s calls tzset() so runtime timezone changes take effect
+// without restarting (glibc's localtime_r alone keeps the first-loaded zone).
+static void test_tz_offset_refreshes(void) {
+    const char *orig = getenv("TZ");
+    char saved[256] = { 0 };
+    bool had_orig = orig != NULL;
+    if (had_orig) snprintf(saved, sizeof(saved), "%s", orig);
+
+    if (access("/usr/share/zoneinfo/America/New_York", R_OK) == 0 &&
+        access("/usr/share/zoneinfo/Asia/Tokyo", R_OK) == 0) {
+        setenv("TZ", "America/New_York", 1);
+        int64_t ny = switchblade_mac_tz_offset_s();
+        CHECK(ny == -18000 || ny == -14400);
+
+        setenv("TZ", "Asia/Tokyo", 1);
+        int64_t tokyo = switchblade_mac_tz_offset_s();
+        CHECK(tokyo == 32400);
+    }
+    // POSIX TZ strings work even without tzdata installed.
+    setenv("TZ", "EST5", 1);
+    CHECK(switchblade_mac_tz_offset_s() == -18000);
+    setenv("TZ", "JST-9", 1);
+    CHECK(switchblade_mac_tz_offset_s() == 32400);
+    setenv("TZ", "UTC0", 1);
+    CHECK(switchblade_mac_tz_offset_s() == 0);
+
+    if (had_orig) setenv("TZ", saved, 1);
+    else unsetenv("TZ");
+    tzset();
+    printf("PASS test_tz_offset_refreshes\n");
+}

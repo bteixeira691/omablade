@@ -368,7 +368,10 @@ priv fn app_run_desktop_system_cmd(
                 break ()
             }
         }
-        let _ = host_app_lifecycle(target, AppLifecycleVerb.Restart)
+        if live_io && !host_app_lifecycle(target, AppLifecycleVerb.Restart) {
+            app_set_lifecycle_failure(mut st, app_lifecycle_failed_toast(AppLifecycleVerb.Restart, disp_name), now_ns)
+            return ()
+        }
         app_set_toast(mut st, app_lifecycle_toast(AppLifecycleVerb.Restart, disp_name), now_ns)
         st.panel.reset_to_root_on_show = true
         app_hide(mut st, host)

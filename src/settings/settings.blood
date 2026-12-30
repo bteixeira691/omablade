@@ -81,23 +81,27 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
 }
 
 /// Every row in list order: grouped by tab, and within a tab the everyday choices first.
+priv const SETTING_ROWS: [SettingRow; 55] = [
+    SettingRow.LoginItem, SettingRow.MenuBarIcon, SettingRow.DockIcon, SettingRow.MeetingNotifications,
+    SettingRow.SnippetsAutoExpand, SettingRow.DefaultCurrency, SettingRow.EmojiSkinTone, SettingRow.WindowGaps,
+    SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.ScreenShare, SettingRow.ImportLauncher,
+    SettingRow.FilesInSearch, SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns, SettingRow.ClipInSearch,
+    SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost, SettingRow.Applications, SettingRow.Aliases,
+    SettingRow.FallbackCommands, SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent,
+    SettingRow.UiScale, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.AppIcon,
+    SettingRow.SummonHotkey, SettingRow.CmdTabSwitcher, SettingRow.Hyperkey, SettingRow.HotkeyToggleVisibility,
+    SettingRow.ClipboardHistory, SettingRow.ClipEnterAction, SettingRow.LinkPreviews, SettingRow.ClipRetention,
+    SettingRow.ClipMaxItems, SettingRow.ClipMaxBytes, SettingRow.ClipIgnoredApps, SettingRow.ClipIgnoredPatterns,
+    SettingRow.ClipIgnoreSecrets, SettingRow.ExtensionsFolder, SettingRow.AiCommandsModel, SettingRow.OpenCodeUrl,
+    SettingRow.OpenCodePassword, SettingRow.OpenCodeCliHint, SettingRow.Accessibility, SettingRow.Camera,
+    SettingRow.Calendar, SettingRow.Contacts, SettingRow.AutoUpdates, SettingRow.CheckUpdates,
+    SettingRow.SendFeedback, SettingRow.LabsExpandMotion, SettingRow.GlassKnobs,
+]
+
+/// Return the `i`-th row in `SETTING_ROWS`, clamping out-of-range indices to the last row.
+@budget(max_heap_allocs: 0)
 pub fn SettingRow.from_ix(i: u64) -> SettingRow {
-    match i {
-        0 => .LoginItem, 1 => .MenuBarIcon, 2 => .DockIcon, 3 => .MeetingNotifications
-        4 => .SnippetsAutoExpand, 5 => .DefaultCurrency, 6 => .EmojiSkinTone, 7 => .WindowGaps
-        8 => .AlmostMaximizeSize, 9 => .WindowCycling, 10 => .ScreenShare, 11 => .ImportLauncher
-        12 => .FilesInSearch, 13 => .FileIncludeFolders, 14 => .FileIgnorePatterns, 15 => .ClipInSearch
-        16 => .LabsHideRowTypes, 17 => .LabsInlineGhost, 18 => .Applications, 19 => .Aliases
-        20 => .FallbackCommands, 21 => .Appearance, 22 => .Glass, 23 => .Accent
-        24 => .UiScale, 25 => .LabsFocusedSearch, 26 => .Widgets, 27 => .AppIcon
-        28 => .SummonHotkey, 29 => .CmdTabSwitcher, 30 => .Hyperkey, 31 => .HotkeyToggleVisibility
-        32 => .ClipboardHistory, 33 => .ClipEnterAction, 34 => .LinkPreviews, 35 => .ClipRetention
-        36 => .ClipMaxItems, 37 => .ClipMaxBytes, 38 => .ClipIgnoredApps, 39 => .ClipIgnoredPatterns
-        40 => .ClipIgnoreSecrets, 41 => .ExtensionsFolder, 42 => .AiCommandsModel, 43 => .OpenCodeUrl
-        44 => .OpenCodePassword, 45 => .OpenCodeCliHint, 46 => .Accessibility, 47 => .Camera
-        48 => .Calendar, 49 => .Contacts, 50 => .AutoUpdates, 51 => .CheckUpdates
-        52 => .SendFeedback, 53 => .LabsExpandMotion, _ => .GlassKnobs
-    }
+    SETTING_ROWS[std.num.min(i, SETTING_ROW_COUNT - 1)]
 }
 
 pub fn SettingMeta.title_on(m: SettingMeta, platform: Platform) -> str {

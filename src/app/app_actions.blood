@@ -647,8 +647,7 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
             if txt.len() > 0 { app_copy_to_clipboard(mut st, host, txt, "Copied '$txt'", now_ns) } else { app_set_toast(mut st, "Nothing playing", now_ns) }
         }
         SystemAction.CopyLatestDownload => {
-            let uhome = st_user_home(st)
-            let dl_dir = if st.platform.is_windows() { win_downloads_dir(uhome, st.rt.win_env) } else if uhome.len() > 0 { "${trim_trailing_slash(uhome)}/Downloads" } else { "" }
+            let dl_dir = resolve_downloads_dir(st.platform, st_user_home(st), st.rt)
             match latest_download_in_dir(dl_dir) {
                 .None => app_set_toast(mut st, "No files in Downloads", now_ns)
                 .Some((full_path, name)) => {
@@ -662,8 +661,7 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
             }
         }
         SystemAction.OpenLatestDownload => {
-            let uhome = st_user_home(st)
-            let dl_dir = if st.platform.is_windows() { win_downloads_dir(uhome, st.rt.win_env) } else if uhome.len() > 0 { "${trim_trailing_slash(uhome)}/Downloads" } else { "" }
+            let dl_dir = resolve_downloads_dir(st.platform, st_user_home(st), st.rt)
             match latest_download_in_dir(dl_dir) {
                 .None => app_set_toast(mut st, "No files in Downloads", now_ns)
                 .Some((full_path, name)) => {

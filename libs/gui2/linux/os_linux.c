@@ -590,9 +590,11 @@ uint64_t switchblade_mac_unlink_file(const uint8_t *path, uint64_t path_len) {
 }
 
 int64_t switchblade_mac_tz_offset_s(void) {
+    // localtime_r does not refresh glibc's cached zone when /etc/localtime or TZ changes.
+    tzset();
     time_t now = time(NULL);
-    struct tm lt;
-    localtime_r(&now, &lt);
+    struct tm lt = { 0 };
+    if (!localtime_r(&now, &lt)) return 0;
     return (int64_t)lt.tm_gmtoff;
 }
 
