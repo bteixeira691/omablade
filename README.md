@@ -23,12 +23,12 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
   sudo pacman -S --needed base-devel clang lld pkgconf curl unzip \
     wayland-protocols wayland libxkbcommon libxkbcommon-x11 \
     libx11 libxcb freetype2 harfbuzz fontconfig cairo libpng \
-    vulkan-headers nodejs
+    vulkan-headers
   ```
 
   Linux needs glibc 2.38 or newer. The pinned Blood compiler and standard library are downloaded by `scripts/install-toolchain.sh` on first build. The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml`.
 - **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `omablade-ctl install` downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
-- **Node.js** (for regenerating the live Omarchy menu pack). `omablade-ctl install` copies the pack without Node, but Omarchy actions need Node to regenerate `switchblade.toml`. `nodejs` is included above; `jq` is optional. If Node is missing, install it (for example `omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js`, then re-run `omablade-ctl install`. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt or modified manifest makes it exit with an error instead of overwriting. Sync uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
+- **Node.js** (optional; needed for live menu refresh). Initial install does not require Node: when Node is absent and no verified managed manifest exists, `omablade-ctl install` installs the bundled `fallback.toml` as `switchblade.toml`. Node is required to regenerate the live Omarchy menu pack with dynamic providers, guards and checkmarks; `jq` is optional. Install Node later (for example `omarchy pkg add nodejs` or `sudo pacman -S --needed nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the menu. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt, unowned directory, or modified manifest makes it exit with an error instead of overwriting. Sync records its result in `~/.local/state/omablade/menu-sync.status`. It uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
 
 ## Install on Omarchy
 
@@ -43,9 +43,9 @@ omablade-ctl doctor
 
 Press **Alt+Space**. Super+Space stays the Omarchy menu.
 
-`omablade-ctl install` builds the native launcher with the pinned Blood toolchain (first build installs the toolchain and, when missing, the pinned wgpu-native SDK), installs `~/.local/bin/omablade`, generates the live Omarchy menu pack in `~/.config/switchblade/extensions/omarchy`, links `omablade-ctl` into `~/.local/bin`, and enables the plugin. Pass `--build` to force a rebuild; `--no-plugin` skips plugin linking and enablement. `install` refuses to overwrite an unmanaged `~/.local/bin/omablade`, records the installed SHA-256 in `~/.local/state/omablade/install.state`, and keeps the previous managed binary in `~/.local/state/omablade/previous-omablade` during upgrades; `uninstall` removes the binary only when it still matches that record.
+`omablade-ctl install` installs the native `omablade` launcher and the extension pack in `~/.config/switchblade/extensions/omarchy`. It prefers a verified prebuilt release: `omablade-<VERSION>-linux-x64.tar.gz` and its `.sha256` from the GitHub release tagged `omablade-v<VERSION>` (base URL `https://github.com/bteixeira691/omablade/releases/download`, overridden by `OMABLADE_RELEASE_BASE`). Selection order is: `--build` forces a source build; otherwise an executable local `.build/switchblade` is used; otherwise the verified prebuilt release; otherwise it falls back to a source build with the pinned Blood toolchain (first source build installs the toolchain and, when missing, the pinned wgpu-native SDK). The prebuilt archive checksum, contents and reported version are verified before use. `.github/workflows/omablade-release.yml` builds and publishes these assets on `omablade-v*` tags, and `scripts/package-omablade-linux.sh <executable> <output-dir>` creates the tarball and checksum locally. `install` installs `~/.local/bin/omablade`, links `omablade-ctl` into `~/.local/bin`, and enables the plugin; `--no-plugin` skips plugin linking and enablement. `install` refuses to overwrite an unmanaged `~/.local/bin/omablade`, records the installed SHA-256 in `~/.local/state/omablade/install.state`, and keeps the previous managed binary in `~/.local/state/omablade/previous-omablade` during upgrades; `uninstall` removes the binary only when it still matches that record.
 
-`install` also records its extension files (`sync.js`, `watch.js`, `watch.sh`, `run-action`, and `switchblade.toml` once generated) with SHA-256 hashes in `~/.local/state/omablade/extensions.state`. It refuses to overwrite an existing extension file that is unmanaged or whose hash no longer matches the receipt, and never deletes the whole `~/.config/switchblade/extensions/omarchy` directory; unrelated files there are preserved. If you have old Omablade/Switchblade extension files from before receipts existed (no `extensions.state`), `install` refuses to touch them: move `~/.config/switchblade/extensions/omarchy` aside or remove it, then re-run `install`.
+`install` also records its extension files (`sync.js`, `watch.js`, `watch.sh`, `run-action`, and `switchblade.toml` once generated) with SHA-256 hashes in `~/.local/state/omablade/extensions.state`. When Node is available, `install` runs `sync.js` to generate the live `switchblade.toml`; when Node is absent, it installs the bundled `fallback.toml` as `switchblade.toml` (or preserves an existing verified managed manifest) and records a `source=fallback` menu-sync status. It refuses to overwrite an existing extension file that is unmanaged or whose hash no longer matches the receipt, and never deletes the whole `~/.config/switchblade/extensions/omarchy` directory; unrelated files there are preserved. If you have old Omablade/Switchblade extension files from before receipts existed (no `extensions.state`), `install` refuses to touch them: move `~/.config/switchblade/extensions/omarchy` aside or remove it, then re-run `install`.
 
 `omablade-ctl setup hyprland` lists what it will change and asks before changing it. It writes `~/.config/hypr/omablade.lua` (binding Alt+Space and starting the daemon and menu watcher at login) and appends one `require("hypr.omablade")` line to `~/.config/hypr/hyprland.lua`; it never edits Omarchy's own files. To use another key, edit `omablade.lua`; setup never overwrites one that already exists and migrates old `-- omablade` blocks out of `bindings.lua`/`autostart.lua`. If Alt+Space is already bound elsewhere, setup stops and shows the conflict. Pass `--yes` to skip the confirmation.
 
@@ -93,7 +93,7 @@ For a plugin install:
 
 ```sh
 omarchy plugin update io.github.bteixeira691.omablade
-omablade-ctl install --build
+omablade-ctl install
 ```
 
 For a development checkout:
@@ -104,7 +104,17 @@ git pull
 ./bin/omablade-ctl install --build
 ```
 
-`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the rebuilt binary is loaded, and enables the plugin. Pass `--build` so a stale ignored `.build/switchblade` from an earlier checkout is not reused. Your settings and usage history in `~/.config/switchblade` are preserved.
+`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the installed binary is loaded, and enables the plugin. Without `--build`, `install` uses an executable local `.build/switchblade` if present, then the verified prebuilt release, then a source build; pass `--build` to force a source build, for example in a development checkout or to avoid reusing a stale ignored `.build/switchblade` from an earlier build. Your settings and usage history in `~/.config/switchblade` are preserved.
+
+### Menu sync status
+
+`sync.js` records its last result in `~/.local/state/omablade/menu-sync.status`. `omablade-ctl doctor` reports the sync status, source, age, manifest bytes, `trimmed` flag and last error. If the status is stale or failed, install Node (for example `omarchy pkg add nodejs`) and run:
+
+```sh
+node ~/.config/switchblade/extensions/omarchy/sync.js
+```
+
+When Node is absent, `install` installs the bundled `fallback.toml` as the menu manifest (or preserves an existing verified managed manifest) and records `source=fallback`; the live menu refreshes again once Node is installed and the sync runs.
 
 Validate the plugin before publishing:
 

@@ -73,6 +73,9 @@ exit 0
 SH
 cat > "$STUB_BIN/omarchy" <<'SH'
 #!/usr/bin/env bash
+if [[ ${1:-} == plugin && ${2:-} == list ]]; then
+  printf '[{"id":"io.github.bteixeira691.omablade","enabled":true}]\n'
+fi
 exit 0
 SH
 cat > "$STUB_BIN/omarchy-shell" <<'SH'
@@ -85,6 +88,88 @@ exit 0
 SH
 chmod 0755 "$STUB_BIN"/*
 STUB_PATH="$STUB_BIN:$BASE_PATH"
+TEST_PATH="$STUB_PATH"
+
+# Toolchain without Node so find_node/command -v node fail deterministically.
+NO_NODE_BIN="$TMP_ROOT/nonodebin"
+mkdir -p "$NO_NODE_BIN"
+link_tool() {
+  local tool=$1 path
+  path="$(type -P "$tool" 2>/dev/null || true)"
+  if [[ -n $path && $path == /* ]]; then
+    ln -sf "$path" "$NO_NODE_BIN/$tool"
+  fi
+}
+for tool in \
+  bash sh env awk sed grep egrep cat cp mv rm rmdir mkdir ln chmod install \
+  mktemp stat sha256sum realpath readlink dirname basename tr wc cut head tail \
+  sort find date sleep setsid uname id kill pgrep pkill ps flock tar gzip curl \
+  xargs test true false touch dd seq mkfifo; do
+  link_tool "$tool"
+done
+NO_NODE_PATH="$NO_NODE_BIN"
+
+write_prebuilt_binary() {
+  local path=$1 version=$2 tag=${3:-}
+  mkdir -p "${path%/*}"
+  cat > "$path" <<SH
+#!/usr/bin/env bash
+if [[ \${1:-} == --version ]]; then
+  printf 'switchblade $version (omablade)\n'
+  exit 0
+fi
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
+  printf '{"running":true}\n'
+  exit 0
+fi
+exit 0
+SH
+  if [[ -n $tag ]]; then printf '# %s\n' "$tag" >> "$path"; fi
+  chmod 0755 "$path"
+}
+
+# Replace scripts/build-linux.sh with a deterministic local source-build stub.
+install_source_build_stub() {
+  local repo=$1 version
+  version="$(tr -d '[:space:]' < "$repo/VERSION")"
+  mkdir -p "$repo/.toolchain/0.0.26"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/.toolchain/0.0.26/blood"
+  chmod 0755 "$repo/.toolchain/0.0.26/blood"
+  cat > "$repo/scripts/build-linux.sh" <<SH
+#!/usr/bin/env bash
+set -euo pipefail
+repo="\$(cd "\$(dirname "\$0")/.." && pwd)"
+mkdir -p "\$repo/.build"
+cat > "\$repo/.build/switchblade" <<'BIN'
+#!/usr/bin/env bash
+if [[ \${1:-} == --version ]]; then
+  printf 'switchblade $version (omablade)\n'
+  exit 0
+fi
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
+  printf '{"running":true}\n'
+  exit 0
+fi
+exit 0
+BIN
+printf '# source-build-stub\n' >> "\$repo/.build/switchblade"
+chmod 0755 "\$repo/.build/switchblade"
+SH
+  chmod 0755 "$repo/scripts/build-linux.sh"
+}
+
+make_release_asset() {
+  local base=$1 version=$2 bin=$3
+  local asset="omablade-$version-linux-x64.tar.gz"
+  local tag_dir="$base/omablade-v$version"
+  local stage
+  mkdir -p "$tag_dir"
+  stage="$(mktemp -d "$CASE_DIR/release-stage.XXXXXX")"
+  install -m 0755 "$bin" "$stage/omablade"
+  tar -czf "$tag_dir/$asset" -C "$stage" omablade
+  rm -rf "$stage"
+  (cd "$tag_dir" && sha256sum "$asset") > "$tag_dir/$asset.sha256"
+}
 
 write_stub_binary() {
   local path=$1 version=${2:-v1}
@@ -162,6 +247,9 @@ make_fake_repo() {
     cp "$ROOT/icon.png" "$dest/icon.png"
   fi
   cp "$ROOT/scripts/build-linux.sh" "$dest/scripts/build-linux.sh"
+  cp "$ROOT/VERSION" "$dest/VERSION"
+  cp "$ROOT/packaging/omarchy/extensions/omarchy/fallback.toml" \
+    "$dest/packaging/omarchy/extensions/omarchy/fallback.toml"
   local f
   for f in sync.js watch.js watch.sh run-action; do
     cp "$ROOT/packaging/omarchy/extensions/omarchy/$f" \
@@ -174,8 +262,10 @@ CASE_DIR=""
 CASE_REPO=""
 CASE_OMARCHY=""
 CASE_HOME=""
+CASE_WGPU=""
 LAST_OUT=""
 LAST_ERR=""
+LAST_DOCTOR_RC=0
 
 new_case() {
   local name=$1
@@ -185,6 +275,10 @@ new_case() {
   make_fake_repo "$CASE_REPO"
   CASE_OMARCHY="$CASE_DIR/omarchy"
   make_omarchy "$CASE_OMARCHY" "About"
+  CASE_WGPU="$CASE_DIR/wgpu"
+  mkdir -p "$CASE_WGPU/include/webgpu" "$CASE_WGPU/lib"
+  : > "$CASE_WGPU/include/webgpu/webgpu.h"
+  : > "$CASE_WGPU/lib/libwgpu_native.a"
 }
 
 new_home() {
@@ -207,9 +301,10 @@ run_ctl() {
     XDG_CACHE_HOME="$home/.cache" \
     XDG_RUNTIME_DIR="$home/.run" \
     TMPDIR="$home/.tmp" \
-    PATH="$STUB_PATH" \
+    PATH="$TEST_PATH" \
     OMARCHY_PATH="$CASE_OMARCHY" \
     REAL_NODE_BIN="$REAL_NODE" \
+    WGPU_NATIVE_PREFIX="$CASE_WGPU" \
     "$CASE_REPO/bin/omablade-ctl" "$@"
 }
 
@@ -263,6 +358,21 @@ run_sync_child() {
     >"$CASE_DIR/sync.out" 2>"$CASE_DIR/sync.err"
 }
 
+run_doctor() {
+  local home=$1
+  if run_ctl "$home" doctor >"$CASE_DIR/doctor.out" 2>"$CASE_DIR/doctor.err"; then
+    LAST_DOCTOR_RC=0
+  else
+    LAST_DOCTOR_RC=$?
+  fi
+  LAST_OUT="$(<"$CASE_DIR/doctor.out")"
+  LAST_ERR="$(<"$CASE_DIR/doctor.err")"
+}
+
+status_field() {
+  receipt_field "$1" "$2"
+}
+
 # 1. Fresh install writes static files, receipt, modes; preserves unrelated file.
 test_fresh_install() {
   echo "== test 1: fresh install"
@@ -299,6 +409,19 @@ test_fresh_install() {
   done
   assert_eq "$(sha256 "$ext/switchblade.toml")" \
     "$(receipt_field "$receipt" switchblade.toml)" "receipt manifest hash"
+  local status="$state/menu-sync.status"
+  [[ -f $status ]] || fail "menu sync status missing after install"
+  assert_eq 600 "$(mode_of "$status")" "menu sync status mode"
+  assert_eq 1 "$(status_field "$status" version)" "menu sync status version"
+  assert_eq ok "$(status_field "$status" status)" "menu sync status value"
+  assert_eq install "$(status_field "$status" source)" "menu sync status source"
+  assert_eq "$ext/switchblade.toml" "$(status_field "$status" manifest)" \
+    "menu sync status manifest path"
+  assert_eq "$(sha256 "$ext/switchblade.toml")" \
+    "$(status_field "$status" manifest_sha256)" "menu sync status manifest hash"
+  assert_eq "$(wc -c < "$ext/switchblade.toml" | tr -d '[:space:]')" \
+    "$(status_field "$status" manifest_bytes)" "menu sync status manifest bytes"
+  assert_eq 0 "$(status_field "$status" trimmed)" "menu sync status trimmed"
   [[ -x $h/.local/bin/omablade ]] || fail "native binary not installed"
   [[ -L $h/.local/bin/omablade-ctl ]] || fail "CLI not linked"
   [[ -f $h/.local/share/applications/omablade.desktop ]] || fail "desktop entry missing"
@@ -388,6 +511,8 @@ test_modified_refusal() {
   [[ ! -e $ext/sync.js && ! -e $ext/watch.js && ! -e $ext/watch.sh \
     && ! -e $ext/run-action ]] || fail "owned static files not removed"
   [[ ! -e $receipt ]] || fail "receipt not removed after manifest uninstall"
+  [[ ! -e $state/menu-sync.status ]] \
+    || fail "menu sync status not removed after manifest uninstall"
   echo "  ok"
 }
 
@@ -452,6 +577,7 @@ test_uninstall() {
   state="$h/.local/state/omablade"
   receipt="$state/extensions.state"
   ctl_ok "$h" install --no-plugin
+  [[ -f $state/menu-sync.status ]] || fail "menu sync status missing before uninstall"
   printf 'unrelated\n' > "$ext/notes.txt"
   printf '\n// modified sync\n' >> "$ext/sync.js"
   local modified_sync
@@ -473,6 +599,8 @@ test_uninstall() {
   [[ ! -e $ext/watch.js && ! -e $ext/watch.sh && ! -e $ext/run-action ]] \
     || fail "unchanged owned files not removed"
   [[ ! -e $receipt ]] || fail "receipt not removed"
+  [[ ! -e $state/menu-sync.status ]] \
+    || fail "menu sync status not removed on mixed uninstall"
   [[ -d $ext ]] || fail "non-empty ext_dir removed"
   [[ ! -e $h/.local/bin/omablade ]] || fail "managed binary not removed"
   [[ ! -L $h/.local/bin/omablade-ctl && ! -e $h/.local/bin/omablade-ctl ]] \
@@ -486,8 +614,11 @@ test_uninstall() {
   state="$h/.local/state/omablade"
   receipt="$state/extensions.state"
   ctl_ok "$h" install --no-plugin
+  [[ -f $state/menu-sync.status ]] || fail "menu sync status missing before clean uninstall"
   ctl_ok "$h" uninstall --yes
   [[ ! -e $ext ]] || fail "empty ext_dir not removed"
+  [[ ! -e $state/menu-sync.status ]] \
+    || fail "menu sync status not removed on clean uninstall"
   [[ ! -e $receipt ]] || fail "receipt not removed on clean uninstall"
   [[ ! -e $state ]] || fail "empty state_dir not removed on clean uninstall"
   [[ ! -e $h/.local/bin/omablade ]] || fail "managed binary not removed on clean uninstall"
@@ -579,6 +710,7 @@ test_sync_js() {
   [[ ! -e $ext/switchblade.toml ]] || fail "manifest created without receipt"
   [[ ! -e $state ]] || fail "state dir created on missing receipt"
   [[ ! -e $state/extensions.lock ]] || fail "lock dir created on missing receipt"
+  [[ ! -e $state/menu-sync.status ]] || fail "status created on missing receipt"
 
   # 7b mismatched receipt is refused without creating a lock or manifest
   new_home sync-mismatch
@@ -606,6 +738,7 @@ test_sync_js() {
   assert_eq "$mismatched_receipt_sha" "$(sha256 "$receipt")" \
     "mismatched receipt modified"
   [[ ! -e $state/extensions.lock ]] || fail "lock dir left after mismatch refusal"
+  [[ ! -e $state/menu-sync.status ]] || fail "status created on mismatched receipt"
 
   # 7c modified manifest is refused and preserved
   new_home sync-modified
@@ -634,6 +767,21 @@ test_sync_js() {
     "modified manifest overwritten"
   assert_eq "$receipt_before" "$(sha256 "$receipt")" "receipt changed on manifest refusal"
   [[ ! -e $state/extensions.lock ]] || fail "lock dir left after manifest refusal"
+  local status="$state/menu-sync.status"
+  [[ -f $status ]] || fail "error status not written on manifest refusal"
+  assert_eq 600 "$(mode_of "$status")" "error status mode"
+  assert_eq 1 "$(status_field "$status" version)" "error status version"
+  assert_eq error "$(status_field "$status" status)" "error status value"
+  assert_eq manual "$(status_field "$status" source)" "error status source"
+  assert_eq "$ext/switchblade.toml" "$(status_field "$status" manifest)" \
+    "error status manifest path"
+  assert_eq "$tampered_manifest_sha" "$(status_field "$status" manifest_sha256)" \
+    "error status manifest hash"
+  assert_eq "$(wc -c < "$ext/switchblade.toml" | tr -d '[:space:]')" \
+    "$(status_field "$status" manifest_bytes)" "error status manifest bytes"
+  assert_eq 0 "$(status_field "$status" trimmed)" "error status trimmed"
+  assert_str_contains "$(status_field "$status" message)" \
+    "does not match the recorded extension receipt" "error status message"
 
   # 7d valid sync writes manifest 0600 and records its hash
   new_home sync-valid
@@ -659,6 +807,22 @@ test_sync_js() {
   assert_eq 700 "$(mode_of "$state")" "state dir mode after sync"
   assert_eq 1 "$(receipt_field "$receipt" version)" "receipt version preserved"
   [[ ! -e $state/extensions.lock ]] || fail "lock dir left after valid sync"
+  local status="$state/menu-sync.status"
+  [[ -f $status ]] || fail "ok status not written by valid sync"
+  assert_eq 600 "$(mode_of "$status")" "ok status mode"
+  assert_eq 1 "$(status_field "$status" version)" "ok status version"
+  assert_eq ok "$(status_field "$status" status)" "ok status value"
+  assert_eq manual "$(status_field "$status" source)" "ok status source"
+  assert_eq "$ext/switchblade.toml" "$(status_field "$status" manifest)" \
+    "ok status manifest path"
+  assert_eq "$manifest_sha" "$(status_field "$status" manifest_sha256)" \
+    "ok status manifest hash"
+  assert_eq "$(wc -c < "$ext/switchblade.toml" | tr -d '[:space:]')" \
+    "$(status_field "$status" manifest_bytes)" "ok status manifest bytes"
+  assert_eq 0 "$(status_field "$status" trimmed)" "ok status trimmed"
+  assert_eq "" "$(status_field "$status" message)" "ok status message empty"
+  [[ $(status_field "$status" updated_at) =~ ^[0-9]+$ ]] \
+    || fail "ok status updated_at is not numeric"
 
   # 7e receipt write failure rolls back a newly written manifest
   new_home sync-rollback
@@ -861,6 +1025,374 @@ test_symlinks() {
   echo "  ok"
 }
 
+# 10. Development submenu language icons are distinct catalog symbols, with a code fallback.
+test_development_icons() {
+  echo "== test 10: development language icons"
+  new_case test10
+  local h ext state m
+  new_home icons
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  mkdir -p "$ext" "$state"
+  cp "$ROOT/packaging/omarchy/extensions/omarchy/sync.js" "$ext/sync.js"
+  write_extension_receipt "$state" "$ext"
+  cat > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc" <<'JSON'
+[
+  {"id":"install","label":"Install","kind":"menu"},
+  {"id":"install.development","label":"Development","kind":"menu","parent":"install"},
+  {"id":"install.development.python","label":"Python","parent":"install.development"},
+  {"id":"install.development.rust","label":"Rust","parent":"install.development"},
+  {"id":"install.development.javascript","label":"JavaScript","kind":"menu","parent":"install.development"},
+  {"id":"install.development.javascript.node","label":"Node.js","parent":"install.development.javascript"},
+  {"id":"install.development.future-lang","label":"Future","parent":"install.development"}
+]
+JSON
+  run_sync_child "$h" "$ext" || {
+    cat "$CASE_DIR/sync.err" >&2
+    fail "development icon sync failed"
+  }
+  m="$ext/switchblade.toml"
+  dev_icon() {
+    awk -v want="name = \"$1\"" '
+      $0 == want { found = 1; next }
+      found && /^icon = / { print; exit }
+    ' "$m"
+  }
+  assert_eq 'icon = "terminal"' "$(dev_icon install-development-python)" "python icon"
+  assert_eq 'icon = "gearshape"' "$(dev_icon install-development-rust)" "rust icon"
+  assert_eq 'icon = "chevron.left.forwardslash.chevron.right"' \
+    "$(dev_icon install-development-javascript)" "javascript icon"
+  assert_eq 'icon = "command"' "$(dev_icon install-development-javascript-node)" "node icon"
+  assert_eq 'icon = "chevron.left.forwardslash.chevron.right"' \
+    "$(dev_icon install-development-future-lang)" "unknown development language fallback"
+  echo "  ok"
+}
+
+# 11. Node.js-missing install uses the bundled fallback manifest and status rules.
+test_node_missing_fallback() {
+  echo "== test 11: Node.js missing fallback"
+  new_case test11
+  local saved_path=$TEST_PATH
+  local h ext state receipt status fallback_sha fallback_bytes
+
+  # 11a fresh install without Node writes fallback manifest, receipt, and status.
+  new_home node-fallback
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  receipt="$state/extensions.state"
+  status="$state/menu-sync.status"
+  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml")"
+  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml" | tr -d '[:space:]')"
+
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_ok "$h" install --no-plugin
+  TEST_PATH=$saved_path
+
+  assert_str_contains "$LAST_ERR" \
+    "Node.js not found; installed the bundled fallback Omarchy menu manifest" \
+    "fallback install warning"
+  [[ -f $ext/switchblade.toml ]] || fail "fallback manifest not installed"
+  assert_eq "$fallback_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "fallback manifest content differs from fallback.toml"
+  assert_eq 600 "$(mode_of "$ext/switchblade.toml")" "fallback manifest mode"
+  assert_eq "$fallback_sha" "$(receipt_field "$receipt" switchblade.toml)" \
+    "receipt did not record fallback manifest hash"
+  [[ -f $status ]] || fail "fallback menu sync status missing"
+  assert_eq 600 "$(mode_of "$status")" "fallback status mode"
+  assert_eq 1 "$(status_field "$status" version)" "fallback status version"
+  assert_eq ok "$(status_field "$status" status)" "fallback status value"
+  assert_eq fallback "$(status_field "$status" source)" "fallback status source"
+  assert_eq "$ext/switchblade.toml" "$(status_field "$status" manifest)" \
+    "fallback status manifest path"
+  assert_eq "$fallback_sha" "$(status_field "$status" manifest_sha256)" \
+    "fallback status manifest hash"
+  assert_eq "$fallback_bytes" "$(status_field "$status" manifest_bytes)" \
+    "fallback status manifest bytes"
+  assert_eq 0 "$(status_field "$status" trimmed)" "fallback status trimmed"
+  assert_str_contains "$(status_field "$status" message)" \
+    "using the bundled fallback Omarchy menu manifest" \
+    "fallback status message"
+  [[ $(status_field "$status" updated_at) =~ ^[0-9]+$ ]] \
+    || fail "fallback status updated_at is not numeric"
+
+  run_doctor "$h"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "ok    menu sync status ok (source=fallback" "doctor fallback status"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "info  menu sync: Node.js is unavailable; using the bundled fallback Omarchy menu manifest" \
+    "doctor fallback message"
+
+  # 11b an existing verified managed manifest is preserved when Node is missing.
+  new_home node-preserve
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  receipt="$state/extensions.state"
+  status="$state/menu-sync.status"
+  ctl_ok "$h" install --no-plugin
+  local preserved_sha preserved_bytes
+  preserved_sha="$(sha256 "$ext/switchblade.toml")"
+  preserved_bytes="$(wc -c < "$ext/switchblade.toml" | tr -d '[:space:]')"
+  assert_eq install "$(status_field "$status" source)" "initial status source"
+
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_ok "$h" install --no-plugin
+  TEST_PATH=$saved_path
+
+  assert_eq "$preserved_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "verified manifest overwritten without Node"
+  assert_contains "$ext/switchblade.toml" 'title = "About"' "preserved manifest content"
+  assert_eq "$preserved_sha" "$(receipt_field "$receipt" switchblade.toml)" \
+    "preserved manifest receipt hash changed"
+  assert_eq ok "$(status_field "$status" status)" "preserve status value"
+  assert_eq fallback "$(status_field "$status" source)" "preserve status source"
+  assert_eq "$preserved_sha" "$(status_field "$status" manifest_sha256)" \
+    "preserve status manifest hash"
+  assert_eq "$preserved_bytes" "$(status_field "$status" manifest_bytes)" \
+    "preserve status manifest bytes"
+  assert_str_contains "$(status_field "$status" message)" \
+    "preserved the existing verified Omarchy menu manifest" "preserve status message"
+  assert_str_contains "$LAST_ERR" \
+    "kept the existing verified Omarchy menu manifest" "preserve warning"
+
+  # 11c a modified manifest is still refused without Node.
+  new_home node-modified
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  ctl_ok "$h" install --no-plugin
+  printf '\n# tampered manifest\n' >> "$ext/switchblade.toml"
+  local tampered_sha
+  tampered_sha="$(sha256 "$ext/switchblade.toml")"
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_fail "$h" install --no-plugin
+  TEST_PATH=$saved_path
+  assert_str_contains "$LAST_ERR" "refusing to overwrite modified" \
+    "modified manifest refusal without Node"
+  assert_str_contains "$LAST_ERR" "switchblade.toml" "modified manifest filename"
+  assert_eq "$tampered_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "modified manifest overwritten without Node"
+
+  # 11d an unmanaged manifest is still refused without Node and creates no status.
+  new_home node-unmanaged
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  mkdir -p "$ext"
+  printf 'foreign manifest\n' > "$ext/switchblade.toml"
+  local foreign_sha
+  foreign_sha="$(sha256 "$ext/switchblade.toml")"
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_fail "$h" install --no-plugin
+  TEST_PATH=$saved_path
+  assert_str_contains "$LAST_ERR" "found existing extension files" \
+    "unmanaged manifest refusal without Node"
+  assert_eq "$foreign_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "unmanaged manifest changed without Node"
+  [[ ! -e $state/menu-sync.status ]] \
+    || fail "status created for unmanaged manifest without Node"
+  echo "  ok"
+}
+
+# 12. Prebuilt release selection, checksum/version verification, and --build.
+test_prebuilt_install() {
+  echo "== test 12: prebuilt release install"
+  local h version release prebuilt
+  version="0.1.0"
+
+  # 12a verified prebuilt binary is installed without a local source build.
+  new_case test12-ok
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home prebuilt-ok
+  h=$CASE_HOME
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
+  make_release_asset "$release" "$version" "$prebuilt"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  assert_eq "$(sha256 "$prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
+    "verified prebuilt binary not installed"
+  assert_eq "$(sha256 "$prebuilt")" \
+    "$(receipt_field "$h/.local/state/omablade/install.state" sha256)" \
+    "install state prebuilt hash mismatch"
+  assert_contains "$h/.local/bin/omablade" "# prebuilt-release" \
+    "installed prebuilt binary content"
+  [[ ! -e $CASE_REPO/.build/switchblade ]] \
+    || fail "source build ran despite verified prebuilt"
+  [[ -z "$(find "$h/.tmp" -maxdepth 1 -name 'omablade-release.*' -print -quit)" ]] \
+    || fail "release temp dir left after prebuilt install"
+
+  # 12b bad checksum fails verification and falls back to the source build.
+  new_case test12-bad-sha
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home bad-checksum
+  h=$CASE_HOME
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
+  make_release_asset "$release" "$version" "$prebuilt"
+  printf '%064d  omablade-%s-linux-x64.tar.gz\n' 0 "$version" \
+    > "$release/omablade-v$version/omablade-$version-linux-x64.tar.gz.sha256"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  assert_str_contains "$LAST_ERR" "prebuilt checksum verification failed" \
+    "bad checksum warning"
+  assert_contains "$h/.local/bin/omablade" "# source-build-stub" \
+    "bad checksum did not fall back to source build"
+  assert_eq "$(sha256 "$CASE_REPO/.build/switchblade")" \
+    "$(sha256 "$h/.local/bin/omablade")" "source fallback binary mismatch"
+
+  # 12c prebuilt version mismatch fails verification and falls back to source build.
+  new_case test12-bad-version
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home bad-version
+  h=$CASE_HOME
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" 9.9.9 "# prebuilt-wrong-version"
+  make_release_asset "$release" "$version" "$prebuilt"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  assert_str_contains "$LAST_ERR" "does not match 'switchblade $version'" \
+    "version mismatch warning"
+  assert_contains "$h/.local/bin/omablade" "# source-build-stub" \
+    "version mismatch did not fall back to source build"
+
+  # 12d --build skips prebuilt fetch even when a valid release is available.
+  new_case test12-build
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home build-flag
+  h=$CASE_HOME
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
+  make_release_asset "$release" "$version" "$prebuilt"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --build --no-plugin
+  assert_contains "$h/.local/bin/omablade" "# source-build-stub" \
+    "--build did not use source build"
+  [[ $LAST_ERR != *prebuilt* ]] \
+    || fail "--build attempted prebuilt fetch: $LAST_ERR"
+  assert_eq "$(sha256 "$CASE_REPO/.build/switchblade")" \
+    "$(sha256 "$h/.local/bin/omablade")" "--build source binary mismatch"
+  echo "  ok"
+}
+
+# 13. Menu sync status doctor reporting and trimmed status.
+test_menu_sync_status_doctor() {
+  echo "== test 13: menu sync status and doctor"
+  new_case test13
+  local h ext state status
+
+  # 13a clean install: doctor reports ok with manifest bytes.
+  new_home doctor-ok
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/menu-sync.status"
+  mkdir -p "$h/.config/omarchy"
+  ctl_ok "$h" install
+  run_doctor "$h"
+  assert_eq 0 "$LAST_DOCTOR_RC" "doctor should pass after clean install"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "ok    menu sync status ok (source=install" "doctor ok status"
+  assert_contains "$CASE_DIR/doctor.out" "info  menu sync manifest: " \
+    "doctor manifest bytes"
+
+  # 13b missing status while a manifest exists: doctor fails.
+  new_home doctor-missing
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/menu-sync.status"
+  mkdir -p "$h/.config/omarchy"
+  ctl_ok "$h" install
+  rm -f "$status"
+  run_doctor "$h"
+  [[ $LAST_DOCTOR_RC -ne 0 ]] || fail "doctor passed with missing status"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "FAIL  menu sync status is missing ($status)" "doctor missing status"
+  assert_contains "$CASE_DIR/doctor.out" "rerun menu sync: node $ext/sync.js" \
+    "doctor missing status remedy"
+
+  # 13c missing status with no manifest yet: doctor reports informational absence.
+  rm -f "$ext/switchblade.toml"
+  local receipt_tmp="$state/.receipt.test"
+  awk '!/^switchblade\.toml=/' "$state/extensions.state" > "$receipt_tmp"
+  chmod 0600 "$receipt_tmp"
+  mv -f "$receipt_tmp" "$state/extensions.state"
+  run_doctor "$h"
+  assert_eq 0 "$LAST_DOCTOR_RC" "doctor should pass with no manifest/status yet"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "info  menu sync status is missing; it is recorded by install" \
+    "doctor informational missing status"
+
+  # 13d real sync refusal writes an error status doctor reports as failure.
+  new_home doctor-error
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/menu-sync.status"
+  mkdir -p "$h/.config/omarchy"
+  ctl_ok "$h" install
+  printf '\n# tampered manifest\n' >> "$ext/switchblade.toml"
+  if run_sync_child "$h" "$ext"; then
+    cat "$CASE_DIR/sync.err" >&2
+    fail "sync.js succeeded on modified manifest during doctor test"
+  fi
+  assert_eq error "$(status_field "$status" status)" "sync error status value"
+  run_doctor "$h"
+  [[ $LAST_DOCTOR_RC -ne 0 ]] || fail "doctor passed with error status"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "FAIL  menu sync failed (source=manual" "doctor error status"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "does not match the recorded extension receipt" "doctor error message"
+
+  # 13e oversized manifest records trimmed=1 with the trimmed message.
+  new_home sync-trimmed
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/menu-sync.status"
+  mkdir -p "$ext" "$state"
+  cp "$ROOT/packaging/omarchy/extensions/omarchy/sync.js" "$ext/sync.js"
+  write_extension_receipt "$state" "$ext"
+  {
+    printf '[\n'
+    local i
+    for ((i = 1; i <= 1300; i++)); do
+      ((i > 1)) && printf ',\n'
+      printf '  {"id":"item%04d","label":"Item %04d","kind":"action"}' "$i" "$i"
+    done
+    printf '\n]\n'
+  } > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc"
+  run_sync_child "$h" "$ext" || {
+    cat "$CASE_DIR/sync.err" >&2
+    fail "oversized manifest sync failed"
+  }
+  [[ -f $status ]] || fail "trimmed sync status missing"
+  assert_eq ok "$(status_field "$status" status)" "trimmed status value"
+  assert_eq manual "$(status_field "$status" source)" "trimmed status source"
+  assert_eq 1 "$(status_field "$status" trimmed)" "trimmed status flag"
+  local trimmed_sha trimmed_bytes
+  trimmed_sha="$(sha256 "$ext/switchblade.toml")"
+  trimmed_bytes="$(wc -c < "$ext/switchblade.toml" | tr -d '[:space:]')"
+  assert_eq "$trimmed_sha" "$(status_field "$status" manifest_sha256)" \
+    "trimmed status manifest hash"
+  assert_eq "$trimmed_bytes" "$(status_field "$status" manifest_bytes)" \
+    "trimmed status manifest bytes"
+  (( trimmed_bytes > 240 * 1024 )) || fail "oversized fixture was not large enough"
+  assert_str_contains "$(status_field "$status" message)" \
+    "manifest exceeded" "trimmed status message"
+  echo "  ok"
+}
+
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -868,7 +1400,11 @@ test_upgrade
 test_uninstall
 test_uninstall_no_receipt
 test_sync_js
+test_development_icons
 test_binary_ownership
 test_symlinks
+test_node_missing_fallback
+test_prebuilt_install
+test_menu_sync_status_doctor
 
 echo "All omablade-ctl ownership tests passed."

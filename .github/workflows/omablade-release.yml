@@ -1,0 +1,148 @@
+name: Omablade Release
+
+# Builds the prebuilt Linux x86_64 Omablade release tarball on tags
+# omablade-v* and publishes it as a GitHub release. A manual dispatch builds
+# the tarball and publishes only when inputs.publish is true.
+on:
+  push:
+    tags: ['omablade-v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Create or update the GitHub release for this version
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: omablade-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          [ -n "$version" ] || { echo "::error::VERSION is empty"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install native libraries, packaging tools, and wgpu-native
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y clang lld pkg-config unzip wayland-protocols \
+            libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libx11-dev \
+            libxcb1-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            libcairo2-dev libpng-dev libvulkan-dev rpm squashfs-tools
+          mkdir -p "$RUNNER_TEMP/wgpu"
+          curl -fsSL https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip -o "$RUNNER_TEMP/wgpu.zip"
+          echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  $RUNNER_TEMP/wgpu.zip" | sha256sum -c -
+          unzip -qo "$RUNNER_TEMP/wgpu.zip" -d "$RUNNER_TEMP/wgpu"
+          sudo mkdir -p /usr/local/include /usr/local/lib
+          sudo cp -r "$RUNNER_TEMP/wgpu/include/webgpu" /usr/local/include/
+          sudo cp "$RUNNER_TEMP/wgpu/lib/libwgpu_native.a" /usr/local/lib/
+          rm -rf "$RUNNER_TEMP/wgpu" "$RUNNER_TEMP/wgpu.zip"
+      - name: Install the pinned Blood Linux toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/install-toolchain.sh linux-x86_64
+      - name: Build switchblade
+        env:
+          SWITCHBLADE_VERSION: ${{ steps.version.outputs.version }}
+          SWITCHBLADE_BUILD_CHANNEL: omablade
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/omablade"
+          bash scripts/build-linux.sh --release -o "$RUNNER_TEMP/omablade/switchblade"
+      - name: Package Omablade Linux tarball
+        env:
+          SWITCHBLADE_VERSION: ${{ steps.version.outputs.version }}
+          SWITCHBLADE_BUILD_CHANNEL: omablade
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/dist"
+          bash scripts/package-omablade-linux.sh \
+            "$RUNNER_TEMP/omablade/switchblade" "$RUNNER_TEMP/dist"
+      - name: Verify tarball checksum, contents and version
+        env:
+          SWITCHBLADE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          asset="omablade-$SWITCHBLADE_VERSION-linux-x64.tar.gz"
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -c "$asset.sha256"
+          verify="$RUNNER_TEMP/verify"
+          mkdir -p "$verify"
+          tar -xzf "$asset" -C "$verify"
+          [ -x "$verify/omablade" ] || { echo "::error::omablade binary missing from tarball"; exit 1; }
+          [ -f "$verify/LICENSE" ] || { echo "::error::LICENSE missing from tarball"; exit 1; }
+          [ -f "$verify/README.md" ] || { echo "::error::README.md missing from tarball"; exit 1; }
+          actual=$("$verify/omablade" --version)
+          expected="switchblade $SWITCHBLADE_VERSION (omablade)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Tarball binary version mismatch: got '$actual', expected '$expected'"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: omablade-linux-x64
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+
+  release:
+    needs: build-linux
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: omablade-linux-x64
+          path: ${{ runner.temp }}/dist
+      - name: Verify downloaded checksum
+        env:
+          SWITCHBLADE_VERSION: ${{ needs.build-linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -c "omablade-$SWITCHBLADE_VERSION-linux-x64.tar.gz.sha256"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SWITCHBLADE_VERSION: ${{ needs.build-linux.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$SWITCHBLADE_VERSION"
+          tag="omablade-v$version"
+          asset="omablade-$version-linux-x64.tar.gz"
+          dist="$RUNNER_TEMP/dist"
+          sha="$dist/$asset.sha256"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "$dist/$asset" "$sha" --clobber
+          else
+            gh release create "$tag" "$dist/$asset" "$sha" \
+              --repo "$GH_REPO" \
+              --target "$GITHUB_SHA" \
+              --title "OmaBlade $version" \
+              --notes "Prebuilt Omablade Linux x86_64 release $version."
+          fi

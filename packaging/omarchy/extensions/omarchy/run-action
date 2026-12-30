@@ -10,6 +10,6 @@ NODE="$(command -v node 2>/dev/null || true)"
 /bin/bash -lc "$1"
 code=$?
 if [[ -x $NODE ]]; then
-  ( "$NODE" "$DIR/sync.js" >/dev/null 2>&1 & )
+  ( OMABLADE_SYNC_SOURCE=run-action "$NODE" "$DIR/sync.js" >/dev/null 2>&1 & )
 fi
 exit $code

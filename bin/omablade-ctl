@@ -36,6 +36,7 @@ state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omablade"
 state_file="$state_dir/install.state"
 ext_state_file="$state_dir/extensions.state"
 ext_lock_dir="$state_dir/extensions.lock"
+menu_sync_status_file="$state_dir/menu-sync.status"
 backup_bin="$state_dir/previous-omablade"
 ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
 ext_dir_recorded="$(canonical_path "$ext_dir")"
@@ -51,13 +52,25 @@ desktop_marker="X-Omablade-Managed=true"
 wgpu_dir="$HOME/.local/wgpu-native"
 wgpu_url="https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
 wgpu_sha="95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/releases/download}"
+release_base="${release_base%/}"
 sdk_cleanup=""
+release_cleanup=""
+prebuilt_bin_path=""
 
 cleanup_sdk() {
   if [[ -n $sdk_cleanup ]]; then
     rm -rf "$sdk_cleanup"
     sdk_cleanup=""
   fi
+}
+
+cleanup_release() {
+  if [[ -n $release_cleanup ]]; then
+    rm -rf "$release_cleanup"
+    release_cleanup=""
+  fi
+  prebuilt_bin_path=""
 }
 
 cleanup_extension_staging() {
@@ -75,6 +88,7 @@ cleanup_extension_staging() {
 
 cleanup() {
   cleanup_sdk
+  cleanup_release
   cleanup_extension_staging
   if (( ext_lock_held )); then
     ext_lock_release
@@ -96,8 +110,9 @@ Launcher
 
 Setup
   install [--build] [--no-plugin]
-                         Build and install the launcher, link this CLI into
-                         ~/.local/bin, and enable the Omarchy plugin
+                         Install the launcher (verified prebuilt release when
+                         available; --build forces a source build), link this
+                         CLI into ~/.local/bin, and enable the Omarchy plugin
   setup hyprland [--yes] Bind Alt+Space in ~/.config/hypr/omablade.lua
   doctor                 Check that the pieces are in place
   uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
@@ -160,6 +175,70 @@ file_sha256() {
 
 sha256_valid() {
   [[ ${1:-} =~ ^[0-9a-f]{64}$ ]]
+}
+
+omablade_version() {
+  local version=""
+  if [[ -r $repo/VERSION ]]; then
+    version="$(tr -d '[:space:]' < "$repo/VERSION" 2>/dev/null || true)"
+  fi
+  [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] || return 1
+  printf '%s' "$version"
+}
+
+find_node() {
+  local node
+  node="$(command -v node 2>/dev/null || true)"
+  if [[ -z $node && -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
+    node="$HOME/.local/share/mise/installs/node/latest/bin/node"
+  fi
+  [[ -n $node ]] || return 1
+  printf '%s' "$node"
+}
+
+format_age() {
+  local updated="${1:-}" now age
+  [[ $updated =~ ^[0-9]+$ ]] || { printf 'unknown'; return 0; }
+  now="$(date +%s)"
+  age=$((now - updated))
+  (( age < 0 )) && age=0
+  if (( age < 60 )); then
+    printf '%ds' "$age"
+  elif (( age < 3600 )); then
+    printf '%dm' "$((age / 60))"
+  elif (( age < 86400 )); then
+    printf '%dh' "$((age / 3600))"
+  else
+    printf '%dd' "$((age / 86400))"
+  fi
+}
+
+write_menu_sync_status() {
+  local status="$1" source="$2" manifest="$3" manifest_sha="$4"
+  local manifest_bytes="$5" trimmed="$6" message="${7:-}"
+  local tmp
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  [[ $manifest_bytes =~ ^[0-9]+$ ]] || manifest_bytes=0
+  [[ $trimmed == 1 ]] || trimmed=0
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.menu-sync.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'status=%s\n' "$status"
+      printf 'source=%s\n' "$source"
+      printf 'updated_at=%s\n' "$(date +%s)"
+      printf 'manifest=%s\n' "$manifest"
+      printf 'manifest_sha256=%s\n' "$manifest_sha"
+      printf 'manifest_bytes=%s\n' "$manifest_bytes"
+      printf 'trimmed=%s\n' "$trimmed"
+      printf 'message=%s\n' "$message"
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$menu_sync_status_file" || { rm -f "$tmp"; return 1; }
 }
 
 field_from_file() {
@@ -363,7 +442,7 @@ rollback_extension_static_files() {
 }
 
 install_binary() {
-  local src="$repo/.build/switchblade" tmp sha
+  local src="${1:-$repo/.build/switchblade}" tmp sha
   [[ -f $src && -x $src ]] || die "missing built binary at $src"
   verify_writable_target
   install -d -m 0755 "$bin_dir"
@@ -455,6 +534,9 @@ remove_managed_extensions() {
     fi
   done
   rm -f "$ext_state_file"
+  if [[ -f $menu_sync_status_file && ! -L $menu_sync_status_file ]]; then
+    rm -f "$menu_sync_status_file"
+  fi
   release_ext_lock
   if [[ -d $ext_dir && ! -L $ext_dir ]]; then
     rmdir "$ext_dir" 2>/dev/null || true
@@ -671,8 +753,58 @@ ensure_wgpu() {
   cleanup_sdk
 }
 
+install_extensions_fallback() {
+  local existing_sha="$1"
+  local manifest="$ext_dir/switchblade.toml"
+  local fallback="$ext_src_dir/fallback.toml"
+  local message sha bytes tmp installed_sha
+  if [[ -n $existing_sha ]]; then
+    extension_owned_file switchblade.toml \
+      || die "refusing to overwrite modified $manifest"
+    sha="$(file_sha256 "$manifest")"
+    sha256_valid "$sha" || die "cannot hash existing manifest at $manifest"
+    bytes="$(wc -c < "$manifest" | tr -d '[:space:]')"
+    [[ $bytes =~ ^[0-9]+$ ]] || die "cannot measure existing manifest at $manifest"
+    message="Node.js is unavailable; preserved the existing verified Omarchy menu manifest"
+    write_menu_sync_status ok fallback "$manifest" "$sha" "$bytes" 0 "$message" \
+      || echo "warning: could not record menu sync status in $menu_sync_status_file" >&2
+    echo "warning: Node.js not found; kept the existing verified Omarchy menu manifest." >&2
+    echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+    return 0
+  fi
+  if [[ -e $manifest || -L $manifest ]]; then
+    die "refusing to overwrite existing $manifest; no verified manifest receipt exists"
+  fi
+  if [[ ! -f $fallback || -L $fallback ]]; then
+    die "Node.js not found and bundled fallback manifest is missing at $fallback"
+  fi
+  sha="$(file_sha256 "$fallback")"
+  sha256_valid "$sha" || die "cannot hash bundled fallback manifest at $fallback"
+  bytes="$(wc -c < "$fallback" | tr -d '[:space:]')"
+  [[ $bytes =~ ^[0-9]+$ ]] || die "cannot measure bundled fallback manifest at $fallback"
+  tmp="$(mktemp "$ext_dir/.switchblade.XXXXXX")" || die "cannot stage fallback manifest in $ext_dir"
+  if ! cp "$fallback" "$tmp" || ! chmod 0600 "$tmp" || ! mv -f "$tmp" "$manifest"; then
+    rm -f "$tmp"
+    die "failed to install bundled fallback manifest at $manifest"
+  fi
+  installed_sha="$(file_sha256 "$manifest")"
+  if [[ -z $installed_sha || $installed_sha != "$sha" ]]; then
+    rm -f "$manifest"
+    die "bundled fallback manifest changed while installing $manifest"
+  fi
+  if ! update_ext_manifest_receipt "$sha"; then
+    rm -f "$manifest"
+    die "failed to record switchblade.toml in $ext_state_file"
+  fi
+  message="Node.js is unavailable; using the bundled fallback Omarchy menu manifest"
+  write_menu_sync_status ok fallback "$manifest" "$sha" "$bytes" 0 "$message" \
+    || echo "warning: could not record menu sync status in $menu_sync_status_file" >&2
+  echo "warning: Node.js not found; installed the bundled fallback Omarchy menu manifest." >&2
+  echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+}
+
 install_extensions() {
-  local name src sha
+  local name src sha node
   local sync_sha watch_sha watchsh_sha runaction_sha manifest_sha recorded_manifest
   for name in "${ext_static_files[@]}"; do
     [[ -f $ext_src_dir/$name ]] || die "missing extension file $ext_src_dir/$name"
@@ -735,13 +867,9 @@ install_extensions() {
   cleanup_extension_staging
   release_ext_lock
 
-  local node
-  node="$(command -v node 2>/dev/null || true)"
-  if [[ -z $node && -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
-    node="$HOME/.local/share/mise/installs/node/latest/bin/node"
-  fi
+  node="$(find_node || true)"
   if [[ -n $node ]]; then
-    if ! ( cd "$ext_dir" && "$node" "$ext_dir/sync.js" ); then
+    if ! ( cd "$ext_dir" && OMABLADE_SYNC_SOURCE=install "$node" "$ext_dir/sync.js" ); then
       die "Omarchy menu sync failed; extension files and receipt were kept consistent and the existing manifest was left unchanged"
     fi
     echo "==> generated Omarchy menu commands"
@@ -754,8 +882,7 @@ install_extensions() {
       fi
     fi
   else
-    echo "warning: Node.js not found; the live Omarchy menu pack was copied but not generated." >&2
-    echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+    install_extensions_fallback "$manifest_sha"
   fi
 }
 
@@ -809,6 +936,110 @@ enable_plugin() {
   fi
 }
 
+build_source() {
+  local version="${1:-}"
+  [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
+  ensure_wgpu
+  if [[ ! -x "$repo/.toolchain/0.0.26/blood" ]]; then
+    echo "==> installing pinned Blood toolchain"
+    "$repo/scripts/install-toolchain.sh"
+  fi
+  echo "==> building Omablade"
+  if [[ -n $version ]]; then
+    SWITCHBLADE_VERSION="$version" SWITCHBLADE_BUILD_CHANNEL=omablade SWITCHBLADE_RUN_TESTS=0 \
+      "$repo/scripts/build-linux.sh"
+  else
+    SWITCHBLADE_BUILD_CHANNEL=omablade SWITCHBLADE_RUN_TESTS=0 "$repo/scripts/build-linux.sh"
+  fi
+}
+
+fetch_prebuilt_binary() {
+  local version asset tag url sha_url dir archive expected record_name extra actual bin
+  local -a checksum_lines=()
+  prebuilt_bin_path=""
+  if ! version="$(omablade_version)"; then
+    echo "warning: cannot determine version from $repo/VERSION for the prebuilt release" >&2
+    return 1
+  fi
+  local tool
+  for tool in curl tar sha256sum; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "warning: prebuilt install requires $tool" >&2
+      return 1
+    fi
+  done
+  asset="omablade-$version-linux-x64.tar.gz"
+  tag="omablade-v$version"
+  url="$release_base/$tag/$asset"
+  sha_url="$url.sha256"
+  cleanup_release
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/omablade-release.XXXXXX")" || {
+    echo "warning: cannot create a temporary directory for the prebuilt release" >&2
+    return 1
+  }
+  release_cleanup="$dir"
+  archive="$dir/$asset"
+  if ! curl -fsSL --connect-timeout 15 --max-time 300 "$url" -o "$archive" 2>/dev/null; then
+    echo "warning: could not download prebuilt Omablade from $url" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! curl -fsSL --connect-timeout 15 --max-time 60 "$sha_url" -o "$archive.sha256" 2>/dev/null; then
+    echo "warning: could not download prebuilt checksum from $sha_url" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! mapfile -t checksum_lines < "$archive.sha256" || (( ${#checksum_lines[@]} != 1 )); then
+    echo "warning: malformed checksum file for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  read -r expected record_name extra <<<"${checksum_lines[0]}" || true
+  record_name="${record_name#\*}"
+  if ! sha256_valid "$expected" || [[ $record_name != "$asset" ]] || [[ -n ${extra:-} ]]; then
+    echo "warning: invalid checksum entry for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  actual="$(file_sha256 "$archive")"
+  if ! sha256_valid "$actual" || [[ $actual != "$expected" ]]; then
+    echo "warning: prebuilt checksum verification failed for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  mkdir -p "$dir/extract" || { cleanup_release; return 1; }
+  if ! tar -xzf "$archive" -C "$dir/extract" 2>/dev/null; then
+    echo "warning: could not extract prebuilt release $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  bin="$dir/extract/omablade"
+  if [[ ! -f $bin || -L $bin ]]; then
+    echo "warning: prebuilt release $asset is missing top-level omablade executable" >&2
+    cleanup_release
+    return 1
+  fi
+  if [[ ! -x $bin ]] && ! chmod 0755 "$bin"; then
+    echo "warning: prebuilt omablade binary is not executable" >&2
+    cleanup_release
+    return 1
+  fi
+  local version_out
+  if ! version_out="$("$bin" --version 2>/dev/null)"; then
+    echo "warning: prebuilt omablade binary failed to report its version" >&2
+    cleanup_release
+    return 1
+  fi
+  version_out="${version_out%%$'\n'*}"
+  if [[ $version_out != "switchblade $version "* ]]; then
+    echo "warning: prebuilt binary version '$version_out' does not match 'switchblade $version'" >&2
+    cleanup_release
+    return 1
+  fi
+  prebuilt_bin_path="$bin"
+  return 0
+}
+
 cmd_install() {
   local force_build=0 no_plugin=0
   while (( $# > 0 )); do
@@ -825,19 +1056,23 @@ cmd_install() {
     die "install is for Linux/Omarchy x86_64"
   fi
   [[ -f "$repo/manifest.json" ]] || die "plugin manifest missing at $repo"
-  [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
 
   verify_extension_targets
   verify_writable_target
 
-  if (( force_build )) || [[ ! -x "$repo/.build/switchblade" ]]; then
-    ensure_wgpu
-    if [[ ! -x "$repo/.toolchain/0.0.26/blood" ]]; then
-      echo "==> installing pinned Blood toolchain"
-      "$repo/scripts/install-toolchain.sh"
-    fi
-    echo "==> building Omablade"
-    SWITCHBLADE_RUN_TESTS=0 "$repo/scripts/build-linux.sh"
+  local version binary_src
+  version="$(omablade_version || true)"
+  if (( force_build )); then
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
+  elif [[ -x "$repo/.build/switchblade" ]]; then
+    binary_src="$repo/.build/switchblade"
+  elif fetch_prebuilt_binary; then
+    binary_src="$prebuilt_bin_path"
+  else
+    echo "warning: prebuilt Omablade binary unavailable; falling back to source build" >&2
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
   fi
 
   verify_writable_target
@@ -845,7 +1080,8 @@ cmd_install() {
     "$native_bin" ctl quit >/dev/null 2>&1 || true
     sleep 0.3
   fi
-  install_binary
+  install_binary "$binary_src"
+  cleanup_release
 
   echo "==> installing Omarchy extension pack"
   install_extensions
@@ -1023,6 +1259,65 @@ cmd_uninstall() {
   echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
 }
 
+report_menu_sync_doctor() {
+  local status_file="$menu_sync_status_file"
+  local manifest="$ext_dir/switchblade.toml"
+  local status source updated message bytes trimmed age ret=0
+  if [[ -L $status_file || ( -e $status_file && ! -f $status_file ) ]]; then
+    printf '  FAIL  %s is not a regular menu sync status file\n' "$status_file"
+    return 1
+  fi
+  if [[ ! -f $status_file ]]; then
+    if [[ -f $manifest ]] || sha256_valid "$(ext_field switchblade.toml)"; then
+      printf '  FAIL  menu sync status is missing (%s)\n' "$status_file"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      return 1
+    fi
+    printf '  info  menu sync status is missing; it is recorded by install or: node %s\n' "$ext_dir/sync.js"
+    return 0
+  fi
+  status="$(field_from_file "$status_file" status)"
+  source="$(field_from_file "$status_file" source)"
+  updated="$(field_from_file "$status_file" updated_at)"
+  message="$(field_from_file "$status_file" message)"
+  bytes="$(field_from_file "$status_file" manifest_bytes)"
+  trimmed="$(field_from_file "$status_file" trimmed)"
+  [[ -n $source ]] || source="unknown"
+  age="$(format_age "$updated")"
+  case "$status" in
+    ok)
+      printf '  ok    menu sync status ok (source=%s, age=%s)\n' "$source" "$age"
+      if [[ -n $message ]]; then
+        printf '  info  menu sync: %s\n' "$message"
+      elif [[ $source == fallback ]]; then
+        printf '  info  menu sync used the bundled fallback manifest (Node.js unavailable)\n'
+      fi
+      if [[ $bytes =~ ^[0-9]+$ ]]; then
+        if [[ $trimmed == 1 ]]; then
+          printf '  info  menu sync manifest: %s bytes, trimmed=1\n' "$bytes"
+        else
+          printf '  info  menu sync manifest: %s bytes, trimmed=0\n' "$bytes"
+        fi
+      fi
+      ;;
+    error)
+      printf '  FAIL  menu sync failed (source=%s, age=%s): %s\n' \
+        "$source" "$age" "${message:-unknown error}"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      if [[ $bytes =~ ^[0-9]+$ ]]; then
+        printf '  info  menu sync manifest: %s bytes, trimmed=%s\n' "$bytes" "${trimmed:-0}"
+      fi
+      ret=1
+      ;;
+    *)
+      printf '  FAIL  menu sync status is invalid in %s (status=%s)\n' "$status_file" "${status:-missing}"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      ret=1
+      ;;
+  esac
+  return $ret
+}
+
 cmd_doctor() {
   local bad=0
   check() {
@@ -1066,6 +1361,9 @@ cmd_doctor() {
   else
     printf '  info  extension manifest has not been generated yet; run: node %s\n' "$manifest_path"
   fi
+  if ! report_menu_sync_doctor; then
+    bad=1
+  fi
   check "desktop entry is installed" test -f "$desktop_dest"
   check "CLI is linked" cli_linked
   if [[ -f $hypr_file ]]; then
@@ -1079,10 +1377,10 @@ cmd_doctor() {
   else
     printf '  info  no hotkey yet; run: omablade-ctl setup hyprland\n'
   fi
-  if command -v node >/dev/null 2>&1 || [[ -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
+  if [[ -n $(find_node || true) ]]; then
     printf '  ok    Node.js is available for menu sync\n'
   else
-    printf '  info  Node.js is missing; Omarchy menu actions need it\n'
+    printf '  info  Node.js is missing; install it (e.g. omarchy pkg add nodejs) and run: node %s\n' "$ext_dir/sync.js"
   fi
   return $bad
 }

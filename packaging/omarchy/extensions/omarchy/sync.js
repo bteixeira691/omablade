@@ -21,8 +21,12 @@ const HELPER = path.join(OUTDIR, 'run-action');
 const OMARCHY_BIN = '/usr/sbin/omarchy';
 const STATE_DIR = path.join(process.env.XDG_STATE_HOME || (HOME + '/.local/state'), 'omablade');
 const RECEIPT_PATH = path.join(STATE_DIR, 'extensions.state');
+const STATUS_PATH = path.join(STATE_DIR, 'menu-sync.status');
 const LOCK_DIR = path.join(STATE_DIR, 'extensions.lock');
 const RECEIPT_VERSION = '1';
+const STATUS_VERSION = '1';
+const SYNC_SOURCES = ['manual', 'watch', 'run-action', 'install', 'fallback'];
+const MAX_STATUS_MESSAGE = 500;
 const LOCK_RETRY_MS = 100;
 const LOCK_TIMEOUT_MS = 5000;
 const LOCK_STALE_MS = 30000;
@@ -163,6 +167,33 @@ function iconFor(id) {
   if (s === 'trigger') return 'play.circle.fill';
   if (s === 'setup') return 'slider.horizontal.3';
   if (s === 'appearance') return 'slider.horizontal.3';
+  const dev = /^install\.development\.(.+)$/.exec(s);
+  if (dev) {
+    const leaf = dev[1].split('.').pop();
+    const icons = {
+      rails: 'star',
+      'docker-dbs': 'server.rack',
+      javascript: 'chevron.left.forwardslash.chevron.right',
+      node: 'command',
+      bun: 'bolt.fill',
+      deno: 'globe',
+      go: 'arrow.up.right',
+      php: 'globe',
+      laravel: 'square.grid.2x2',
+      symfony: 'link',
+      python: 'terminal',
+      elixir: 'bolt.fill',
+      phoenix: 'star',
+      zig: 'cpu',
+      rust: 'gearshape',
+      java: 'book',
+      dotnet: 'square.grid.2x2',
+      ocaml: 'command',
+      clojure: 'link',
+      scala: 'waveform',
+    };
+    return icons[leaf] || 'chevron.left.forwardslash.chevron.right';
+  }
   if (/^install\./.test(s)) return 'plus.circle';
   if (/^remove\./.test(s)) return 'trash';
   if (/^update\./.test(s)) return 'arrow.2.squarepath';
@@ -296,6 +327,92 @@ function sha256Hex(data) {
 
 function sha256File(file) {
   try { return sha256Hex(fs.readFileSync(file)); } catch (e) { return null; }
+}
+
+function syncSource() {
+  const raw = String(process.env.OMABLADE_SYNC_SOURCE || '').trim();
+  return SYNC_SOURCES.indexOf(raw) >= 0 ? raw : 'manual';
+}
+
+function sanitizeLine(value) {
+  return String(value == null ? '' : value)
+    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function sanitizeMessage(message) {
+  return sanitizeLine(message).slice(0, MAX_STATUS_MESSAGE);
+}
+
+function inspectManifest(manifestPath) {
+  try {
+    const st = fs.lstatSync(manifestPath);
+    if (st.isSymbolicLink() || !st.isFile()) return { sha: '', bytes: 0 };
+    const data = fs.readFileSync(manifestPath);
+    return { sha: sha256Hex(data), bytes: data.length };
+  } catch (e) {
+    return { sha: '', bytes: 0 };
+  }
+}
+
+function writeSyncStatus(opts) {
+  const fields = opts || {};
+  const status = fields.status === 'ok' ? 'ok' : 'error';
+  const source = SYNC_SOURCES.indexOf(fields.source) >= 0 ? fields.source : syncSource();
+  const manifestPath = path.resolve(fields.manifest || MANIFEST);
+  let sha = '';
+  let bytes = 0;
+  if (fields.sha256 != null || fields.bytes != null) {
+    sha = typeof fields.sha256 === 'string' ? fields.sha256 : '';
+    bytes = Number.isFinite(fields.bytes) && fields.bytes >= 0 ? Math.floor(fields.bytes) : 0;
+  } else {
+    const info = inspectManifest(manifestPath);
+    sha = info.sha;
+    bytes = info.bytes;
+  }
+  const trimmed = fields.trimmed === true || fields.trimmed === 1 || fields.trimmed === '1';
+  const lines = [
+    'version=' + STATUS_VERSION,
+    'status=' + status,
+    'source=' + source,
+    'updated_at=' + Math.floor(Date.now() / 1000),
+    'manifest=' + sanitizeLine(manifestPath),
+    'manifest_sha256=' + (/^[0-9a-f]{64}$/.test(sha) ? sha : ''),
+    'manifest_bytes=' + bytes,
+    'trimmed=' + (trimmed ? '1' : '0'),
+    'message=' + sanitizeMessage(fields.message),
+  ];
+  ensureStateDir();
+  atomicWrite(STATUS_PATH, lines.join('\n') + '\n', 0o600);
+}
+
+function safeWriteStatus(opts) {
+  try {
+    writeSyncStatus(opts);
+  } catch (e) {
+    process.stderr.write('omarchy-sync: could not write ' + STATUS_PATH + ': ' + e.message + '\n');
+  }
+}
+
+function preflightReceipt(extDir) {
+  const requestedDir = extDir || OUTDIR;
+  const dir = canonicalExtensionDir(requestedDir);
+  const manifestPath = path.join(dir || path.resolve(requestedDir), 'switchblade.toml');
+  if (!dir) {
+    const err = new Error('extension directory ' + requestedDir + ' is missing, a symlink, or not a directory');
+    err.receiptRefusal = true;
+    err.manifestPath = manifestPath;
+    return { ok: false, error: err, manifestPath };
+  }
+  const receipt = readReceipt(dir);
+  if (!receipt.ok) {
+    const err = new Error('extension receipt ' + RECEIPT_PATH + ' is ' + receipt.reason + '; refusing to write ' + manifestPath);
+    err.receiptRefusal = true;
+    err.manifestPath = manifestPath;
+    return { ok: false, error: err, manifestPath };
+  }
+  return { ok: true, dir, manifestPath, receipt };
 }
 
 function parseReceipt(text) {
@@ -438,23 +555,24 @@ function canonicalExtensionDir(dir) {
   }
 }
 
-function syncManifest(text, extDir) {
+function syncManifest(text, extDir, statusOpts) {
+  const opts = statusOpts || {};
   const requestedDir = extDir || OUTDIR;
-  const dir = canonicalExtensionDir(requestedDir);
-  if (!dir) {
-    throw new Error('extension directory ' + requestedDir + ' is missing, a symlink, or not a directory');
-  }
-  const manifestPath = path.join(dir, 'switchblade.toml');
+  const preflight = preflightReceipt(requestedDir);
+  if (!preflight.ok) throw preflight.error;
+  const dir = preflight.dir;
+  const manifestPath = preflight.manifestPath;
+  const bytes = Buffer.byteLength(text, 'utf8');
   const newHash = sha256Hex(Buffer.from(text, 'utf8'));
-  const preflight = readReceipt(dir);
-  if (!preflight.ok) {
-    throw new Error('extension receipt ' + RECEIPT_PATH + ' is ' + preflight.reason + '; refusing to write ' + manifestPath);
-  }
-  acquireLock();
+  let lockHeld = false;
   try {
+    acquireLock();
+    lockHeld = true;
     const receipt = readReceipt(dir);
     if (!receipt.ok) {
-      throw new Error('extension receipt ' + RECEIPT_PATH + ' is ' + receipt.reason + '; refusing to write ' + manifestPath);
+      const err = new Error('extension receipt ' + RECEIPT_PATH + ' is ' + receipt.reason + '; refusing to write ' + manifestPath);
+      err.receiptRefusal = true;
+      throw err;
     }
     let st = null;
     try {
@@ -499,9 +617,29 @@ function syncManifest(text, extDir) {
         throw receiptErr;
       }
     }
-    return { manifestPath, hash: newHash, manifestChanged };
+    safeWriteStatus({
+      status: 'ok',
+      source: opts.source || syncSource(),
+      manifest: manifestPath,
+      sha256: newHash,
+      bytes,
+      trimmed: opts.trimmed,
+      message: opts.message,
+    });
+    return { manifestPath, hash: newHash, bytes, manifestChanged };
+  } catch (err) {
+    if (!err.receiptRefusal) {
+      safeWriteStatus({
+        status: 'error',
+        source: opts.source || syncSource(),
+        manifest: manifestPath,
+        trimmed: opts.trimmed,
+        message: err && err.message ? err.message : String(err),
+      });
+    }
+    throw err;
   } finally {
-    releaseLock();
+    if (lockHeld) releaseLock();
   }
 }
 
@@ -531,14 +669,29 @@ function render(cmds) {
   return lines.join('\n') + '\n';
 }
 
+function failSync(message, code) {
+  process.stderr.write('omarchy-sync: ' + message + '\n');
+  const preflight = preflightReceipt(OUTDIR);
+  if (preflight.ok) {
+    safeWriteStatus({
+      status: 'error',
+      source: syncSource(),
+      manifest: preflight.manifestPath,
+      trimmed: false,
+      message,
+    });
+  }
+  process.exit(code);
+}
+
 function main() {
   let M;
-  try { M = require(MODEL); } catch (e) { process.stderr.write('omarchy-sync: menu model unavailable: ' + e.message + '\n'); process.exit(2); }
+  try { M = require(MODEL); } catch (e) { failSync('menu model unavailable: ' + e.message, 2); }
 
   const defRaw = readText(DEFAULT_MENU);
-  if (defRaw == null) { process.stderr.write('omarchy-sync: missing ' + DEFAULT_MENU + '\n'); process.exit(2); }
+  if (defRaw == null) failSync('missing ' + DEFAULT_MENU, 2);
   const defItems = M.parseMenuJsonc(defRaw);
-  if (!defItems || defItems.length === 0) { process.stderr.write('omarchy-sync: default menu empty\n'); process.exit(2); }
+  if (!defItems || defItems.length === 0) failSync('default menu empty', 2);
   const userRaw = readText(USER_MENU);
   const userItems = userRaw == null ? [] : M.parseMenuJsonc(userRaw);
   const merged = M.mergeMenuSources(defItems, userItems, 'Go');
@@ -546,7 +699,7 @@ function main() {
   // Evaluate all when/checked/disabled guards in one batch, exactly like Omarchy's menu.
   const guardScript = M.guardScript(merged.items);
   const g = guardScript ? runBash(guardScript, 6000) : { status: 0, stdout: '' };
-  if (g.status !== 0) { process.stderr.write('omarchy-sync: guard batch failed\n'); process.exit(3); }
+  if (g.status !== 0) failSync('guard batch failed', 3);
   const guards = parseGuards(g.stdout);
 
   // Expand every visible provider submenu.
@@ -562,18 +715,22 @@ function main() {
 
   const cmds = buildManifest(M, merged, guards, providerOutputs);
   let text = render(cmds);
+  let trimmedProviderRows = false;
+  let statusMessage = '';
   if (Buffer.byteLength(text, 'utf8') > MAX_MANIFEST_BYTES) {
-    const trimmed = cmds.slice();
-    for (let i = trimmed.length - 1; i >= 0 && Buffer.byteLength(text, 'utf8') > MAX_MANIFEST_BYTES; i--) {
-      if (trimmed[i].fromProvider) {
-        trimmed.splice(i, 1);
-        text = render(trimmed);
+    const kept = cmds.slice();
+    for (let i = kept.length - 1; i >= 0 && Buffer.byteLength(text, 'utf8') > MAX_MANIFEST_BYTES; i--) {
+      if (kept[i].fromProvider) {
+        kept.splice(i, 1);
+        text = render(kept);
       }
     }
-    process.stderr.write('omarchy-sync: manifest exceeded ' + MAX_MANIFEST_BYTES + ' bytes; trimmed provider rows\n');
+    trimmedProviderRows = true;
+    statusMessage = 'manifest exceeded ' + MAX_MANIFEST_BYTES + ' bytes; trimmed provider rows';
+    process.stderr.write('omarchy-sync: ' + statusMessage + '\n');
   }
   try {
-    syncManifest(text, OUTDIR);
+    syncManifest(text, OUTDIR, { trimmed: trimmedProviderRows, message: statusMessage });
   } catch (e) {
     process.stderr.write('omarchy-sync: ' + e.message + '\n');
     process.exit(1);
@@ -587,6 +744,7 @@ module.exports = {
   MANIFEST,
   STATE_DIR,
   RECEIPT_PATH,
+  STATUS_PATH,
   LOCK_DIR,
   sha256Hex,
   sha256File,
@@ -598,7 +756,14 @@ module.exports = {
   atomicWrite,
   acquireLock,
   releaseLock,
+  canonicalExtensionDir,
+  preflightReceipt,
   syncManifest,
+  syncSource,
+  sanitizeMessage,
+  inspectManifest,
+  writeSyncStatus,
+  safeWriteStatus,
   render,
   main,
 };
