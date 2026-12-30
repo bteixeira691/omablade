@@ -56,6 +56,8 @@ pub struct PanelSessionState {
     pub assigned_summon_trigger: str = ""
     /// True on a live Hyprland Wayland session, where GlobalShortcuts registers shortcuts without assigning a key (#917).
     pub summon_hyprland: bool = false
+    /// True when the user's Hyprland config contains an Omablade toggle binding.
+    pub summon_hyprland_configured: bool = false
     pub spotlight_owns_cmd_space: bool = false
     /// Accessibility trust and packed Camera/Calendar TCC bits as Settings last read them.
     pub ax_trusted: bool = false

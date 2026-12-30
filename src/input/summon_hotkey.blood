@@ -647,6 +647,9 @@ priv fn app_apply_summon_hotkey(mut st: LauncherState, host: HostHandle, next: S
 priv fn app_on_summon_hotkey_status(mut st: LauncherState, bound: bool, trigger: str) {
     let next_trig = if bound { std.text.trim(trigger) } else { "" }
     let eff_bound = bound && (!st.panel.summon_hyprland || next_trig.len() > 0)
+    if st.panel.summon_hyprland && st.panel.summon_hyprland_configured && next_trig.len() == 0 {
+        eff_bound = true
+    }
     let next_hk = if next_trig.len() > 0 {
         match parse_summon_hotkey(next_trig, st.platform) {
             .Some(hk) => if hk is SummonHotkey.Auto { st.panel.active_summon_hotkey } else { hk }
