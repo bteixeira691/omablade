@@ -101,3 +101,33 @@ test "chosen Appearance drives the rendered palette regardless of glass fill bri
         assert vs_sys_dark.th.mode == Theme.Dark
     }
 }
+
+test "automatic Omarchy fallback stays System-only and does not pin Appearance" {
+    provide { TextMeasure.Fixed } {
+        let st = test_launcher(ViewMode.Root, true)
+        st.platform = Platform.Linux
+        st.panel.custom_theme = parse_omarchy_colors_toml("mode = \"dark\"\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n")
+        assert st.panel.custom_theme.appearance == .Some(Theme.Dark) && st.panel.custom_theme.has_colors()
+
+        // Forced Light/Dark must ignore the automatic Omarchy color fallback and its mode.
+        st.overrides.appearance = AppearanceMode.Light
+        st.panel.system_dark = true
+        let vs_light = LauncherViewState.new()
+        render_launcher(mut vs_light, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_light.th.mode == Theme.Light && !vs_light.th.custom.has_any()
+
+        st.overrides.appearance = AppearanceMode.Dark
+        st.panel.system_dark = false
+        let vs_dark = LauncherViewState.new()
+        render_launcher(mut vs_dark, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_dark.th.mode == Theme.Dark && !vs_dark.th.custom.has_any()
+
+        // An explicit user theme.toml still applies outside System mode.
+        st.overrides.appearance = AppearanceMode.Light
+        st.panel.custom_theme = parse_theme_toml("accent = \"#12ab34\"\n")
+        st.panel.custom_theme.explicit = true
+        let vs_user = LauncherViewState.new()
+        render_launcher(mut vs_user, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_user.th.mode == Theme.Light && vs_user.th.custom.has_any()
+    }
+}

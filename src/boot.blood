@@ -265,7 +265,8 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
     } else {
         load_custom_theme(ThemePaths { home: home.clone(), user_home: user_home.clone(), xdg_state_home: xdg_state_home.clone(), xdg_config_home: xdg_config_home.clone() }, platform, CustomTheme {})
     }
-    host_sync_glass(host, custom_theme.apply_glass(glass), glass_slots)
+    let active_custom_theme = if (overrides.appearance is AppearanceMode.System) || custom_theme.explicit { custom_theme } else { CustomTheme {} }
+    host_sync_glass(host, active_custom_theme.apply_glass(glass), glass_slots)
     let knobs_open = if options.start_knobs && !options.headless { host_toggle_knobs(host, 1) } else { false }
     let upd_mode = if options.demo { UpdateRunMode.Demo } else if options.headless { UpdateRunMode.Headless } else { UpdateRunMode.Live }
     let updater = if dev_mode { UpdateState.new_off() } else { app_init_updater(home, overrides, upd_mode, now_epoch_s(), std.sys.Clock.now()) }
