@@ -667,8 +667,3 @@ pub fn ColorRow.to_ui(row: ColorRow) -> ui.Color {
 pub fn ColorRow.with_alpha(row: ColorRow, a: f32) -> ui.Color {
     color_rgba(row.p3_r, row.p3_g, row.p3_b, a)
 }
-
-@budget(max_heap_allocs: 0)
-pub fn Theme.signal(th: Theme, s: Signal, st: State) -> ui.Color {
-    th.signal_row(s, st).to_ui()
-}

@@ -159,6 +159,8 @@ pub struct CustomTheme {
     pub alpha_mask: u16 = 0
     pub appearance: Option<Theme> = .None
     pub follow_omarchy: Option<bool> = .None
+    /// True when loaded from the user's `theme.toml`, rather than an automatic Omarchy fallback.
+    pub explicit: bool = false
 }
 
 @budget(max_heap_allocs: 0)
@@ -198,6 +200,7 @@ pub fn CustomTheme.merged_with(base: CustomTheme, over: CustomTheme) -> CustomTh
     let out = base
     if over.appearance is .Some { out.appearance = over.appearance }
     if over.follow_omarchy is .Some { out.follow_omarchy = over.follow_omarchy }
+    if over.explicit { out.explicit = true }
     for i: u64 in 0..THEME_SLOT_COUNT {
         let bit: u16 = 1u16 << i.to_u16()
         if (over.set_mask & bit) != 0 {
@@ -370,18 +373,33 @@ priv fn selection_pill_colors(th: Palette, glass: GlassConfig) -> (ui.Color, ui.
 /// Effective runtime `Palette` combining saved glass, accent preset, and active `CustomTheme`.
 @budget(max_heap_allocs: 0)
 priv fn app_effective_palette(st: LauncherState) -> Palette {
-    let eff_glass = st.panel.custom_theme.apply_glass(st.panel.glass)
+    let custom = app_custom_theme(st)
+    let eff_glass = custom.apply_glass(st.panel.glass)
+    let base_mode = if (st.overrides.appearance is AppearanceMode.System) && custom.has_colors() {
+        custom.resolve_mode(eff_glass)
+    } else {
+        st.overrides.appearance.theme(st.panel.system_dark)
+    }
+    let mode = custom.appearance ?? base_mode
     let omarchy = if (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active {
         st.panel.omarchy.clone()
     } else {
         OmarchyTheme.none()
     }
     Palette {
-        mode: st.panel.custom_theme.appearance ?? st.overrides.appearance.theme(st.panel.system_dark),
+        mode,
         accent: st.overrides.accent,
         omarchy,
-        custom: st.panel.custom_theme,
+        custom,
     }
+}
+
+/// Color overrides active under the current Appearance setting. Automatic Omarchy fallback
+/// colors are used only while Appearance is System; an explicit user theme.toml applies in every mode.
+@budget(max_heap_allocs: 0)
+pub fn app_custom_theme(st: LauncherState) -> CustomTheme {
+    let ct = st.panel.custom_theme
+    if (st.overrides.appearance is AppearanceMode.System) || ct.explicit { ct } else { CustomTheme {} }
 }
 
 /// Parse `#RRGGBB` or `#RRGGBBAA` strictly; returns `None` for any other input.
@@ -662,6 +680,7 @@ priv fn load_custom_theme(paths: ThemePaths, platform: Platform, fallback: Custo
     match host_read_config(paths.home, "theme.toml") {
         ConfigRead.Text { text } => {
             let user = parse_theme_toml(text)
+            user.explicit = true
             if platform.is_linux() && user.follow_omarchy == .Some(true) {
                 let base = load_omarchy_theme(paths, CustomTheme {})
                 base.merged_with(user)
