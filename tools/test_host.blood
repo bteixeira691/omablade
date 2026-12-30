@@ -317,6 +317,7 @@ priv fn run_linux_in(cc_prog: str, work: str) needs { std.sys.Env, std.sys.Fs, s
     run_suite_parts(cc, mut counts, "desktop_meta_linux_test", [
         "tests/desktop_meta_linux_test.c", "libs/gui2/linux/os_linux.c", "libs/gui2/linux/os_linux_sysmon.c",
         "libs/gui2/linux/os_linux_apps.c", "libs/gui2/linux/os_linux_procs.c", "libs/gui2/linux/icon_linux.c",
+        "libs/gui2/linux/icon_linux_glyph.c", "libs/gui2/linux/text_linux_fallback.c",
     ], fl.text, ["-lpthread", "-lm"])?
     run_suite(cc, mut counts, "dict_linux_test", [
         "tests/dict_linux_test.c", "libs/gui2/linux/os_linux.c", "libs/gui2/linux/dict_linux.c",
@@ -378,6 +379,7 @@ priv fn run_linux_in(cc_prog: str, work: str) needs { std.sys.Env, std.sys.Fs, s
         "-DSB_CLIP_WATCH_TEST_HOOK", "tests/perf_audio_linux_test.c", "libs/gui2/linux/os_linux.c",
         "libs/gui2/linux/os_linux_clip.c", "libs/gui2/linux/os_linux_scripts_tools.c",
         "libs/gui2/linux/text_linux.c", "libs/gui2/linux/text_linux_fallback.c", "libs/gui2/linux/icon_linux.c",
+        "libs/gui2/linux/icon_linux_glyph.c",
     ], perf_mid, ["-lpthread", "-lm"])?
     run_suite(cc, mut counts, "proc_desktop_linux_test", [
         "tests/proc_desktop_linux_test.c", "libs/gui2/linux/os_linux_sysmon.c",
