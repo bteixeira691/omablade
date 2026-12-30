@@ -158,8 +158,12 @@ function providerRows(menuId, providerName, output) {
 }
 
 // Icons from Switchblade's built-in catalog (Linux draws the ones listed in docs/EXTENSIONS.md).
-function iconFor(id) {
+function iconFor(id, entry) {
   const s = String(id || '');
+  if (/^(install|remove)\.development(\.|$)/.test(s)) {
+    const menuIcon = entry && typeof entry.icon === 'string' ? entry.icon.trim() : '';
+    if (menuIcon) return menuIcon;
+  }
   if (s === 'install') return 'plus.circle';
   if (s === 'remove') return 'trash';
   if (s === 'update') return 'arrow.2.squarepath';
@@ -301,7 +305,7 @@ function buildManifest(M, merged, guards, providerOutputs) {
       argv,
       menu: isMenu,
       parent: parentId ? nameById[parentId] : '',
-      icon: iconFor(id),
+      icon: iconFor(id, entry),
     });
   }
 

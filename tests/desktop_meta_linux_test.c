@@ -10,7 +10,8 @@
 //     libs/gui2/linux/os_linux_sysmon.c \
 //     libs/gui2/linux/os_linux_apps.c \
 //     libs/gui2/linux/os_linux_procs.c \
-//     libs/gui2/linux/icon_linux.c \
+//     libs/gui2/linux/icon_linux.c libs/gui2/linux/icon_linux_glyph.c \
+//     libs/gui2/linux/text_linux_fallback.c \
 //     $(pkg-config --libs freetype2 harfbuzz fontconfig cairo) \
 //     -lpthread -lm -o .build/desktop_meta_linux_test && .build/desktop_meta_linux_test
 #define _GNU_SOURCE

@@ -215,6 +215,7 @@ module.exports = {
         kind: def.kind || 'action',
         label: def.label || id,
         action: def.action || '',
+        icon: def.icon || '',
         target: '',
         aliases: [],
         searchTerms: [],
@@ -1028,7 +1029,7 @@ test_symlinks() {
   echo "  ok"
 }
 
-# 10. Development submenu language icons are distinct catalog symbols, with a code fallback.
+# 10. Development submenu uses Omarchy menu glyph icons with a catalog fallback.
 test_development_icons() {
   echo "== test 10: development language icons"
   new_case test10
@@ -1044,12 +1045,15 @@ test_development_icons() {
   cat > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc" <<JSON
 [
   {"id":"install","label":"Install","kind":"menu"},
-  {"id":"install.development","label":"Development","kind":"menu","parent":"install"},
-  {"id":"install.development.$py","label":"Python","parent":"install.development"},
-  {"id":"install.development.rust","label":"Rust","parent":"install.development"},
-  {"id":"install.development.javascript","label":"JavaScript","kind":"menu","parent":"install.development"},
-  {"id":"install.development.javascript.node","label":"Node.js","parent":"install.development.javascript"},
-  {"id":"install.development.future-lang","label":"Future","parent":"install.development"}
+  {"id":"install.development","label":"Development","kind":"menu","parent":"install","icon":"󰵮"},
+  {"id":"install.development.$py","label":"Python","parent":"install.development","icon":""},
+  {"id":"install.development.rust","label":"Rust","parent":"install.development","icon":""},
+  {"id":"install.development.javascript","label":"JavaScript","kind":"menu","parent":"install.development","icon":""},
+  {"id":"install.development.javascript.node","label":"Node.js","parent":"install.development.javascript","icon":""},
+  {"id":"install.development.future-lang","label":"Future","parent":"install.development"},
+  {"id":"remove","label":"Remove","kind":"menu"},
+  {"id":"remove.development","label":"Development","kind":"menu","parent":"remove","icon":"󰵮"},
+  {"id":"remove.development.rust","label":"Rust","parent":"remove.development","icon":""}
 ]
 JSON
   run_sync_child "$h" "$ext" || {
@@ -1063,13 +1067,16 @@ JSON
       found && /^icon = / { print; exit }
     ' "$m"
   }
-  assert_eq 'icon = "terminal"' "$(dev_icon "install-development-$py")" "$py icon"
-  assert_eq 'icon = "gearshape"' "$(dev_icon install-development-rust)" "rust icon"
-  assert_eq 'icon = "chevron.left.forwardslash.chevron.right"' \
+  assert_eq 'icon = "󰵮"' "$(dev_icon install-development)" "development root icon"
+  assert_eq 'icon = ""' "$(dev_icon "install-development-$py")" "$py icon"
+  assert_eq 'icon = ""' "$(dev_icon install-development-rust)" "rust icon"
+  assert_eq 'icon = ""' \
     "$(dev_icon install-development-javascript)" "javascript icon"
-  assert_eq 'icon = "command"' "$(dev_icon install-development-javascript-node)" "node icon"
+  assert_eq 'icon = ""' "$(dev_icon install-development-javascript-node)" "node icon"
   assert_eq 'icon = "chevron.left.forwardslash.chevron.right"' \
     "$(dev_icon install-development-future-lang)" "unknown development language fallback"
+  assert_eq 'icon = "󰵮"' "$(dev_icon remove-development)" "remove development root icon"
+  assert_eq 'icon = ""' "$(dev_icon remove-development-rust)" "remove development rust icon"
   echo "  ok"
 }
 

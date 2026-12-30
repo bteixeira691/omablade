@@ -23,3 +23,8 @@ void sb_icon_draw_sf_symbol(cairo_t *cr, const char *name, uint32_t px_w, uint32
 void sb_icon_draw_app_tile(cairo_t *cr, const char *path, uint32_t px_w, uint32_t px_h);
 bool sb_icon_try_draw_svg_or_png(cairo_t *cr, const char *path, uint32_t px_w, uint32_t px_h);
 bool sb_icon_draw_thumb_png_cover(cairo_t *cr, const char *path, uint32_t px_w, uint32_t px_h, double rad_px);
+
+// icon_linux_glyph.c
+struct FT_LibraryRec_;
+uint32_t sb_icon_utf8_first_cp(const uint8_t *s, uint32_t len);
+bool sb_icon_draw_glyph_ft(struct FT_LibraryRec_ *ft, cairo_t *cr, const uint8_t *utf8, uint32_t len, uint32_t px_w, uint32_t px_h);

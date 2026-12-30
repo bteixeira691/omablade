@@ -7,6 +7,7 @@
 //     tests/perf_audio_linux_test.c libs/gui2/linux/os_linux.c libs/gui2/linux/os_linux_clip.c \
 //     libs/gui2/linux/os_linux_scripts_tools.c libs/gui2/linux/text_linux.c \
 //     libs/gui2/linux/text_linux_fallback.c libs/gui2/linux/icon_linux.c \
+//     libs/gui2/linux/icon_linux_glyph.c \
 //     $(pkg-config --cflags --libs freetype2 harfbuzz fontconfig cairo xcb wayland-client) \
 //     -lpthread -lm -o .build/perf_audio_linux_test && .build/perf_audio_linux_test
 #define _GNU_SOURCE

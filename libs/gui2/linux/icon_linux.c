@@ -509,16 +509,6 @@ bool gui2_linux_find_desktop_icon(const char *desktop_path, char *out, uint64_t 
     return find_desktop_icon(desktop_path, out, (size_t)out_sz);
 }
 
-static uint32_t utf8_first_cp(const uint8_t *s, uint32_t len) {
-    if (len == 0) return 0;
-    uint8_t c = s[0];
-    if (c < 0x80u) return c;
-    if ((c & 0xE0u) == 0xC0u && len >= 2) return ((uint32_t)(c & 0x1Fu) << 6) | (s[1] & 0x3Fu);
-    if ((c & 0xF0u) == 0xE0u && len >= 3) return ((uint32_t)(c & 0x0Fu) << 12) | ((uint32_t)(s[1] & 0x3Fu) << 6) | (s[2] & 0x3Fu);
-    if ((c & 0xF8u) == 0xF0u && len >= 4) return ((uint32_t)(c & 0x07u) << 18) | ((uint32_t)(s[1] & 0x3Fu) << 12) | ((uint32_t)(s[2] & 0x3Fu) << 6) | (s[3] & 0x3Fu);
-    return c;
-}
-
 static bool draw_emoji_ft(Gui2LinuxIcon *ic, cairo_t *cr, const uint8_t *utf8, uint32_t len, uint32_t px_w, uint32_t px_h) {
     if (!ic->emoji_face || len == 0) return false;
     FT_UInt gid = 0;
@@ -533,7 +523,7 @@ static bool draw_emoji_ft(Gui2LinuxIcon *ic, cairo_t *cr, const uint8_t *utf8, u
         if (n >= 1 && info && info[0].codepoint != 0) gid = (FT_UInt)info[0].codepoint;
     }
     if (!gid) {
-        uint32_t cp = utf8_first_cp(utf8, len);
+        uint32_t cp = sb_icon_utf8_first_cp(utf8, len);
         gid = FT_Get_Char_Index(ic->emoji_face, cp);
     }
     if (!gid) return false;
@@ -631,7 +621,9 @@ static IconEntry *atlas_get_or_raster(
     nbuf[cp_n] = 0;
 
     if (base_kind == GUI2_ICON_SF_SYMBOL) {
-        sb_icon_draw_sf_symbol(cr, nbuf, px_w, px_h, weight);
+        if (!sb_icon_draw_glyph_ft(ic->ft, cr, str, slen, px_w, px_h)) {
+            sb_icon_draw_sf_symbol(cr, nbuf, px_w, px_h, weight);
+        }
     } else if (base_kind == GUI2_ICON_EMOJI) {
         if (!draw_emoji_ft(ic, cr, str, slen, px_w, px_h)) {
             sb_icon_draw_sf_symbol(cr, "face.smiling", px_w, px_h, 1);

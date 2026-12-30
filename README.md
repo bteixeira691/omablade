@@ -8,11 +8,12 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
 
 ## Why Omablade on Omarchy
 
-- **Matches your Omarchy theme.** With Appearance set to **System** (the default), Omablade reads `~/.local/state/omarchy/current/theme/colors.toml` and the `[menu]` section of `shell.toml` — the same tokens Omarchy's Super+Space menu uses. Background, text colour, selected-row text and accent, selection and panel opacity, and the glass/rim all follow the active theme. Run `omarchy theme set <name>` (or change the theme from the Omarchy menu) and the next time Omablade opens it matches the new theme.
+- **Matches your Omarchy theme.** With Appearance set to **System** (the default), Omablade reads `~/.config/switchblade/theme.toml` when present, otherwise the active Omarchy theme's `switchblade.toml` (preferred) or `colors.toml`, plus the `[menu]` section of `shell.toml` — the same tokens Omarchy's Super+Space menu uses. Background, text colour, selected-row text and accent, selection and panel opacity, and the glass/rim all follow the active theme. Run `omarchy theme set <name>` (or change the theme from the Omarchy menu) and the next time Omablade opens it matches the new theme.
 - **Omarchy menu actions, searchable.** The extension pack mirrors Omarchy's menu (`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` plus `~/.config/omarchy/extensions/omarchy-menu.jsonc`) into Omablade: themes, backgrounds, fonts, bar and window controls, power profiles, snapshots, kernels, screen capture and more. Guards and checkmarks are evaluated live, and dynamic providers (fonts, power profiles, kernels, snapshots, languages) are enumerated during each sync; a watcher refreshes them when Omarchy state changes (plus a 60-second fallback), so submenus and checkmarks stay current. Type what you want — for example `theme`, `background`, `bar`, or `appearance`.
 - **Alt+Space launcher, Omarchy menu on Super+Space.** The two shortcuts coexist. Omablade defaults to Alt+Space; Super+Space stays Omarchy's own menu.
 - **Bar widget + Super+Space entry.** The Omarchy plugin adds a bar button that toggles Omablade, starts its background daemon at shell startup, and registers a managed Omablade entry so you can also find it from Super+Space.
 - **Everything from Switchblade.** App and file search, clipboard history, snippets, quicklinks, emoji, windows, calculations/unit conversions, and a fully themeable interface.
+- **Omarchy icons.** Development menu entries keep Omarchy's own Nerd Font glyph icons (`install.development*` / `remove.development*`), so a Nerd Font (installed with Omarchy) renders them; other entries use Switchblade's built-in icon catalog.
 
 ## Requirements
 
@@ -26,9 +27,9 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
     vulkan-headers
   ```
 
-  Linux needs glibc 2.38 or newer. The pinned Blood compiler and standard library are downloaded by `scripts/install-toolchain.sh` on first build. The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml`.
+  Linux needs glibc 2.38 or newer. Source builds use the pinned Blood 0.0.27 compiler and standard library from `scripts/toolchain.sh`; run `./scripts/install-toolchain.sh` once before `./scripts/style-lint.sh` or `./scripts/build-linux.sh` (the `omablade-ctl install --build` path runs it automatically). The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml` and `.github/workflows/omablade-release.yml`.
 - **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `omablade-ctl install` downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
-- **Node.js** (optional; needed for live menu refresh). Initial install does not require Node: when Node is absent and no verified managed manifest exists, `omablade-ctl install` installs the bundled `fallback.toml` as `switchblade.toml`. Node is required to regenerate the live Omarchy menu pack with dynamic providers, guards and checkmarks; `jq` is optional. Install Node later (for example `omarchy pkg add nodejs` or `sudo pacman -S --needed nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the menu. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt, unowned directory, or modified manifest makes it exit with an error instead of overwriting. Sync records its result in `~/.local/state/omablade/menu-sync.status`. It uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
+- **Node.js** (optional; needed for live menu refresh). Initial install does not require Node: when Node is absent and no verified managed manifest exists, `omablade-ctl install` installs the bundled `fallback.toml` as `switchblade.toml`. Node is required to regenerate the live Omarchy menu pack with dynamic providers, guards and checkmarks; `jq` is optional. Install Node later (for example `omarchy pkg add nodejs` or `sudo pacman -S --needed nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the menu. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt, unowned directory, or modified manifest makes it exit with an error instead of overwriting. Sync records its result in `~/.local/state/omablade/menu-sync.status`. It uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed. After installing Node, re-run `omablade-ctl install` (or log out and back in) to start the menu watcher; running `sync.js` manually refreshes the menu once but does not start the 60-second watcher.
 
 ## Install on Omarchy
 
@@ -49,28 +50,29 @@ Press **Alt+Space**. Super+Space stays the Omarchy menu.
 
 `omablade-ctl setup hyprland` lists what it will change and asks before changing it. It writes `~/.config/hypr/omablade.lua` (binding Alt+Space and starting the daemon and menu watcher at login) and appends one `require("hypr.omablade")` line to `~/.config/hypr/hyprland.lua`; it never edits Omarchy's own files. To use another key, edit `omablade.lua`; setup never overwrites one that already exists and migrates old `-- omablade` blocks out of `bindings.lua`/`autostart.lua`. If Alt+Space is already bound elsewhere, setup stops and shows the conflict. Pass `--yes` to skip the confirmation.
 
-The widget shows a magnifier button in the bar. Left-click toggles Omablade.
+The widget shows a Nerd Font magnifier glyph (`U+F002`) in the bar. Left-click toggles Omablade.
 
 ### From a development checkout
 
 ```sh
 git clone https://github.com/bteixeira691/omablade.git ~/omablade
 cd ~/omablade
-./bin/omablade-ctl install
+./bin/omablade-ctl install --build
 ./bin/omablade-ctl setup hyprland
 ```
 
-`install` links the checkout into `~/.config/omarchy/plugins/io.github.bteixeira691.omablade`, enables the plugin, and links `omablade-ctl` into `~/.local/bin`. The bar widget and service need the plugin installed in `~/.config/omarchy/plugins`; `--no-plugin` skips that step. On Omarchy, run `omarchy plugin list --json` to verify the plugin is enabled.
+`install` links the checkout into `~/.config/omarchy/plugins/io.github.bteixeira691.omablade`, enables the plugin, and links `omablade-ctl` into `~/.local/bin`. The bar widget and service need the plugin installed in `~/.config/omarchy/plugins`; `--no-plugin` skips that step. On Omarchy, run `omarchy plugin list --json` to verify the plugin is enabled. Use `--build` to compile this checkout instead of reusing `.build/switchblade` or the prebuilt release. If the git-managed plugin is already installed as a clone, remove it first with `omarchy plugin remove io.github.bteixeira691.omablade`; `install` refuses to replace a non-symlink plugin directory.
 
 ## Themes and appearance
 
 Omablade has three appearance modes in **Settings → Appearance**: **System**, **Dark**, **Light**.
 
-- **System** on Omarchy: uses the active Omarchy theme. The panel background comes from `[menu] background` / `background-alpha`, text from `[menu] text`, selected-row text from `[menu] selected-text`, and selected-row fill/rim from `[menu] selected-background` / `selected-background-alpha` / `selected-border-alpha`. If `shell.toml` lacks a token, Omablade falls back to `colors.toml` (`background`, `foreground`, `accent`, …) and its built-in palette.
-- **Dark** / **Light**: use Omablade's built-in palettes and ignore Omarchy's colors.
-- **Live changes**: Omablade re-reads `colors.toml` and `shell.toml` on every summon (and when the host reports an appearance change), so changing Omarchy's theme takes effect the next time Omablade opens — no restart is needed.
+- **System** on Omarchy: uses the active Omarchy theme. It reads `~/.config/switchblade/theme.toml` when present; otherwise it reads the active theme's `switchblade.toml` (preferred) or `colors.toml` from `$XDG_STATE_HOME/omarchy/current/theme` (falling back to `$XDG_CONFIG_HOME/omarchy/current/theme`). The panel background comes from `[menu] background` / `background-alpha`, text from `[menu] text`, selected-row text from `[menu] selected-text`, and selected-row fill/rim from `[menu] selected-background` / `selected-background-alpha` / `selected-border-alpha`. Missing `[menu]` tokens fall back to `colors.toml` and Omablade's built-in palette.
+- **Dark** / **Light**: use Omablade's built-in palettes and ignore Omarchy's colors unless `theme.toml` overrides them or sets `follow_omarchy = true`.
+- **Overrides**: optional `~/.config/switchblade/theme.toml` can set `appearance`, colors, and `follow_omarchy` (`true` layers over the active Omarchy theme; `false` opts out). See [docs/THEMES.md](docs/THEMES.md).
+- **Live changes**: Omablade re-reads `theme.toml`, the active Omarchy theme's `switchblade.toml` / `colors.toml`, and `shell.toml` on every summon (and when the host reports an appearance change), so changing themes takes effect the next time Omablade opens — no restart is needed.
 
-The launcher and theme sync only read Omarchy's theme and menu files and never change your Omarchy theme. `omablade-ctl install` links or installs the shell plugin under `~/.config/omarchy/plugins/io.github.bteixeira691.omablade` (removed by `omablade-ctl uninstall`), and the plugin service manages `~/.local/share/applications/omablade.desktop`.
+The launcher and theme sync only read theme and menu files and never write to Omarchy's theme or menu files. `omablade-ctl install` links or installs the shell plugin under `~/.config/omarchy/plugins/io.github.bteixeira691.omablade` (removed by `omablade-ctl uninstall`), and the plugin service manages `~/.local/share/applications/omablade.desktop`.
 
 ## Usage
 
@@ -83,7 +85,7 @@ The launcher and theme sync only read Omarchy's theme and menu files and never c
 | Open settings | Type `settings` in Omablade or open the gear icon |
 | Omarchy menu in Omablade | Type `theme`, `background`, `bar`, `appearance`, `power`, … |
 
-Press `Esc` to close, `Up`/`Down` to move, `Return` to run/open, `Tab`/`Shift+Tab` for actions, and `Cmd/Ctrl+K` for the action panel. Press `Backspace` on an empty query to leave an Omarchy submenu.
+Press `Esc` to close (in an Omarchy submenu it clears the query first and then steps up one level), `Up`/`Down` to move, `Return` to run/open, `Tab`/`Shift+Tab` for actions, and `Cmd/Ctrl+K` for the action panel. Press `Backspace` on an empty query to leave an Omarchy submenu.
 
 > **Note:** Omablade is a launcher, not an Omarchy menu replacement. Super+Space still opens Omarchy's own menu. Use Omablade if you prefer a search-first launcher with the same theme and actions.
 
@@ -104,17 +106,17 @@ git pull
 ./bin/omablade-ctl install --build
 ```
 
-`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the installed binary is loaded, and enables the plugin. Without `--build`, `install` uses an executable local `.build/switchblade` if present, then the verified prebuilt release, then a source build; pass `--build` to force a source build, for example in a development checkout or to avoid reusing a stale ignored `.build/switchblade` from an earlier build. Your settings and usage history in `~/.config/switchblade` are preserved.
+`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the installed binary is loaded, and enables the plugin. Without `--build`, `install` uses an executable local `.build/switchblade` if present, then the verified prebuilt release, then a source build; pass `--build` to force a source build, for example in a development checkout or to avoid reusing a stale ignored `.build/switchblade` from an earlier build. Your settings under `~/.config/switchblade` and private data (usage history, clipboard history and caches) under `~/.local/share/switchblade` are preserved.
 
 ### Menu sync status
 
-`sync.js` records its last result in `~/.local/state/omablade/menu-sync.status`. `omablade-ctl doctor` reports the sync status, source, age, manifest bytes, `trimmed` flag and last error. If the status is stale or failed, install Node (for example `omarchy pkg add nodejs`) and run:
+`sync.js` records its last result in `~/.local/state/omablade/menu-sync.status`. `omablade-ctl doctor` reports the sync status, source, age, manifest bytes, `trimmed` flag (1 means the manifest exceeded the 240 KiB cap and provider rows were trimmed to fit Linux's 256 KiB loader limit) and last error. If the status is stale or failed, install Node (for example `omarchy pkg add nodejs`) and run:
 
 ```sh
 node ~/.config/switchblade/extensions/omarchy/sync.js
 ```
 
-When Node is absent, `install` installs the bundled `fallback.toml` as the menu manifest (or preserves an existing verified managed manifest) and records `source=fallback`; the live menu refreshes again once Node is installed and the sync runs.
+When Node is absent, `install` installs the bundled `fallback.toml` as the menu manifest (or preserves an existing verified managed manifest) and records `source=fallback`; the live menu refreshes again once Node is installed and the sync runs. After installing Node, re-run `omablade-ctl install` (or log out and back in) to start the watcher.
 
 Validate the plugin before publishing:
 
@@ -128,7 +130,7 @@ Validate the plugin before publishing:
 omablade-ctl uninstall      # asks to remove the hotkey, then runs: omarchy plugin remove io.github.bteixeira691.omablade
 ```
 
-It stops the daemon and watcher, offers to remove `~/.config/hypr/omablade.lua` and its `require("hypr.omablade")` line (pass `--yes` to skip the prompt), removes the plugin, the `~/.local/bin/omablade-ctl` link, and the managed desktop entry. It removes `~/.local/bin/omablade` only when it still matches the SHA-256 recorded in `install.state`. Extension files are removed only when listed in `extensions.state` and still matching their recorded hash; modified copies, symlinks, and unrelated files are kept, and `~/.config/switchblade/extensions/omarchy` is removed only if it becomes empty. Your other Omablade settings under `~/.config/switchblade` are kept.
+It stops the managed daemon and watcher (an unowned or modified extension leaves its own watcher running), offers to remove `~/.config/hypr/omablade.lua` and its `require("hypr.omablade")` line (pass `--yes` to skip the prompt), removes the plugin, the `~/.local/bin/omablade-ctl` link, and the managed desktop entry. It removes `~/.local/bin/omablade` only when it still matches the SHA-256 recorded in `install.state`. Extension files are removed only when listed in `extensions.state` and still matching their recorded hash; modified copies, symlinks, and unrelated files are kept, and `~/.config/switchblade/extensions/omarchy` is removed only if it becomes empty. Your other Omablade settings under `~/.config/switchblade` and private data under `~/.local/share/switchblade` are kept.
 
 Or remove it by hand:
 
@@ -136,23 +138,25 @@ Or remove it by hand:
 omablade ctl quit 2>/dev/null || true
 omarchy plugin remove io.github.bteixeira691.omablade --yes
 rm -rf ~/.config/omarchy/plugins/io.github.bteixeira691.omablade
-rm -f ~/.local/bin/omablade-ctl
+rm -f ~/.local/bin/omablade-ctl ~/.local/bin/omablade
 rm -f ~/.local/share/applications/omablade.desktop   # only if X-Omablade-Managed=true
+# Remove only the owned files (sync.js, watch.js, watch.sh, run-action, switchblade.toml)
+# from ~/.config/switchblade/extensions/omarchy, then remove ~/.local/state/omablade.
 # Delete ~/.config/hypr/omablade.lua and the require("hypr.omablade") line
 # in ~/.config/hypr/hyprland.lua, then:
 pkill -f 'switchblade-omarchy-watch|extensions/omarchy/watch' 2>/dev/null || true
 hyprctl reload
 ```
 
-`omablade-ctl uninstall` removes only receipt-verified files; inspect `~/.local/bin/omablade` and `~/.config/switchblade/extensions/omarchy` for anything it kept and delete what you want to discard by hand. Then remove `~/.local/state/omablade` (`install.state`, `previous-omablade`, `extensions.state`) if you want to discard the install records. Your data stays until you delete it: `~/.config/switchblade`.
+`omablade-ctl uninstall` removes `install.state`, `previous-omablade`, `extensions.state`, `menu-sync.status`, and an empty `~/.local/state/omablade` when it completes cleanly; remove anything left there (for example after an unowned or modified extension) by hand. Inspect `~/.local/bin/omablade` and `~/.config/switchblade/extensions/omarchy` for anything it kept and delete what you want to discard by hand. Your config stays until you delete it under `~/.config/switchblade`, and your private data (clipboard history, usage, caches) stays until you delete it under `~/.local/share/switchblade` (or `$SWITCHBLADE_HOME/config` and `$SWITCHBLADE_HOME/share`).
 
 ## Security and privacy
 
-- **Local-only.** Omablade is a native local launcher. It does not send telemetry, analytics, search queries, clipboard data, or files anywhere.
-- **Clipboard and history** stay in files only your user can read (`0600`), and password managers are skipped by default.
+- **No telemetry; local-first.** Omablade does not include analytics or telemetry. Network requests are made only by optional features: rich link previews for a selected link in Clipboard History (on by default; Settings › Clipboard › Link Previews), Weather lookups for a configured city, online GIF search when you add KLIPY/GIPHY credentials, Ask AI/Translate through your configured OpenCode server (including any file or screen attachments you send), and update checks when enabled on a release-channel build. Local and Omablade-channel builds do not auto-update.
+- **Clipboard and history** live in private `0600` files under `~/.local/share/switchblade` (or `$SWITCHBLADE_HOME/share`), readable only by your user, and password managers are skipped by default.
 - **Omarchy integration is read-only for theme and menu state.** Theme and menu sync read `~/.local/state/omarchy/current/theme` and Omarchy's menu files; theme/font/menu actions are executed by Omarchy's own `omarchy-*` commands only when you explicitly run them from the launcher.
 - **No auto-overwrite of configuration.** `omablade-ctl setup hyprland` lists its plan and asks before writing `~/.config/hypr/omablade.lua` and appending `require("hypr.omablade")` to `hyprland.lua`; it never overwrites an existing `omablade.lua` and stops if Alt+Space is already bound elsewhere. `omablade-ctl uninstall` asks before removing the hotkey.
-- **Plugin files.** Omarchy plugin QML runs unsandboxed in `omarchy-shell`; inspect `BarWidget.qml`, `Service.qml`, `bin/omablade-ctl` and this repository before installing. The service only starts the daemon and manages one marked `~/.local/share/applications/omablade.desktop` entry.
+- **Plugin files.** Omarchy plugin QML runs unsandboxed in `omarchy-shell`; inspect `BarWidget.qml`, `Service.qml`, `bin/omablade-ctl` and this repository before installing. The service only runs `--ensure` (starts the daemon and menu watcher) and manages one marked `~/.local/share/applications/omablade.desktop` entry.
 - **No secrets in the repository.** No API keys, credentials or personal paths are committed; the preview image is a static branding/demo render.
 
 ## Development and tests
@@ -160,8 +164,10 @@ hyprctl reload
 Omablade follows the upstream Switchblade tree (written in [Blood](https://github.com/anomalyco/blood)):
 
 ```sh
+./scripts/install-toolchain.sh
 ./scripts/style-lint.sh
-./scripts/test.sh src/ui/omarchy_theme_tests.blood src/settings/appearance_tests.blood src/extensions/ext_menu_tests.blood src/extensions/ext_manifest_tests.blood
+./scripts/test.sh src/ui/omarchy_theme_tests.blood src/ui/custom_theme_tests.blood src/settings/appearance_tests.blood src/extensions/ext_menu_tests.blood src/extensions/ext_manifest_tests.blood src/extensions/ext_icons_tests.blood
+./scripts/test-omablade-ctl.sh
 ./scripts/build-linux.sh
 ./scripts/validate-plugin.sh
 ./.build/switchblade            # or ./.build/switchblade --background
@@ -177,7 +183,7 @@ Headless UI previews (no focus stealing):
 ./.build/switchblade --demo --headless-mode settings --settings-tab appearance --headless-render /tmp/settings.png
 ```
 
-The full upstream docs remain in [docs/](docs): [architecture](docs/ARCHITECTURE.md), [extensions](docs/EXTENSIONS.md), [plugins](docs/PLUGINS.md), [deep links](docs/DEEP-LINKS.md), [syncing settings](docs/SYNC.md).
+The full upstream docs remain in [docs/](docs): [architecture](docs/ARCHITECTURE.md), [extensions](docs/EXTENSIONS.md), [plugins](docs/PLUGINS.md), [deep links](docs/DEEP-LINKS.md), [syncing settings](docs/SYNC.md), [themes](docs/THEMES.md).
 
 ## Benchmarks
 
@@ -187,7 +193,7 @@ The full upstream docs remain in [docs/](docs): [architecture](docs/ARCHITECTURE
 ./.build/switchblade --bench-json
 ```
 
-**Environment:** Linux 7.3.10-6-omarchy, x86_64, AMD Ryzen 5 3500U (8 threads), AMD Radeon Vega (Raven 2), Omarchy 4.6.3-1, Blood 0.0.26, commit `0b6598ad9`.
+**Environment:** Linux 7.3.10-6-omarchy, x86_64, AMD Ryzen 5 3500U (8 threads), AMD Radeon Vega (Raven 2), Omarchy 4.6.3-1, Blood 0.0.26, commit `0b6598ad9` (snapshot before the Blood 0.0.27/upstream sync; rerun `./.build/switchblade --bench-json` on current HEAD to refresh).
 
 | Metric | Median | Unit |
 | --- | ---: | --- |
