@@ -1,10 +1,11 @@
 import QtQuick
 import Quickshell
 
-// Keeps the Omablade daemon available whenever the plugin is enabled, and installs a managed
-// desktop entry so Super+Space (the Omarchy menu) can find and open Omablade too. The entry stays
-// installed across plugin reloads; `omablade-ctl uninstall` removes it. User configuration is
-// never touched by this service.
+// Bootstraps Omablade whenever the plugin is enabled, with no manual terminal setup:
+// ensures the native binary, installs the Omarchy extension pack and a managed desktop
+// entry, and keeps the daemon and menu watcher running. Repeated shell starts are
+// idempotent; `omablade-ctl uninstall` removes the managed pieces. User configuration
+// is never touched by this service.
 QtObject {
   id: root
 
@@ -17,7 +18,6 @@ QtObject {
 
   Component.onCompleted: {
     if (root.helper === "") return
-    Quickshell.execDetached([root.helper, "--ensure"])
-    Quickshell.execDetached([root.helper, "--install-desktop"])
+    Quickshell.execDetached([root.helper, "--bootstrap"])
   }
 }
