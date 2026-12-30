@@ -375,7 +375,7 @@ priv fn selection_pill_colors(th: Palette, glass: GlassConfig) -> (ui.Color, ui.
 priv fn app_effective_palette(st: LauncherState) -> Palette {
     let custom = app_custom_theme(st)
     let eff_glass = custom.apply_glass(st.panel.glass)
-    let base_mode = if st.overrides.appearance is AppearanceMode.System {
+    let base_mode = if (st.overrides.appearance is AppearanceMode.System) && custom.has_colors() {
         custom.resolve_mode(eff_glass)
     } else {
         st.overrides.appearance.theme(st.panel.system_dark)
