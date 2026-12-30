@@ -4,10 +4,11 @@
 #include "omarchy_linux.h"
 #include <stdatomic.h>
 
-static _Atomic int  g_rounding = -1;      // Hyprland's last answer; -1 before one or elsewhere
-static _Atomic bool g_follow_wm = false;
-static _Atomic bool g_refresh_busy = false;
-static _Atomic bool g_refresh_again = false; // asked for while one was running
+static _Atomic int      g_rounding = -1;      // Hyprland's last answer; -1 before one or elsewhere
+static _Atomic bool     g_follow_wm = false;
+static _Atomic bool     g_refresh_busy = false;
+static _Atomic bool     g_refresh_again = false; // asked for while one was running
+static _Atomic uint64_t g_look_host = 0;
 
 static void spawn_detached(void *(*fn)(void *), _Atomic bool *busy) {
     if (atomic_exchange(busy, true)) return;
@@ -25,7 +26,10 @@ static void refresh_once(void) {
     size_t n = gui2_linux_hypr_request("j/getoption decoration:rounding", out, sizeof(out) - 1u);
     // A request that failed says nothing new: keep the last answer.
     int rounding = n > 0 ? sb_omarchy_parse_rounding(out) : -1;
-    if (rounding >= 0) atomic_store(&g_rounding, rounding);
+    if (rounding >= 0 && atomic_exchange(&g_rounding, rounding) != rounding) {
+        uint64_t h = atomic_load(&g_look_host);
+        if (h) (void)blood_ui_post_event(h, SWITCHBLADE_EV_TICK, 0u, SWITCHBLADE_TICK_ANIMATION, 0);
+    }
 }
 
 static void *refresh_thread(void *arg) {
@@ -40,9 +44,9 @@ static void *refresh_thread(void *arg) {
 
 // Off the frame thread, and nothing to do unless following the compositor.
 void sb_sh_look_refresh(LinuxShell *s, uint64_t host) {
-    (void)host;
     if (!s || (s->headless && !s->headless_daemon)) return;
     if (!atomic_load(&g_follow_wm)) return;
+    if (host) atomic_store(&g_look_host, host);
     atomic_store(&g_refresh_again, true);
     spawn_detached(refresh_thread, &g_refresh_busy);
 }

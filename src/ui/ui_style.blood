@@ -33,6 +33,6 @@ priv fn corner_radius_pt(raw: str) -> f32 {
 
 priv fn app_sync_corner_radius(mut st: LauncherState, host: HostHandle) needs { Panel } {
     st.panel.glass_slots.corner_radius = corner_radius_pt(st.overrides.corner_radius)
-    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    host_sync_glass(host, st.panel.custom_theme.apply_glass(st.panel.glass), st.panel.glass_slots)
     st.dirty = true
 }
