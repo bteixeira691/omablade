@@ -37,6 +37,9 @@ state_file="$state_dir/install.state"
 ext_state_file="$state_dir/extensions.state"
 ext_lock_dir="$state_dir/extensions.lock"
 menu_sync_status_file="$state_dir/menu-sync.status"
+bootstrap_status_file="$state_dir/bootstrap.status"
+bootstrap_lock_file="$state_dir/bootstrap.lock"
+bootstrap_retry_seconds=3600
 backup_bin="$state_dir/previous-omablade"
 ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
 ext_dir_recorded="$(canonical_path "$ext_dir")"
@@ -57,6 +60,7 @@ release_base="${release_base%/}"
 sdk_cleanup=""
 release_cleanup=""
 prebuilt_bin_path=""
+last_step_error=""
 
 cleanup_sdk() {
   if [[ -n $sdk_cleanup ]]; then
@@ -103,7 +107,10 @@ Usage: omablade-ctl <command> [args]
 
 Launcher
   toggle                 Show or hide Omablade (default)
-  --toggle | --ensure    Internal flags used by the Omarchy plugin
+  --toggle               Forward --toggle to the Omablade binary
+  --bootstrap            Internal flag used by the Omarchy plugin: install
+                         missing pieces and ensure the daemon is running
+  --ensure               Internal flag: start the daemon and menu watcher
   --show | --hide        Internal flags used by the Omablade panel wrapper
   --install-desktop      Install the managed Omablade desktop entry
   --remove-desktop       Remove the managed Omablade desktop entry
@@ -375,10 +382,18 @@ update_ext_manifest_receipt() {
 }
 
 write_install_state() {
-  local sha="$1" tmp
+  local sha="$1" release="${2:-}" tmp
   install -d -m 0700 "$state_dir" || return 1
   tmp="$(mktemp "$state_dir/.install.XXXXXX")" || return 1
-  if ! (umask 077; printf 'version=1\nbinary=%s\nsha256=%s\nplugin=%s\n' "$native_bin" "$sha" "$PLUGIN_ID" > "$tmp"); then
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'binary=%s\n' "$native_bin"
+      printf 'sha256=%s\n' "$sha"
+      printf 'plugin=%s\n' "$PLUGIN_ID"
+      if [[ -n $release ]]; then
+        printf 'release=%s\n' "$release"
+      fi
+    } > "$tmp"); then
     rm -f "$tmp"
     return 1
   fi
@@ -444,7 +459,7 @@ rollback_extension_static_files() {
 }
 
 install_binary() {
-  local src="${1:-$repo/.build/switchblade}" tmp sha
+  local src="${1:-$repo/.build/switchblade}" tmp sha release
   [[ -f $src && -x $src ]] || die "missing built binary at $src"
   verify_writable_target
   install -d -m 0755 "$bin_dir"
@@ -468,7 +483,8 @@ install_binary() {
     die "failed to install $native_bin"
   fi
   sha="$(file_sha256 "$native_bin")"
-  if [[ -z $sha ]] || ! write_install_state "$sha"; then
+  release="$(omablade_version || true)"
+  if [[ -z $sha ]] || ! write_install_state "$sha" "$release"; then
     if [[ -f $backup_bin ]]; then
       cp -p "$backup_bin" "$native_bin" || true
     else
@@ -555,9 +571,9 @@ launch_daemon() {
   [[ -x $exe ]] || return 0
   daemon_running "$exe" && return 0
   if command -v setsid >/dev/null 2>&1; then
-    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 || true
+    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 8>&- || true
   else
-    nohup "$exe" --background </dev/null >/dev/null 2>&1 &
+    nohup "$exe" --background </dev/null >/dev/null 2>&1 8>&- &
   fi
   for _ in {1..20}; do
     daemon_running "$exe" && break
@@ -571,9 +587,9 @@ launch_watcher() {
   local watch="$ext_dir/watch.sh"
   [[ -x $watch ]] || return 0
   if command -v setsid >/dev/null 2>&1; then
-    setsid -f "$watch" </dev/null >/dev/null 2>&1 || true
+    setsid -f "$watch" </dev/null >/dev/null 2>&1 8>&- || true
   else
-    nohup "$watch" </dev/null >/dev/null 2>&1 &
+    nohup "$watch" </dev/null >/dev/null 2>&1 8>&- &
   fi
 }
 
@@ -655,6 +671,10 @@ install_desktop() {
     return 0
   fi
   chmod 0644 "$tmp" || { rm -f "$tmp"; return 0; }
+  if [[ -f $desktop_dest && ! -L $desktop_dest ]] && cmp -s "$tmp" "$desktop_dest"; then
+    rm -f "$tmp"
+    return 0
+  fi
   mv -f "$tmp" "$desktop_dest" || rm -f "$tmp"
 }
 
@@ -748,6 +768,7 @@ is_omablade_cli_checkout() {
 }
 
 link_cli() {
+  cli_linked && return 0
   mkdir -p "$bin_dir"
   if [[ -L $cli_link ]]; then
     local target
@@ -1092,6 +1113,193 @@ fetch_prebuilt_binary() {
   return 0
 }
 
+bootstrap_binary_ready() {
+  binary_managed || return 1
+  local version release out
+  version="$(omablade_version || true)"
+  [[ -n $version ]] || return 0
+  release="$(recorded_field release)"
+  if [[ -n $release ]]; then
+    [[ $release == "$version" ]]
+    return
+  fi
+  # Older install receipts did not record a release. Trust a binary whose
+  # version matches, and avoid reinstalling when it cannot report one (for
+  # example a local test stub) rather than churning on every shell start.
+  out="$("$native_bin" --version 2>/dev/null | head -n 1 || true)"
+  [[ -z $out || $out == "switchblade $version "* || $out == "switchblade $version" ]]
+}
+
+extensions_up_to_date() {
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  local name src_sha
+  for name in "${ext_static_files[@]}"; do
+    extension_owned_file "$name" || return 1
+    [[ -f $ext_src_dir/$name ]] || return 1
+    src_sha="$(file_sha256 "$ext_src_dir/$name")"
+    sha256_valid "$src_sha" || return 1
+    [[ $(ext_field "$name") == "$src_sha" ]] || return 1
+  done
+  extension_owned_file switchblade.toml
+}
+
+bootstrap_source_build_ready() {
+  [[ -f $repo/scripts/build-linux.sh && -f $repo/scripts/toolchain.sh ]] || return 1
+  local cc="${CC:-clang}"
+  command -v "$cc" >/dev/null 2>&1 || return 1
+  command -v pkg-config >/dev/null 2>&1
+}
+
+bootstrap_preflight_binary() { verify_writable_target; }
+bootstrap_preflight_extensions() { verify_extension_targets; }
+
+bootstrap_prepare_binary() {
+  local version binary_src
+  version="$(omablade_version || true)"
+  if [[ -x "$repo/.build/switchblade" ]]; then
+    binary_src="$repo/.build/switchblade"
+  elif fetch_prebuilt_binary; then
+    binary_src="$prebuilt_bin_path"
+  else
+    if ! bootstrap_source_build_ready; then
+      die "verified prebuilt release unavailable and source-build prerequisites are missing"
+    fi
+    echo "warning: prebuilt Omablade binary unavailable; falling back to source build" >&2
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
+  fi
+  verify_writable_target
+  if binary_managed && daemon_running "$native_bin"; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  install_binary "$binary_src"
+  cleanup_release
+}
+
+bootstrap_status_field() { field_from_file "$bootstrap_status_file" "$1"; }
+
+bootstrap_status_is_ok() {
+  [[ -f $bootstrap_status_file && ! -L $bootstrap_status_file ]] || return 1
+  [[ $(bootstrap_status_field status) == ok ]]
+}
+
+bootstrap_status_blocked() {
+  [[ -f $bootstrap_status_file && ! -L $bootstrap_status_file ]] || return 1
+  [[ $(bootstrap_status_field status) == failed ]] || return 1
+  local attempted now release version
+  attempted="$(bootstrap_status_field attempted_at)"
+  [[ $attempted =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  (( now - attempted < bootstrap_retry_seconds )) || return 1
+  release="$(bootstrap_status_field release)"
+  version="$(omablade_version || true)"
+  [[ -n $release && -n $version ]] || return 0
+  [[ $release == "$version" ]]
+}
+
+write_bootstrap_status() {
+  local status="$1" message="${2:-}" tmp release
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  message="${message//$'\t'/ }"
+  message="${message:0:400}"
+  release="$(omablade_version || true)"
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.bootstrap.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'status=%s\n' "$status"
+      printf 'attempted_at=%s\n' "$(date +%s)"
+      printf 'release=%s\n' "$release"
+      printf 'message=%s\n' "$message"
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$bootstrap_status_file" || { rm -f "$tmp"; return 1; }
+}
+
+run_bootstrap_step() {
+  local fn="$1" log rc line
+  log="$(mktemp "$state_dir/.bootstrap-log.XXXXXX")" || return 1
+  if ( trap cleanup EXIT; "$fn" ) >"$log" 2>&1; then
+    [[ -s $log ]] && cat "$log" >&2
+    rm -f "$log"
+    return 0
+  else
+    rc=$?
+  fi
+  line="$(grep -v '^[[:space:]]*$' "$log" 2>/dev/null | tail -n 1 || true)"
+  last_step_error="${line:-$fn failed}"
+  [[ -s $log ]] && cat "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
+cmd_bootstrap() {
+  install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>>"$bootstrap_lock_file" || die "cannot open $bootstrap_lock_file"
+    flock -n 8 || return 0
+  fi
+
+  local blocked=0 binary_ok=0 failed=0 failure=""
+  bootstrap_status_blocked && blocked=1
+  if bootstrap_binary_ready; then
+    binary_ok=1
+  elif (( blocked )) && binary_managed; then
+    binary_ok=1
+  fi
+
+  if (( blocked == 0 )); then
+    if (( binary_ok == 0 )); then
+      if ! run_bootstrap_step bootstrap_preflight_binary; then
+        failed=1
+        failure="${last_step_error:-refusing to overwrite $native_bin}"
+      fi
+    fi
+    if (( failed == 0 )) && ! extensions_up_to_date; then
+      if ! run_bootstrap_step bootstrap_preflight_extensions; then
+        failed=1
+        failure="${last_step_error:-refusing to use $ext_dir}"
+      fi
+    fi
+    if (( failed == 0 && binary_ok == 0 )); then
+      if run_bootstrap_step bootstrap_prepare_binary; then
+        binary_ok=1
+      else
+        failed=1
+        failure="${last_step_error:-installing the Omablade binary failed}"
+        binary_managed && binary_ok=1
+      fi
+    fi
+    if (( failed == 0 && binary_ok )) && ! extensions_up_to_date; then
+      if ! run_bootstrap_step install_extensions; then
+        failed=1
+        [[ -n $failure ]] || failure="${last_step_error:-installing the extension pack failed}"
+      fi
+    fi
+  fi
+
+  if (( binary_ok )); then
+    install_desktop "$(resolve_bin)"
+    link_cli
+    start_background
+  fi
+
+  if (( failed )); then
+    write_bootstrap_status failed "$failure" || true
+    return 1
+  fi
+  if (( blocked == 0 )) && ! bootstrap_status_is_ok; then
+    write_bootstrap_status ok "" || true
+  fi
+  return 0
+}
+
 cmd_install() {
   local force_build=0 no_plugin=0
   while (( $# > 0 )); do
@@ -1286,6 +1494,10 @@ cmd_uninstall() {
     sleep 0.3
   fi
   stop_watcher
+  if [[ -f $bootstrap_lock_file && ! -L $bootstrap_lock_file ]]; then
+    rm -f "$bootstrap_lock_file"
+  fi
+  rm -f "$bootstrap_status_file"
 
   local hotkey_present=0
   if [[ -f $hypr_file ]]; then hotkey_present=1; fi
@@ -1567,6 +1779,9 @@ case "$1" in
     ;;
   --remove-desktop)
     remove_desktop
+    ;;
+  --bootstrap)
+    cmd_bootstrap
     ;;
   --ensure)
     launch_daemon "$(resolve_bin)"

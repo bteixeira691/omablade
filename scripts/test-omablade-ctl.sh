@@ -111,7 +111,7 @@ link_tool() {
 }
 for tool in \
   bash sh env awk sed grep egrep cat cp mv rm rmdir mkdir ln chmod install \
-  mktemp stat sha256sum realpath readlink dirname basename tr wc cut head tail \
+  cmp mktemp stat sha256sum realpath readlink dirname basename tr wc cut head tail \
   sort find date sleep setsid uname id kill pgrep pkill ps flock tar gzip curl \
   xargs test true false touch dd seq mkfifo; do
   link_tool "$tool"
@@ -197,6 +197,62 @@ fi
 exit 0
 STUB
   printf '# stub %s\n' "$version" >> "$path"
+  chmod 0755 "$path"
+}
+
+write_persistent_stub_binary() {
+  local path=$1 rundir=$2
+  mkdir -p "${path%/*}"
+  cat > "$path" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
+  if [[ -f "$rundir/running" ]]; then
+    printf '{"running":true}\n'
+  else
+    printf '{"running":false}\n'
+  fi
+  exit 0
+fi
+if [[ \${1:-} == --background ]]; then
+  mkdir -p "$rundir"
+  printf '%s\n' "\$\$" > "$rundir/pid"
+  : > "$rundir/running"
+  while true; do sleep 1; done
+fi
+if [[ \${1:-} == ctl && \${2:-} == quit ]]; then
+  if [[ -f "$rundir/pid" ]]; then kill "\$(cat "$rundir/pid")" 2>/dev/null || true; fi
+  rm -f "$rundir/running" "$rundir/pid"
+  exit 0
+fi
+exit 0
+STUB
+  chmod 0755 "$path"
+}
+
+write_stateful_stub_binary() {
+  local path=$1 rundir=$2
+  mkdir -p "${path%/*}"
+  cat > "$path" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
+  if [[ -f "$rundir/running" ]]; then
+    printf '{"running":true}\n'
+  else
+    printf '{"running":false}\n'
+  fi
+  exit 0
+fi
+if [[ \${1:-} == --background ]]; then
+  mkdir -p "$rundir"
+  : > "$rundir/running"
+  exit 0
+fi
+if [[ \${1:-} == ctl && \${2:-} == quit ]]; then
+  rm -f "$rundir/running"
+  exit 0
+fi
+exit 0
+STUB
   chmod 0755 "$path"
 }
 
@@ -1577,6 +1633,290 @@ LUA
   echo "  ok"
 }
 
+# 15. Plugin service bootstrap installs everything without manual setup and is idempotent.
+test_bootstrap() {
+  echo "== test 15: plugin bootstrap fresh, idempotent, prebuilt and Node fallback"
+  new_case test15
+  local h ext state status binary marker build_marker
+  local binary_sha receipt_sha status_sha ext_sha desktop_sha
+
+  new_home bootstrap-fresh
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/bootstrap.status"
+  binary="$h/.local/bin/omablade"
+  marker="$CASE_DIR/bootstrap-runtime"
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$marker"
+
+  ctl_ok "$h" --bootstrap
+  [[ -x $binary ]] || fail "bootstrap did not install the native binary"
+  assert_eq "$(sha256 "$CASE_REPO/.build/switchblade")" "$(sha256 "$binary")" \
+    "bootstrap binary differs from the local build"
+  assert_eq "$(tr -d '[:space:]' < "$CASE_REPO/VERSION")" \
+    "$(receipt_field "$state/install.state" release)" "install state release"
+  for f in sync.js watch.js watch.sh run-action; do
+    [[ -f $ext/$f ]] || fail "bootstrap did not install $f"
+    assert_eq "$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/$f")" \
+      "$(sha256 "$ext/$f")" "bootstrap $f differs from source"
+  done
+  [[ -f $ext/switchblade.toml ]] || fail "bootstrap did not write the menu manifest"
+  assert_eq "$(sha256 "$ext/switchblade.toml")" \
+    "$(receipt_field "$state/extensions.state" switchblade.toml)" \
+    "bootstrap manifest receipt hash"
+  [[ -f $status ]] || fail "bootstrap status missing"
+  assert_eq ok "$(receipt_field "$status" status)" "bootstrap status value"
+  assert_eq 600 "$(mode_of "$status")" "bootstrap status mode"
+  [[ -f "$h/.local/share/applications/omablade.desktop" ]] \
+    || fail "bootstrap did not install the desktop entry"
+  assert_contains "$h/.local/share/applications/omablade.desktop" \
+    "X-Omablade-Managed=true" "managed desktop marker"
+  [[ -L "$h/.local/bin/omablade-ctl" ]] || fail "bootstrap did not link the CLI"
+  [[ -f "$marker/running" ]] || fail "bootstrap did not start the daemon"
+
+  # Second run must not redownload, rebuild, or rewrite owned files.
+  rm -f "$CASE_REPO/.build/switchblade"
+  build_marker="$CASE_DIR/build-called"
+  cat > "$CASE_REPO/scripts/build-linux.sh" <<SH
+#!/usr/bin/env bash
+touch "$build_marker"
+exit 1
+SH
+  chmod 0755 "$CASE_REPO/scripts/build-linux.sh"
+  binary_sha="$(sha256 "$binary")"
+  receipt_sha="$(sha256 "$state/install.state")"
+  status_sha="$(sha256 "$status")"
+  ext_sha="$(sha256 "$ext/sync.js")"
+  desktop_sha="$(sha256 "$h/.local/share/applications/omablade.desktop")"
+
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_ok "$h" --bootstrap
+  [[ ! -e $build_marker ]] || fail "second bootstrap ran the source build"
+  assert_eq "$binary_sha" "$(sha256 "$binary")" "second bootstrap replaced binary"
+  assert_eq "$receipt_sha" "$(sha256 "$state/install.state")" \
+    "second bootstrap changed install state"
+  assert_eq "$status_sha" "$(sha256 "$status")" \
+    "second bootstrap rewrote ok status"
+  assert_eq "$ext_sha" "$(sha256 "$ext/sync.js")" \
+    "second bootstrap rewrote extension files"
+  assert_eq "$desktop_sha" "$(sha256 "$h/.local/share/applications/omablade.desktop")" \
+    "second bootstrap rewrote desktop entry"
+
+  # 15b. A checkout without .build/switchblade prefers the verified prebuilt release.
+  new_case test15-prebuilt
+  local version release prebuilt
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home bootstrap-prebuilt
+  h=$CASE_HOME
+  binary="$h/.local/bin/omablade"
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
+  make_release_asset "$release" "$version" "$prebuilt"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" --bootstrap
+  assert_eq "$(sha256 "$prebuilt")" "$(sha256 "$binary")" \
+    "bootstrap did not install the verified prebuilt release"
+  [[ ! -e "$CASE_REPO/.build/switchblade" ]] \
+    || fail "bootstrap ran a source build despite the verified prebuilt"
+  binary_sha="$(sha256 "$binary")"
+  rm -rf "$release"
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" --bootstrap
+  assert_eq "$binary_sha" "$(sha256 "$binary")" \
+    "idle prebuilt bootstrap replaced the binary"
+
+  # 15c. Without Node the bootstrap still installs the bundled fallback manifest.
+  new_case test15-nonode
+  local saved_path=$TEST_PATH fallback_sha fallback_bytes
+  new_home bootstrap-nonode
+  h=$CASE_HOME
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/nonode-runtime"
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml")"
+  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml" | tr -d '[:space:]')"
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_ok "$h" --bootstrap
+  TEST_PATH=$saved_path
+  assert_str_contains "$LAST_ERR" \
+    "installed the bundled fallback Omarchy menu manifest" "bootstrap fallback warning"
+  [[ -f "$CASE_DIR/nonode-runtime/running" ]] \
+    || fail "bootstrap did not start the daemon without Node"
+  assert_eq "$fallback_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "bootstrap fallback manifest content"
+  assert_eq "$fallback_sha" \
+    "$(receipt_field "$state/extensions.state" switchblade.toml)" \
+    "bootstrap fallback receipt hash"
+  assert_eq fallback "$(receipt_field "$state/menu-sync.status" source)" \
+    "bootstrap fallback status source"
+  assert_eq "$fallback_bytes" \
+    "$(receipt_field "$state/menu-sync.status" manifest_bytes)" \
+    "bootstrap fallback status bytes"
+  receipt_sha="$(sha256 "$state/extensions.state")"
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_ok "$h" --bootstrap
+  TEST_PATH=$saved_path
+  assert_eq "$fallback_sha" "$(sha256 "$ext/switchblade.toml")" \
+    "second fallback bootstrap rewrote manifest"
+  assert_eq "$receipt_sha" "$(sha256 "$state/extensions.state")" \
+    "second fallback bootstrap rewrote receipt"
+  echo "  ok"
+}
+
+# 16. Bootstrap failures stop retrying and never overwrite unmanaged or modified files.
+test_bootstrap_lock() {
+  echo "== test 17: bootstrap lock is released before detached daemon"
+  new_case test17
+  new_home bootstrap-lock
+  local h marker pid
+  h=$CASE_HOME
+  marker="$CASE_DIR/lock-runtime"
+  write_persistent_stub_binary "$CASE_REPO/.build/switchblade" "$marker"
+  ctl_ok "$h" --bootstrap
+  [[ -f "$marker/running" ]] || fail "bootstrap did not start a persistent daemon"
+  pid="$(cat "$marker/pid" 2>/dev/null || true)"
+  if [[ -n $pid ]]; then PIDS+=("$pid"); fi
+  rm -f "$h/.local/share/applications/omablade.desktop"
+  ctl_ok "$h" --bootstrap
+  [[ -f "$h/.local/share/applications/omablade.desktop" ]] \
+    || fail "second bootstrap skipped while the daemon held the bootstrap lock"
+  if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; fi
+  rm -f "$marker/running" "$marker/pid"
+  echo "  ok"
+}
+
+test_bootstrap_safety() {
+  echo "== test 16: bootstrap failure cooldown and ownership preservation"
+  new_case test16
+  local h ext state status receipt marker before
+
+  # 16a. Failed install records failure and does not retry until the release changes.
+  new_home bootstrap-fail
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  state="$h/.local/state/omablade"
+  status="$state/bootstrap.status"
+  rm -f "$CASE_REPO/.build/switchblade" "$CASE_REPO/scripts/build-linux.sh"
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_fail "$h" --bootstrap
+  [[ -f $status ]] || fail "bootstrap failure status missing"
+  assert_eq failed "$(receipt_field "$status" status)" "bootstrap failure status"
+  assert_str_contains "$LAST_ERR" "prebuilt" "bootstrap failure reason"
+  [[ ! -e "$h/.local/bin/omablade" ]] || fail "binary installed on failed bootstrap"
+  [[ ! -e "$ext" ]] || fail "extensions installed on failed bootstrap"
+  before="$(sha256 "$status")"
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_ok "$h" --bootstrap
+  assert_eq "" "$LAST_OUT" "cooldown run printed stdout"
+  assert_eq "" "$LAST_ERR" "cooldown run printed stderr"
+  assert_eq "$before" "$(sha256 "$status")" "cooldown run rewrote failure status"
+  [[ ! -e "$h/.local/bin/omablade" ]] || fail "cooldown run installed binary"
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_ok "$h" --bootstrap
+  assert_eq "" "$LAST_ERR" "repeated cooldown run printed stderr"
+  assert_eq "$before" "$(sha256 "$status")" "repeated cooldown rewrote status"
+
+  # A new plugin version allows one fresh attempt.
+  printf '0.1.1\n' > "$CASE_REPO/VERSION"
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_fail "$h" --bootstrap
+  assert_eq 0.1.1 "$(receipt_field "$status" release)" \
+    "new release did not retry failed bootstrap"
+
+  # 16b. An unmanaged native binary is never overwritten or executed.
+  new_case test16-unmanaged-bin
+  new_home bootstrap-unmanaged-bin
+  h=$CASE_HOME
+  mkdir -p "$h/.local/bin"
+  marker="$CASE_DIR/unmanaged-executed"
+  cat > "$h/.local/bin/omablade" <<EOF
+#!/usr/bin/env bash
+printf 'executed\n' >> "$marker"
+exit 0
+EOF
+  chmod 0755 "$h/.local/bin/omablade"
+  before="$(sha256 "$h/.local/bin/omablade")"
+  ctl_fail "$h" --bootstrap
+  assert_str_contains "$LAST_ERR" "refusing to overwrite unmanaged" \
+    "unmanaged binary refusal"
+  [[ ! -e $marker ]] || fail "bootstrap executed an unmanaged binary"
+  assert_eq "$before" "$(sha256 "$h/.local/bin/omablade")" \
+    "unmanaged binary changed"
+  [[ ! -e "$h/.local/state/omablade/extensions.state" ]] \
+    || fail "receipt created despite unmanaged binary"
+  [[ ! -e "$h/.config/switchblade/extensions/omarchy/sync.js" ]] \
+    || fail "extensions installed despite unmanaged binary"
+  ctl_ok "$h" --bootstrap
+  [[ ! -e $marker ]] || fail "cooldown executed an unmanaged binary"
+  assert_eq "$before" "$(sha256 "$h/.local/bin/omablade")" \
+    "unmanaged binary changed during cooldown"
+
+  # 16c. Foreign extension files are refused without installing the binary.
+  new_case test16-foreign-ext
+  new_home bootstrap-foreign-ext
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  mkdir -p "$ext"
+  printf 'foreign sync\n' > "$ext/sync.js"
+  chmod 0755 "$ext/sync.js"
+  before="$(sha256 "$ext/sync.js")"
+  ctl_fail "$h" --bootstrap
+  assert_str_contains "$LAST_ERR" "found existing extension files" \
+    "bootstrap foreign extension refusal"
+  assert_eq "$before" "$(sha256 "$ext/sync.js")" "foreign extension changed"
+  [[ ! -e "$h/.local/bin/omablade" ]] \
+    || fail "binary installed despite foreign extension files"
+  [[ ! -e "$h/.local/state/omablade/extensions.state" ]] \
+    || fail "receipt created despite foreign extension files"
+
+  # 16d. Unrelated files and a foreign desktop entry are preserved.
+  new_case test16-preserve
+  new_home bootstrap-preserve
+  h=$CASE_HOME
+  ext="$h/.config/switchblade/extensions/omarchy"
+  mkdir -p "$ext" "$h/.local/share/applications"
+  printf 'keep me\n' > "$ext/unrelated.txt"
+  printf '[Desktop Entry]\nName=Foreign\n' \
+    > "$h/.local/share/applications/omablade.desktop"
+  before="$(sha256 "$h/.local/share/applications/omablade.desktop")"
+  ctl_ok "$h" --bootstrap
+  assert_eq "keep me" "$(<"$ext/unrelated.txt")" "unrelated extension file lost"
+  assert_eq "$before" "$(sha256 "$h/.local/share/applications/omablade.desktop")" \
+    "foreign desktop entry overwritten"
+
+  # 16e. A modified managed extension is refused and preserved.
+  printf '\n// tampered\n' >> "$ext/sync.js"
+  before="$(sha256 "$ext/sync.js")"
+  local bin_before receipt_sha
+  bin_before="$(sha256 "$h/.local/bin/omablade")"
+  receipt_sha="$(sha256 "$h/.local/state/omablade/extensions.state")"
+  ctl_fail "$h" --bootstrap
+  assert_str_contains "$LAST_ERR" "refusing to overwrite modified" \
+    "bootstrap modified extension refusal"
+  assert_eq "$before" "$(sha256 "$ext/sync.js")" "modified extension overwritten"
+  assert_eq "$bin_before" "$(sha256 "$h/.local/bin/omablade")" \
+    "binary changed on modified extension refusal"
+  assert_eq "$receipt_sha" "$(sha256 "$h/.local/state/omablade/extensions.state")" \
+    "receipt changed on modified extension refusal"
+
+  # 16f. A modified managed binary is refused and never executed.
+  new_case test16-modified-bin
+  new_home bootstrap-modified-bin
+  h=$CASE_HOME
+  ctl_ok "$h" --bootstrap
+  marker="$CASE_DIR/tampered-executed"
+  cat > "$h/.local/bin/omablade" <<EOF
+#!/usr/bin/env bash
+printf 'executed\n' >> "$marker"
+exit 0
+EOF
+  chmod 0755 "$h/.local/bin/omablade"
+  before="$(sha256 "$h/.local/bin/omablade")"
+  ctl_fail "$h" --bootstrap
+  assert_str_contains "$LAST_ERR" "refusing to overwrite modified" \
+    "bootstrap modified binary refusal"
+  [[ ! -e $marker ]] || fail "bootstrap executed a modified binary"
+  assert_eq "$before" "$(sha256 "$h/.local/bin/omablade")" \
+    "modified binary changed"
+  echo "  ok"
+}
+
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -1591,5 +1931,8 @@ test_node_missing_fallback
 test_prebuilt_install
 test_menu_sync_status_doctor
 test_setup_hyprland
+test_bootstrap
+test_bootstrap_lock
+test_bootstrap_safety
 
 echo "All omablade-ctl ownership tests passed."
