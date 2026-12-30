@@ -155,6 +155,8 @@ const uint8_t *gui2_linux_icon_atlas_pixels(const Gui2LinuxIcon *ic);
 // GPU (wgpu-native v29 Vulkan: 2-layer quads + icons + glyphs + 6-pass Gaussian QUAD_FROST blur!)
 Gui2LinuxGpu *gui2_linux_gpu_create(const Gui2LinuxSurfaceDesc *surf, uint32_t width_pt, uint32_t height_pt, float scale, bool light_bg);
 void          gui2_linux_gpu_resize(Gui2LinuxGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
+void          gui2_linux_gpu_set_light_bg(Gui2LinuxGpu *g, bool light_bg);
+void          gui2_linux_gpu_set_panel_backing(Gui2LinuxGpu *g, bool enabled);
 bool          gui2_linux_gpu_metrics(Gui2LinuxGpu *g, uint16_t size_milli, uint8_t face, float out[4]);
 uint64_t      gui2_linux_gpu_measure_milli(Gui2LinuxGpu *g, const uint8_t *utf8, uint32_t len, uint16_t size_milli, uint8_t weight);
 uint64_t      gui2_linux_gpu_field_offsets(Gui2LinuxGpu *g, const uint8_t *utf8, uint32_t len, uint16_t size_milli, uint8_t weight, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);

@@ -467,6 +467,7 @@ static void collect_app_bundles(
     NSString *dirPath,
     NSArray<NSString *> *names,
     int rootPrio,
+    BOOL allowNested,
     NSMutableSet<NSString *> *seenCanon,
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *cacheMap,
     NSSet<NSString *> *runPaths,
@@ -585,6 +586,17 @@ static void collect_app_bundles(
         append_sanitized_ns(outTsv, altsStr);    [outTsv appendString:@"\t"];
         append_sanitized_ns(outTsv, kwsStr);     [outTsv appendString:@"\t"];
         [outTsv appendFormat:@"%d\t%d\t%d\t%lld\n", rootPrio, hasIcon, isRunning ? 1 : 0, mtime];
+
+        // Xcode ships standalone tools inside these two folders; match by identifier so renamed
+        // installs (such as Xcode-beta.app) are covered without recursing past depth 1.
+        if (allowNested && [bid isEqualToString:@"com.apple.dt.Xcode"]) {
+            for (NSString *rel in @[@"Contents/Applications", @"Contents/Developer/Applications"]) {
+                NSString *nested = [canon stringByAppendingPathComponent:rel];
+                collect_app_bundles(nested, app_dir_names(nested), rootPrio, NO, seenCanon, cacheMap,
+                                    runPaths, runBids, outTsv, newCacheTsv, cacheDirty, ignoreCache,
+                                    changed, changedCtx);
+            }
+        }
     }
 }
 
@@ -629,16 +641,16 @@ static uint64_t scan_app_roots(
         // iCloud Drive, Recents, etc.) live directly inside Finder.app/Contents/Applications.
         // Visit both before any symlink to them so launch paths stay stable, without recursing
         // into other apps or exposing unrelated system helpers.
-        collect_app_bundles(coreServices, @[@"Finder.app"], 1, seenCanon, cacheMap, runPaths, runBids,
+        collect_app_bundles(coreServices, @[@"Finder.app"], 1, NO, seenCanon, cacheMap, runPaths, runBids,
                             outTsv, newCacheTsv, &cacheDirty, ignore_cache != 0, changed, changed_ctx);
         NSString *finderApps = [coreServices stringByAppendingPathComponent:@"Finder.app/Contents/Applications"];
-        collect_app_bundles(finderApps, app_dir_names(finderApps), 1, seenCanon, cacheMap, runPaths, runBids,
+        collect_app_bundles(finderApps, app_dir_names(finderApps), 1, NO, seenCanon, cacheMap, runPaths, runBids,
                             outTsv, newCacheTsv, &cacheDirty, ignore_cache != 0, changed, changed_ctx);
 
         for (NSArray *pair in roots) {
             NSString *root = pair[0];
             int prio = [pair[1] intValue];
-            collect_app_bundles(root, app_dir_names(root), prio, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
+            collect_app_bundles(root, app_dir_names(root), prio, YES, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
                             &cacheDirty, ignore_cache != 0, changed, changed_ctx);
 
             // Depth-1 non-symlink, non-.app subdirectories (e.g. /Applications/Utilities)
@@ -659,7 +671,7 @@ static uint64_t scan_app_roots(
             closedir(d);
             [subdirs sortUsingSelector:@selector(compare:)];
             for (NSString *sub in subdirs) {
-                collect_app_bundles(sub, app_dir_names(sub), prio, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
+                collect_app_bundles(sub, app_dir_names(sub), prio, YES, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
                                 &cacheDirty, ignore_cache != 0, changed, changed_ctx);
             }
         }
@@ -672,7 +684,7 @@ static uint64_t scan_app_roots(
             for (NSString *ep in sorted) {
                 if (!is_extra_running_app_path(ep) || [seenCanon containsObject:ep]) continue;
                 NSUInteger before = seenCanon.count;
-                collect_app_bundles(ep.stringByDeletingLastPathComponent, @[ep.lastPathComponent], 0,
+                collect_app_bundles(ep.stringByDeletingLastPathComponent, @[ep.lastPathComponent], 0, NO,
                                     seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
                                     &cacheDirty, ignore_cache != 0, changed, changed_ctx);
                 if (seenCanon.count > before) [extraAdded addObject:ep];

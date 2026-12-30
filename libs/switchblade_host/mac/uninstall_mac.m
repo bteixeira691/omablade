@@ -114,7 +114,8 @@ static bool uninstall_is_removable_app_path(NSString *appPath) {
     NSString *stdPath = [appPath stringByStandardizingPath];
     if (uninstall_path_has_traversal(stdPath)) return false;
     NSString *low = stdPath.lowercaseString;
-    if (![low hasSuffix:@".app"]) return false;
+    // Reject non-apps and apps nested inside another .app (e.g. Xcode's Contents/Applications).
+    if (![low hasSuffix:@".app"] || [low containsString:@".app/"]) return false;
     if ([low hasPrefix:@"/system/"] || [low isEqualToString:@"/system"]
         || [low hasPrefix:@"/usr/"] || [low hasPrefix:@"/bin/"] || [low hasPrefix:@"/sbin/"]
         || [low hasPrefix:@"/library/apple/"] || [low hasPrefix:@"/cores/"]) {

@@ -185,6 +185,26 @@ static void test_junk_and_squirrel(const wchar_t *tmp) {
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Repair Foo.lnk", L"C:\\App\\foo.exe", L""));
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"C:\\App\\foo.exe", L""));
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Guide.lnk", L"C:\\App\\guide.chm", L""));
+    // #1161: keep "Updater" shortcuts that run a script or shell/script host with args;
+    // keep hiding vendor updaters, bare hosts, and all other junk names.
+    const wchar_t *ps = L"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const wchar_t *ps_args = L"-NoProfile -File C:\\Scripts\\update.ps1";
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", ps, ps_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", L"C:\\Program Files\\PowerShell\\7\\pwsh.exe", L"-File C:\\Scripts\\update.ps1"));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", L"C:\\Windows\\System32\\cmd.exe", L"/c C:\\Scripts\\update.cmd"));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", L"C:\\Scripts\\update.ps1", L""));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", L"C:\\Scripts\\update.bat", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", ps, L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", ps, L"   \t\r\n  "));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Updater.lnk", ps, NULL));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"C:\\App\\foo.exe", L"--check"));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"C:\\App\\updater.exe", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"C:\\App\\Update.exe", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"https://example.com/update.ps1", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Uninstall My Tool Updater.lnk", ps, ps_args));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Check for Updates.lnk", ps, ps_args));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\My Tool Help.lnk", ps, ps_args));
     // #804: keep web apps whose title is or ends with "Docs" while still dropping doc-file targets.
     const wchar_t *proxy = L"C:\\Program Files\\Google\\Chrome\\Application\\chrome_proxy.exe";
     const wchar_t *pwa_args = L"--profile-directory=Default --app-id=example";

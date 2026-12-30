@@ -152,7 +152,7 @@ priv fn plugin_hook_spawn(
 priv fn plugin_hook_drain_outcome(
     mut st: LauncherState,
     host: HostHandle,
-    ctx: PluginRootEffectCtx,
+    ctx: PluginRootEffectContext,
     mut inst: plugin.host.PluginInstance,
     mut req_map: Vec<(u64, u64)>,
     outcome: plugin.host.TurnOutcome,
@@ -258,7 +258,7 @@ priv fn app_plugin_hooks_on_show(mut st: LauncherState, host: HostHandle, now_ns
         let .Some((inst, init_out)) = plugin_hook_spawn(mut st, pack, now_ns) else { continue }
         let instance_id = plugin_alloc_instance_id(mut st.live.plugin_root)
         let grants = plugin_hook_grants(pack.wasm_grants)
-        let ctx = PluginRootEffectCtx {
+        let ctx = PluginRootEffectContext {
             slug: pack.slug.clone(),
             title: pack.title.clone(),
             instance_id,
@@ -311,7 +311,7 @@ priv fn app_plugin_hooks_on_show(mut st: LauncherState, host: HostHandle, now_ns
 priv fn plugin_hook_run_hide_only(mut st: LauncherState, host: HostHandle, pack: ExtPackSummary, mode: str, now_ns: u64) needs { AppServices, std.sys.Clock } {
     let .Some((inst, init_out)) = plugin_hook_spawn(mut st, pack, now_ns) else { return () }
     let instance_id = plugin_alloc_instance_id(mut st.live.plugin_root)
-    let ctx = PluginRootEffectCtx {
+    let ctx = PluginRootEffectContext {
         slug: pack.slug.clone(),
         title: pack.title.clone(),
         instance_id,
@@ -357,7 +357,7 @@ priv fn app_plugin_hooks_on_hide(mut st: LauncherState, host: HostHandle, now_ns
             if !budget_hit && dispatched < PLUGIN_HOOK_MAX_PLUGINS {
                 let taken = std.mem.replace(mut entry.inst, Option<plugin.host.PluginInstance>.None)
                 if taken is .Some(inst) {
-                    let ctx = PluginRootEffectCtx {
+                    let ctx = PluginRootEffectContext {
                         slug: entry.slug.clone(),
                         title: entry.pack_title.clone(),
                         instance_id: entry.instance_id,
@@ -457,7 +457,7 @@ priv fn app_plugin_hook_send_event(
         st.live.plugin_root.hook_plugins[idx].req_map = move req_map
         return ()
     }
-    let ctx = PluginRootEffectCtx { slug: slug.clone(), title, instance_id, grants }
+    let ctx = PluginRootEffectContext { slug: slug.clone(), title, instance_id, grants }
     let turn = plugin_hook_make_turn(now_ns)
     let want_yield = false
     let ok = match inst.send_event(event, turn) {

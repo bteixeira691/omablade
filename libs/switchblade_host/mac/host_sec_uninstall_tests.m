@@ -72,6 +72,10 @@ static void test_uninstall_safety_gates(NSString *tmp_root) {
     SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/Switchblade.app") == false);
     SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/../System/Applications/Notes.app") == false);
     SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/NotAnApp") == false);
+    SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/Xcode.app") == true);
+    SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/Xcode.app/Contents/Applications/DeviceHub.app") == false);
+    SEC_CHECK(uninstall_is_removable_app_path(@"/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app") == false);
+    SEC_CHECK(uninstall_is_removable_app_path(@"/Users/test/Applications/Xcode-beta.app/Contents/Applications/Instruments.app") == false);
 
     // 4. Trash path allowlist: accepts only removable .app or direct child of allowlisted ~/Library subdir.
     NSString *fakeHome = @"/Users/fakeuser";
@@ -88,6 +92,8 @@ static void test_uninstall_safety_gates(NSString *tmp_root) {
     SEC_CHECK(uninstall_path_is_allowed_for_trash(@"/Users/fakeuser/Library/Caches/../Documents/secret.txt", fakeHome) == false);
     SEC_CHECK(uninstall_path_is_allowed_for_trash(@"/Users/fakeuser", fakeHome) == false);
     SEC_CHECK(uninstall_path_is_allowed_for_trash(@"/System/Applications/Calculator.app", fakeHome) == false);
+    SEC_CHECK(uninstall_path_is_allowed_for_trash(@"/Applications/Xcode.app/Contents/Applications/DeviceHub.app", fakeHome) == false);
+    SEC_CHECK(uninstall_path_is_allowed_for_trash(@"/Applications/Xcode.app/Contents/Developer/Applications/Simulator.app", fakeHome) == false);
 
     // 5. Symlink-safe bounded size calculation.
     NSFileManager *fm = [NSFileManager defaultManager];

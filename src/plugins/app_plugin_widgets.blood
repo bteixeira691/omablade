@@ -153,7 +153,7 @@ priv fn app_plugin_refresh_widgets(
             continue
         }
         let req_map: Vec<(u64, u64)> = []
-        let ctx = PluginRootEffectCtx { slug: slug.clone(), title, instance_id, grants }
+        let ctx = PluginRootEffectContext { slug: slug.clone(), title, instance_id, grants }
         let (ok, _, _) = plugin_root_drain_outcome(mut st, host, ctx, mut inst, mut req_map, outcome, now_ns, 0)
         if app_plugin_widget_finish_turn(mut st, host, i, instance_id, slug, ok, move inst, move req_map) {
             changed = true

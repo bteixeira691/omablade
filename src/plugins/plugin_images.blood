@@ -68,7 +68,7 @@ pub struct PluginImageState {
 }
 
 /// Caller metadata shared by `plugin_apply_clip_write` and `plugin_apply_clip_paste`.
-priv struct PluginClipCtx {
+priv struct PluginClipContext {
     slug: str
     title: str
     instance_id: u64
@@ -500,7 +500,7 @@ priv fn plugin_finish_pending_clip(mut st: LauncherState, host: HostHandle, pc: 
 priv fn plugin_stage_image_clip(
     mut st: LauncherState,
     host: HostHandle,
-    ctx: PluginClipCtx,
+    ctx: PluginClipContext,
     url: str,
     is_paste: bool,
     hide: bool,
@@ -557,7 +557,7 @@ priv fn plugin_stage_image_clip(
 priv fn plugin_apply_clip_write(
     mut st: LauncherState,
     host: HostHandle,
-    ctx: PluginClipCtx,
+    ctx: PluginClipContext,
     clip: plugin.Clip,
     now_ns: u64,
 ) needs { AppServices, std.sys.Clock } {
@@ -577,7 +577,7 @@ priv fn plugin_apply_clip_write(
 priv fn plugin_apply_clip_paste(
     mut st: LauncherState,
     host: HostHandle,
-    ctx: PluginClipCtx,
+    ctx: PluginClipContext,
     req_id: plugin.ReqId,
     clip: plugin.Clip,
     hide: bool,

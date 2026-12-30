@@ -7,7 +7,7 @@ priv const CTL_IMPORT_USAGE: str = "usage: switchblade [ctl] import <path> [--fo
 priv const CTL_IMPORT_MAX_WARNINGS: u64 = 32
 priv const CTL_IMPORT_READ_CHUNK: u64 = 65_536
 
-priv struct CtlImportCliOpts {
+priv struct CtlImportCliOptions {
     path: str
     format: str
     dry_run: bool
@@ -72,7 +72,7 @@ priv fn ctl_import_strip_eol(raw: str) -> str {
     raw[0..end].clone()
 }
 
-priv fn ctl_parse_import_cli_opts(args: Vec<str>, flavor: std.path.PathFlavor, cwd: str, user_home: str) -> Result<CtlImportCliOpts, str> {
+priv fn ctl_parse_import_cli_opts(args: Vec<str>, flavor: std.path.PathFlavor, cwd: str, user_home: str) -> Result<CtlImportCliOptions, str> {
     let path = ""
     let format = "auto"
     let dry_run = false
@@ -117,7 +117,7 @@ priv fn ctl_parse_import_cli_opts(args: Vec<str>, flavor: std.path.PathFlavor, c
     if ImportFormat.parse(format) is .None {
         return .Err("switchblade: unknown import format '$format'\n$CTL_IMPORT_USAGE")
     }
-    .Ok(CtlImportCliOpts { path: resolved, format, dry_run, clipboard_only, password_stdin })
+    .Ok(CtlImportCliOptions { path: resolved, format, dry_run, clipboard_only, password_stdin })
 }
 
 priv fn ctl_parse_import_cli(args: Vec<str>, flavor: std.path.PathFlavor, cwd: str, user_home: str) -> Result<str, str> {
