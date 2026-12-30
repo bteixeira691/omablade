@@ -7,6 +7,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const cp = require('child_process');
 
 const HOME = process.env.HOME || '';
@@ -18,6 +19,13 @@ const OUTDIR = __dirname;
 const MANIFEST = path.join(OUTDIR, 'switchblade.toml');
 const HELPER = path.join(OUTDIR, 'run-action');
 const OMARCHY_BIN = '/usr/sbin/omarchy';
+const STATE_DIR = path.join(process.env.XDG_STATE_HOME || (HOME + '/.local/state'), 'omablade');
+const RECEIPT_PATH = path.join(STATE_DIR, 'extensions.state');
+const LOCK_DIR = path.join(STATE_DIR, 'extensions.lock');
+const RECEIPT_VERSION = '1';
+const LOCK_RETRY_MS = 100;
+const LOCK_TIMEOUT_MS = 5000;
+const LOCK_STALE_MS = 30000;
 // Switchblade's Linux extension loader rejects manifests above 256 KiB.
 const MAX_MANIFEST_BYTES = 240 * 1024;
 
@@ -282,6 +290,221 @@ function buildManifest(M, merged, guards, providerOutputs) {
   return cmds;
 }
 
+function sha256Hex(data) {
+  return crypto.createHash('sha256').update(data).digest('hex');
+}
+
+function sha256File(file) {
+  try { return sha256Hex(fs.readFileSync(file)); } catch (e) { return null; }
+}
+
+function parseReceipt(text) {
+  const lines = String(text).split('\n');
+  const entries = {};
+  let malformed = false;
+  for (const line of lines) {
+    if (line === '') continue;
+    const eq = line.indexOf('=');
+    if (eq <= 0) { malformed = true; continue; }
+    entries[line.slice(0, eq)] = line.slice(eq + 1);
+  }
+  return { lines, entries, malformed };
+}
+
+function readReceipt(extDir) {
+  let st;
+  try {
+    st = fs.lstatSync(RECEIPT_PATH);
+  } catch (e) {
+    return { ok: false, reason: e.code === 'ENOENT' ? 'missing' : 'unreadable (' + e.message + ')' };
+  }
+  if (st.isSymbolicLink() || !st.isFile()) return { ok: false, reason: 'not a regular file' };
+  let text;
+  try {
+    text = fs.readFileSync(RECEIPT_PATH, 'utf8');
+  } catch (e) {
+    return { ok: false, reason: 'unreadable (' + e.message + ')' };
+  }
+  const parsed = parseReceipt(text);
+  if (parsed.malformed) return { ok: false, reason: 'malformed' };
+  if (parsed.entries.version !== RECEIPT_VERSION) return { ok: false, reason: 'missing or unsupported version' };
+  const expectedDir = canonicalExtensionDir(extDir);
+  if (!expectedDir) return { ok: false, reason: 'extension directory ' + (extDir || OUTDIR) + ' is missing, a symlink, or not a directory' };
+  if (parsed.entries.directory !== expectedDir) return { ok: false, reason: 'directory does not match ' + expectedDir };
+  return { ok: true, path: RECEIPT_PATH, text, lines: parsed.lines, entries: parsed.entries };
+}
+
+function receiptWithManifestHash(receipt, hash) {
+  const out = [];
+  let replaced = false;
+  for (const line of receipt.lines) {
+    if (line.startsWith('switchblade.toml=')) {
+      if (!replaced) {
+        out.push('switchblade.toml=' + hash);
+        replaced = true;
+      }
+      continue;
+    }
+    out.push(line);
+  }
+  if (!replaced) {
+    if (out.length && out[out.length - 1] === '') out.splice(out.length - 1, 0, 'switchblade.toml=' + hash);
+    else out.push('switchblade.toml=' + hash, '');
+  }
+  let text = out.join('\n');
+  if (!text.endsWith('\n')) text += '\n';
+  return text;
+}
+
+function ensureStateDir() {
+  fs.mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
+  fs.chmodSync(STATE_DIR, 0o700);
+}
+
+function atomicWrite(targetPath, text, mode) {
+  const dir = path.dirname(targetPath);
+  const tmpDir = fs.mkdtempSync(path.join(dir, '.sync-'));
+  const tmp = path.join(tmpDir, path.basename(targetPath));
+  try {
+    const fileMode = mode == null ? 0o600 : mode;
+    fs.writeFileSync(tmp, text, { mode: fileMode });
+    fs.chmodSync(tmp, fileMode);
+    fs.renameSync(tmp, targetPath);
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
+  }
+}
+
+function writeReceipt(text) {
+  ensureStateDir();
+  atomicWrite(RECEIPT_PATH, text, 0o600);
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function removeStaleLock() {
+  let st;
+  try {
+    st = fs.lstatSync(LOCK_DIR);
+  } catch (e) {
+    if (e.code === 'ENOENT') return false;
+    throw e;
+  }
+  if (st.isSymbolicLink() || !st.isDirectory()) return false;
+  if (Date.now() - st.mtimeMs <= LOCK_STALE_MS) return false;
+  try {
+    fs.rmdirSync(LOCK_DIR);
+  } catch (e) {
+    if (e.code !== 'ENOENT' && e.code !== 'ENOTEMPTY') throw e;
+    return false;
+  }
+  return true;
+}
+
+function acquireLock() {
+  ensureStateDir();
+  const started = Date.now();
+  for (;;) {
+    try {
+      fs.mkdirSync(LOCK_DIR);
+      return;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+    if (removeStaleLock()) continue;
+    if (Date.now() - started >= LOCK_TIMEOUT_MS) throw new Error('timed out waiting for ' + LOCK_DIR);
+    sleepSync(LOCK_RETRY_MS);
+  }
+}
+
+function releaseLock() {
+  try {
+    fs.rmdirSync(LOCK_DIR);
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+  }
+}
+
+function canonicalExtensionDir(dir) {
+  const target = dir || OUTDIR;
+  try {
+    const st = fs.lstatSync(target);
+    if (st.isSymbolicLink() || !st.isDirectory()) return null;
+    return fs.realpathSync(target);
+  } catch (e) {
+    return null;
+  }
+}
+
+function syncManifest(text, extDir) {
+  const requestedDir = extDir || OUTDIR;
+  const dir = canonicalExtensionDir(requestedDir);
+  if (!dir) {
+    throw new Error('extension directory ' + requestedDir + ' is missing, a symlink, or not a directory');
+  }
+  const manifestPath = path.join(dir, 'switchblade.toml');
+  const newHash = sha256Hex(Buffer.from(text, 'utf8'));
+  const preflight = readReceipt(dir);
+  if (!preflight.ok) {
+    throw new Error('extension receipt ' + RECEIPT_PATH + ' is ' + preflight.reason + '; refusing to write ' + manifestPath);
+  }
+  acquireLock();
+  try {
+    const receipt = readReceipt(dir);
+    if (!receipt.ok) {
+      throw new Error('extension receipt ' + RECEIPT_PATH + ' is ' + receipt.reason + '; refusing to write ' + manifestPath);
+    }
+    let st = null;
+    try {
+      st = fs.lstatSync(manifestPath);
+    } catch (e) {
+      if (e.code !== 'ENOENT') throw new Error('cannot inspect ' + manifestPath + ': ' + e.message);
+    }
+    let currentText = null;
+    if (st) {
+      if (st.isSymbolicLink() || !st.isFile()) {
+        throw new Error(manifestPath + ' is not a regular file; refusing to overwrite');
+      }
+      try {
+        currentText = fs.readFileSync(manifestPath, 'utf8');
+      } catch (e) {
+        throw new Error('cannot read ' + manifestPath + ': ' + e.message);
+      }
+      const recordedHash = receipt.entries['switchblade.toml'];
+      if (!recordedHash) {
+        throw new Error('extension receipt does not record switchblade.toml; refusing to overwrite an existing manifest');
+      }
+      const currentHash = sha256Hex(Buffer.from(currentText, 'utf8'));
+      if (recordedHash !== currentHash) {
+        throw new Error(manifestPath + ' does not match the recorded extension receipt; refusing to overwrite');
+      }
+    }
+    const manifestChanged = st == null || currentText !== text;
+    if (manifestChanged) atomicWrite(manifestPath, text, 0o600);
+    const updatedReceipt = receiptWithManifestHash(receipt, newHash);
+    if (updatedReceipt !== receipt.text) {
+      try {
+        atomicWrite(RECEIPT_PATH, updatedReceipt, 0o600);
+      } catch (receiptErr) {
+        if (manifestChanged) {
+          try {
+            if (st == null) fs.rmSync(manifestPath, { force: true });
+            else atomicWrite(manifestPath, currentText, 0o600);
+          } catch (restoreErr) {
+            throw new Error('failed to update ' + RECEIPT_PATH + ' (' + receiptErr.message + ') and failed to restore ' + manifestPath + ' (' + restoreErr.message + ')');
+          }
+        }
+        throw receiptErr;
+      }
+    }
+    return { manifestPath, hash: newHash, manifestChanged };
+  } finally {
+    releaseLock();
+  }
+}
+
 function render(cmds) {
   const lines = [];
   lines.push('schema = 1');
@@ -349,18 +572,33 @@ function main() {
     }
     process.stderr.write('omarchy-sync: manifest exceeded ' + MAX_MANIFEST_BYTES + ' bytes; trimmed provider rows\n');
   }
-  let prev = null;
-  try { prev = fs.readFileSync(MANIFEST, 'utf8'); } catch (e) {}
-  if (prev !== text) {
-    const tmpDir = fs.mkdtempSync(path.join(OUTDIR, '.sync-'));
-    const tmp = path.join(tmpDir, 'switchblade.toml');
-    try {
-      fs.writeFileSync(tmp, text, { mode: 0o600 });
-      fs.renameSync(tmp, MANIFEST);
-    } finally {
-      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}
-    }
+  try {
+    syncManifest(text, OUTDIR);
+  } catch (e) {
+    process.stderr.write('omarchy-sync: ' + e.message + '\n');
+    process.exit(1);
   }
 }
 
-main();
+if (require.main === module) main();
+
+module.exports = {
+  OUTDIR,
+  MANIFEST,
+  STATE_DIR,
+  RECEIPT_PATH,
+  LOCK_DIR,
+  sha256Hex,
+  sha256File,
+  parseReceipt,
+  readReceipt,
+  writeReceipt,
+  receiptWithManifestHash,
+  ensureStateDir,
+  atomicWrite,
+  acquireLock,
+  releaseLock,
+  syncManifest,
+  render,
+  main,
+};

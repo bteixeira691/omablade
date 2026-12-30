@@ -13,6 +13,15 @@ self=$(readlink -f "${BASH_SOURCE[0]}")
 script_dir=$(cd "$(dirname "$self")" && pwd -P)
 repo=$(cd "$script_dir/.." && pwd -P)
 PLUGIN_ID="io.github.bteixeira691.omablade"
+
+canonical_path() {
+  local path="$1" resolved
+  if command -v realpath >/dev/null 2>&1 && resolved="$(realpath -m -- "$path" 2>/dev/null)"; then
+    printf '%s' "$resolved"
+  else
+    printf '%s' "$path"
+  fi
+}
 plugins_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
 plugin_link="$plugins_dir/$PLUGIN_ID"
 hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
@@ -25,8 +34,17 @@ native_bin="$bin_dir/omablade"
 cli_link="$bin_dir/omablade-ctl"
 state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omablade"
 state_file="$state_dir/install.state"
+ext_state_file="$state_dir/extensions.state"
+ext_lock_dir="$state_dir/extensions.lock"
 backup_bin="$state_dir/previous-omablade"
 ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
+ext_dir_recorded="$(canonical_path "$ext_dir")"
+ext_src_dir="$repo/packaging/omarchy/extensions/omarchy"
+ext_owned_files=(sync.js watch.js watch.sh run-action switchblade.toml)
+ext_static_files=(sync.js watch.js watch.sh run-action)
+ext_lock_held=0
+ext_stage_dir=""
+ext_backup_dir=""
 desktop_dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
 icon="$repo/icon.png"
 desktop_marker="X-Omablade-Managed=true"
@@ -41,7 +59,29 @@ cleanup_sdk() {
     sdk_cleanup=""
   fi
 }
-trap cleanup_sdk EXIT
+
+cleanup_extension_staging() {
+  local d name
+  for d in "$ext_stage_dir" "$ext_backup_dir"; do
+    [[ -n $d && -d $d && ! -L $d ]] || continue
+    for name in "${ext_static_files[@]}"; do
+      rm -f "$d/$name"
+    done
+    rmdir "$d" 2>/dev/null || true
+  done
+  ext_stage_dir=""
+  ext_backup_dir=""
+}
+
+cleanup() {
+  cleanup_sdk
+  cleanup_extension_staging
+  if (( ext_lock_held )); then
+    ext_lock_release
+    ext_lock_held=0
+  fi
+}
+trap cleanup EXIT
 
 usage() {
   cat <<'USAGE'
@@ -118,11 +158,18 @@ file_sha256() {
   sha256sum "$1" 2>/dev/null | awk '{print $1}'
 }
 
-recorded_field() {
-  local field="$1"
-  [[ -r $state_file ]] || return 0
-  awk -F= -v key="$field" '$1 == key { print substr($0, length(key) + 2); exit }' "$state_file"
+sha256_valid() {
+  [[ ${1:-} =~ ^[0-9a-f]{64}$ ]]
 }
+
+field_from_file() {
+  local file="$1" field="$2"
+  [[ -r $file ]] || return 0
+  awk -F= -v key="$field" '$1 == key { print substr($0, length(key) + 2); exit }' "$file"
+}
+
+recorded_field() { field_from_file "$state_file" "$1"; }
+ext_field() { field_from_file "$ext_state_file" "$1"; }
 
 recorded_sha() { recorded_field sha256; }
 recorded_path() { recorded_field binary; }
@@ -133,6 +180,117 @@ binary_managed() {
   recorded="$(recorded_sha)"
   [[ -n $recorded && $(recorded_path) == "$native_bin" ]] || return 1
   [[ $(file_sha256 "$native_bin") == "$recorded" ]]
+}
+
+ext_receipt_valid() {
+  [[ -f $ext_state_file && ! -L $ext_state_file ]] || return 1
+  [[ $(ext_field version) == 1 ]] || return 1
+  [[ $(ext_field directory) == "$ext_dir_recorded" ]]
+}
+
+ext_lock_acquire() {
+  local attempts=0 mtime now
+  install -d -m 0700 "$state_dir" || return 1
+  while true; do
+    if mkdir "$ext_lock_dir" 2>/dev/null; then
+      ext_lock_held=1
+      return 0
+    fi
+    if [[ -d $ext_lock_dir && ! -L $ext_lock_dir ]]; then
+      mtime="$(stat -c %Y "$ext_lock_dir" 2>/dev/null || true)"
+      now="$(date +%s)"
+      if [[ $mtime =~ ^[0-9]+$ ]] && (( now - mtime > 30 )); then
+        rmdir "$ext_lock_dir" 2>/dev/null || true
+      fi
+    fi
+    (( attempts >= 50 )) && return 1
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+}
+
+ext_lock_release() {
+  rmdir "$ext_lock_dir" 2>/dev/null || true
+}
+
+release_ext_lock() {
+  if (( ext_lock_held )); then
+    ext_lock_release
+    ext_lock_held=0
+  fi
+}
+
+extension_owned_file() {
+  local name="$1" path="$ext_dir/$1" recorded
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  [[ -f $path && ! -L $path ]] || return 1
+  recorded="$(ext_field "$name")"
+  sha256_valid "$recorded" || return 1
+  [[ $(file_sha256 "$path") == "$recorded" ]]
+}
+
+extension_static_files_owned() {
+  local name
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  for name in "${ext_static_files[@]}"; do
+    extension_owned_file "$name" || return 1
+  done
+}
+
+write_ext_state_file() {
+  local dir="$1" sync_sha="$2" watch_sha="$3" watchsh_sha="$4" runaction_sha="$5" manifest_sha="$6" tmp
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.extensions.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'directory=%s\n' "$dir"
+      printf 'sync.js=%s\n' "$sync_sha"
+      printf 'watch.js=%s\n' "$watch_sha"
+      printf 'watch.sh=%s\n' "$watchsh_sha"
+      printf 'run-action=%s\n' "$runaction_sha"
+      if [[ -n $manifest_sha ]]; then
+        printf 'switchblade.toml=%s\n' "$manifest_sha"
+      fi
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$ext_state_file" || { rm -f "$tmp"; return 1; }
+}
+
+update_ext_manifest_receipt() {
+  local hash="$1" tmp status=0
+  ext_lock_acquire || return 1
+  if ! ext_receipt_valid; then
+    release_ext_lock
+    return 1
+  fi
+  if [[ $(ext_field switchblade.toml) == "$hash" ]]; then
+    release_ext_lock
+    return 0
+  fi
+  tmp="$(mktemp "$state_dir/.extensions.XXXXXX")" || {
+    release_ext_lock
+    return 1
+  }
+  if ! (umask 077; awk -v value="$hash" '
+      BEGIN { done = 0 }
+      /^switchblade\.toml=/ { if (!done) { print "switchblade.toml=" value; done = 1 } next }
+      { print }
+      END { if (!done) print "switchblade.toml=" value }
+    ' "$ext_state_file" > "$tmp"); then
+    status=1
+  elif ! chmod 0600 "$tmp" || ! mv -f "$tmp" "$ext_state_file"; then
+    status=1
+  fi
+  if (( status )); then
+    rm -f "$tmp"
+  fi
+  release_ext_lock
+  return $status
 }
 
 write_install_state() {
@@ -158,6 +316,50 @@ verify_writable_target() {
   if [[ $(file_sha256 "$native_bin") != "$recorded" ]]; then
     die "refusing to overwrite modified $native_bin; move it aside or remove it first"
   fi
+}
+
+verify_extension_targets() {
+  if [[ -L $ext_dir ]] || { [[ -e $ext_dir ]] && [[ ! -d $ext_dir ]]; }; then
+    die "refusing to use $ext_dir; it exists and is not a real directory"
+  fi
+  local has_receipt=0 name path recorded actual
+  if [[ -e $ext_state_file || -L $ext_state_file ]]; then
+    if [[ ! -f $ext_state_file || -L $ext_state_file ]] || ! ext_receipt_valid; then
+      die "refusing to manage $ext_dir; extension receipt $ext_state_file is invalid or belongs to another directory"
+    fi
+    has_receipt=1
+  fi
+  for name in "${ext_owned_files[@]}"; do
+    path="$ext_dir/$name"
+    if [[ ! -e $path && ! -L $path ]]; then
+      continue
+    fi
+    if (( ! has_receipt )); then
+      die "found existing extension files in $ext_dir without $ext_state_file; move the old extension files aside or remove them manually, then re-run omablade-ctl install"
+    fi
+    if [[ -L $path || ! -f $path ]]; then
+      die "refusing to overwrite $path; it is not a regular file"
+    fi
+    recorded="$(ext_field "$name")"
+    actual="$(file_sha256 "$path")"
+    if ! sha256_valid "$recorded"; then
+      die "refusing to overwrite untracked $path; it has no recorded hash in $ext_state_file"
+    fi
+    if [[ -z $actual || $actual != "$recorded" ]]; then
+      die "refusing to overwrite modified $path; move it aside or restore it first"
+    fi
+  done
+}
+
+rollback_extension_static_files() {
+  local backup_dir="$1" name
+  for name in "${ext_static_files[@]}"; do
+    if [[ -f $backup_dir/$name ]]; then
+      mv -f "$backup_dir/$name" "$ext_dir/$name" 2>/dev/null || true
+    else
+      rm -f "$ext_dir/$name" 2>/dev/null || true
+    fi
+  done
 }
 
 install_binary() {
@@ -210,8 +412,58 @@ remove_managed_binary() {
   fi
 }
 
+remove_managed_extensions() {
+  if [[ ! -e $ext_dir && ! -L $ext_dir && ! -e $ext_state_file && ! -L $ext_state_file ]]; then
+    return 0
+  fi
+  if ! ext_receipt_valid; then
+    echo "warning: leaving $ext_dir untouched; no valid extension receipt matches it" >&2
+    return 0
+  fi
+  if ! ext_lock_acquire; then
+    echo "warning: could not lock extension state; leaving $ext_dir untouched" >&2
+    return 0
+  fi
+  if ! ext_receipt_valid; then
+    echo "warning: leaving $ext_dir untouched; extension receipt changed" >&2
+    release_ext_lock
+    return 0
+  fi
+  if [[ -L $ext_dir || ( -e $ext_dir && ! -d $ext_dir ) ]]; then
+    echo "warning: leaving $ext_dir untouched; it is not a real directory" >&2
+    release_ext_lock
+    return 0
+  fi
+  local name path recorded actual
+  for name in "${ext_owned_files[@]}"; do
+    path="$ext_dir/$name"
+    if [[ -L $path ]]; then
+      echo "warning: kept $path; it is a symlink" >&2
+      continue
+    fi
+    [[ -e $path ]] || continue
+    if [[ ! -f $path ]]; then
+      echo "warning: kept $path; it is not a regular file" >&2
+      continue
+    fi
+    recorded="$(ext_field "$name")"
+    actual="$(file_sha256 "$path")"
+    if sha256_valid "$recorded" && [[ -n $actual && $actual == "$recorded" ]]; then
+      rm -f "$path" && echo "removed $path"
+    else
+      echo "warning: kept modified or untracked $path; it does not match the extension receipt" >&2
+    fi
+  done
+  rm -f "$ext_state_file"
+  release_ext_lock
+  if [[ -d $ext_dir && ! -L $ext_dir ]]; then
+    rmdir "$ext_dir" 2>/dev/null || true
+  fi
+  rmdir "$state_dir" 2>/dev/null || true
+}
+
 installed_daemon_running() {
-  [[ -x $native_bin ]] && daemon_running "$native_bin"
+  binary_managed && daemon_running "$native_bin"
 }
 
 launch_daemon() {
@@ -230,6 +482,8 @@ launch_daemon() {
 }
 
 launch_watcher() {
+  extension_owned_file watch.sh || return 0
+  extension_owned_file watch.js || return 0
   local watch="$ext_dir/watch.sh"
   [[ -x $watch ]] || return 0
   if command -v setsid >/dev/null 2>&1; then
@@ -245,6 +499,7 @@ start_background() {
 }
 
 stop_watcher() {
+  extension_owned_file watch.js || return 0
   local runtime pidfile pid
   local -a args
   if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR ]]; then
@@ -257,7 +512,8 @@ stop_watcher() {
     pid="$(head -n 1 "$pidfile" 2>/dev/null || true)"
     if [[ $pid =~ ^[0-9]+$ ]] && [[ -r /proc/$pid/cmdline ]]; then
       mapfile -d '' -t args < "/proc/$pid/cmdline" || true
-      if [[ ${args[0]##*/} == node && ${args[1]:-} == "$ext_dir/watch.js" ]]; then
+      if [[ ${args[0]##*/} == node ]] \
+          && [[ ${args[1]:-} == "$ext_dir/watch.js" || ${args[1]:-} == "$ext_dir_recorded/watch.js" ]]; then
         kill "$pid" 2>/dev/null || true
       fi
     fi
@@ -266,7 +522,8 @@ stop_watcher() {
   for pid in $(pgrep -f 'extensions/omarchy/watch\.js' 2>/dev/null || true); do
     [[ -r /proc/$pid/cmdline ]] || continue
     mapfile -d '' -t args < "/proc/$pid/cmdline" || true
-    if [[ ${args[0]##*/} == node && ${args[1]:-} == "$ext_dir/watch.js" ]]; then
+    if [[ ${args[0]##*/} == node ]] \
+        && [[ ${args[1]:-} == "$ext_dir/watch.js" || ${args[1]:-} == "$ext_dir_recorded/watch.js" ]]; then
       kill "$pid" 2>/dev/null || true
     fi
   done
@@ -353,13 +610,28 @@ lua_quote() {
   printf '"%s"' "$s"
 }
 
+is_omablade_cli_checkout() {
+  local path="$1"
+  [[ -n $path && -f $path && ! -L $path && ${path##*/} == omablade-ctl ]] || return 1
+  grep -qF "PLUGIN_ID=\"$PLUGIN_ID\"" "$path"
+}
+
 link_cli() {
   mkdir -p "$bin_dir"
-  if [[ ! -e $cli_link || -L $cli_link ]]; then
+  if [[ -L $cli_link ]]; then
+    local target
+    target="$(readlink -f "$cli_link" 2>/dev/null || true)"
+    if [[ -n $target && $target == "$self" ]] || is_omablade_cli_checkout "$target"; then
+      ln -sfn "$self" "$cli_link"
+      echo "linked $cli_link"
+    else
+      echo "warning: left foreign symlink $cli_link untouched; it does not point to an Omablade CLI" >&2
+    fi
+  elif [[ -e $cli_link ]]; then
+    echo "left $cli_link alone; it is not a symlink"
+  else
     ln -sfn "$self" "$cli_link"
     echo "linked $cli_link"
-  else
-    echo "left $cli_link alone; it is not a symlink"
   fi
 }
 
@@ -400,32 +672,112 @@ ensure_wgpu() {
 }
 
 install_extensions() {
-  install -d -m 0755 "$ext_dir"
-  install -m 0755 \
-    "$repo/packaging/omarchy/extensions/omarchy/sync.js" \
-    "$repo/packaging/omarchy/extensions/omarchy/watch.js" \
-    "$repo/packaging/omarchy/extensions/omarchy/watch.sh" \
-    "$repo/packaging/omarchy/extensions/omarchy/run-action" \
-    "$ext_dir/"
+  local name src sha
+  local sync_sha watch_sha watchsh_sha runaction_sha manifest_sha recorded_manifest
+  for name in "${ext_static_files[@]}"; do
+    [[ -f $ext_src_dir/$name ]] || die "missing extension file $ext_src_dir/$name"
+  done
+  sync_sha="$(file_sha256 "$ext_src_dir/sync.js")"
+  watch_sha="$(file_sha256 "$ext_src_dir/watch.js")"
+  watchsh_sha="$(file_sha256 "$ext_src_dir/watch.sh")"
+  runaction_sha="$(file_sha256 "$ext_src_dir/run-action")"
+  for sha in "$sync_sha" "$watch_sha" "$watchsh_sha" "$runaction_sha"; do
+    sha256_valid "$sha" || die "cannot hash extension files in $ext_src_dir"
+  done
+
+  verify_extension_targets
+  ext_lock_acquire || die "cannot acquire $ext_lock_dir"
+  verify_extension_targets
+
+  install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+  if [[ ! -d $ext_dir ]]; then
+    install -d -m 0755 "$ext_dir" || die "cannot create $ext_dir"
+  fi
+  [[ -d $ext_dir && ! -L $ext_dir ]] || die "refusing to use non-directory $ext_dir"
+
+  manifest_sha=""
+  if ext_receipt_valid; then
+    recorded_manifest="$(ext_field switchblade.toml)"
+    if [[ -f $ext_dir/switchblade.toml && ! -L $ext_dir/switchblade.toml ]] \
+        && sha256_valid "$recorded_manifest" \
+        && [[ $(file_sha256 "$ext_dir/switchblade.toml") == "$recorded_manifest" ]]; then
+      manifest_sha="$recorded_manifest"
+    fi
+  fi
+
+  ext_stage_dir="$(mktemp -d "$ext_dir/.omablade-stage.XXXXXX")" || die "cannot stage extension files in $ext_dir"
+  for name in "${ext_static_files[@]}"; do
+    src="$ext_src_dir/$name"
+    if ! cp "$src" "$ext_stage_dir/$name" || ! chmod 0755 "$ext_stage_dir/$name"; then
+      die "failed to stage extension file $name"
+    fi
+  done
+
+  ext_backup_dir="$(mktemp -d "$state_dir/.ext-backup.XXXXXX")" || die "cannot stage extension backup"
+  for name in "${ext_static_files[@]}"; do
+    if [[ -f $ext_dir/$name && ! -L $ext_dir/$name ]]; then
+      cp -p "$ext_dir/$name" "$ext_backup_dir/$name" || die "failed to preserve existing $name"
+    fi
+  done
+
+  for name in "${ext_static_files[@]}"; do
+    if ! mv -f "$ext_stage_dir/$name" "$ext_dir/$name"; then
+      rollback_extension_static_files "$ext_backup_dir"
+      die "failed to install $ext_dir/$name"
+    fi
+  done
+
+  if ! write_ext_state_file "$ext_dir_recorded" "$sync_sha" "$watch_sha" "$watchsh_sha" "$runaction_sha" "$manifest_sha"; then
+    rollback_extension_static_files "$ext_backup_dir"
+    die "failed to record the installed extension files in $ext_state_file"
+  fi
+
+  cleanup_extension_staging
+  release_ext_lock
+
   local node
   node="$(command -v node 2>/dev/null || true)"
   if [[ -z $node && -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
     node="$HOME/.local/share/mise/installs/node/latest/bin/node"
   fi
   if [[ -n $node ]]; then
-    ( cd "$ext_dir" && "$node" "$ext_dir/sync.js" )
+    if ! ( cd "$ext_dir" && "$node" "$ext_dir/sync.js" ); then
+      die "Omarchy menu sync failed; extension files and receipt were kept consistent and the existing manifest was left unchanged"
+    fi
     echo "==> generated Omarchy menu commands"
+    if [[ -f $ext_dir/switchblade.toml && ! -L $ext_dir/switchblade.toml ]]; then
+      local manifest_new
+      manifest_new="$(file_sha256 "$ext_dir/switchblade.toml")"
+      if sha256_valid "$manifest_new"; then
+        update_ext_manifest_receipt "$manifest_new" \
+          || echo "warning: could not record switchblade.toml in $ext_state_file" >&2
+      fi
+    fi
   else
     echo "warning: Node.js not found; the live Omarchy menu pack was copied but not generated." >&2
     echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
   fi
 }
 
+plugin_target_owned() {
+  local target
+  target="$(readlink -f "$plugin_link" 2>/dev/null || true)"
+  [[ -n $target && -d $target ]] || return 1
+  [[ $target == "$repo" ]] && return 0
+  [[ -f $target/manifest.json ]] || return 1
+  grep -qE "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\"" "$target/manifest.json"
+}
+
 enable_plugin() {
   if ! managed; then
     mkdir -p "$plugins_dir"
-    if [[ -e $plugin_link && ! -L $plugin_link ]]; then
-      die "$plugin_link exists and is not a symlink; remove it with: omarchy plugin remove $PLUGIN_ID"
+    if [[ -e $plugin_link || -L $plugin_link ]]; then
+      if [[ ! -L $plugin_link ]]; then
+        die "$plugin_link exists and is not a symlink; remove it with: omarchy plugin remove $PLUGIN_ID"
+      fi
+      if ! plugin_target_owned; then
+        die "refusing to replace $plugin_link; it points to a different plugin; remove it with: omarchy plugin remove $PLUGIN_ID"
+      fi
     fi
     ln -sfn "$repo" "$plugin_link"
     echo "linked $plugin_link -> $repo"
@@ -475,6 +827,9 @@ cmd_install() {
   [[ -f "$repo/manifest.json" ]] || die "plugin manifest missing at $repo"
   [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
 
+  verify_extension_targets
+  verify_writable_target
+
   if (( force_build )) || [[ ! -x "$repo/.build/switchblade" ]]; then
     ensure_wgpu
     if [[ ! -x "$repo/.toolchain/0.0.26/blood" ]]; then
@@ -486,7 +841,7 @@ cmd_install() {
   fi
 
   verify_writable_target
-  if daemon_running "$native_bin"; then
+  if binary_managed && daemon_running "$native_bin"; then
     "$native_bin" ctl quit >/dev/null 2>&1 || true
     sleep 0.3
   fi
@@ -609,7 +964,7 @@ cmd_uninstall() {
     esac
   done
 
-  if [[ -x $native_bin ]]; then
+  if [[ -x $native_bin ]] && binary_managed; then
     "$native_bin" ctl quit >/dev/null 2>&1 || true
     sleep 0.3
   fi
@@ -641,7 +996,7 @@ cmd_uninstall() {
     rm "$cli_link" && echo "removed $cli_link"
   fi
   remove_desktop
-  rm -rf "$ext_dir"
+  remove_managed_extensions
   remove_managed_binary
 
   if managed; then
@@ -692,7 +1047,25 @@ cmd_doctor() {
   fi
   check "omarchy CLI is installed" command -v omarchy
   check "plugin is enabled" plugin_enabled
-  check "extension pack is installed" test -f "$ext_dir/switchblade.toml"
+  check "extension receipt matches $ext_dir" ext_receipt_valid
+  check "extension files match the recorded install" extension_static_files_owned
+  local manifest_path="$ext_dir/switchblade.toml"
+  if [[ -L $manifest_path || ( -e $manifest_path && ! -f $manifest_path ) ]]; then
+    printf '  FAIL  %s is not a regular manifest file\n' "$manifest_path"
+    bad=1
+  elif [[ -f $manifest_path ]]; then
+    if extension_owned_file switchblade.toml; then
+      printf '  ok    extension manifest matches the receipt\n'
+    else
+      printf '  FAIL  extension manifest does not match the receipt\n'
+      bad=1
+    fi
+  elif sha256_valid "$(ext_field switchblade.toml)"; then
+    printf '  FAIL  extension manifest recorded in %s is missing\n' "$ext_state_file"
+    bad=1
+  else
+    printf '  info  extension manifest has not been generated yet; run: node %s\n' "$manifest_path"
+  fi
   check "desktop entry is installed" test -f "$desktop_dest"
   check "CLI is linked" cli_linked
   if [[ -f $hypr_file ]]; then

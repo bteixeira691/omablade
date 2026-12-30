@@ -28,7 +28,7 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
 
   Linux needs glibc 2.38 or newer. The pinned Blood compiler and standard library are downloaded by `scripts/install-toolchain.sh` on first build. The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml`.
 - **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `omablade-ctl install` downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
-- **Node.js** (for regenerating the live Omarchy menu pack). `omablade-ctl install` copies the pack without Node, but Omarchy actions need Node to regenerate `switchblade.toml`. `nodejs` is included above; `jq` is optional. If Node is missing, install it (for example `omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js`, then re-run `omablade-ctl install`. Sync uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
+- **Node.js** (for regenerating the live Omarchy menu pack). `omablade-ctl install` copies the pack without Node, but Omarchy actions need Node to regenerate `switchblade.toml`. `nodejs` is included above; `jq` is optional. If Node is missing, install it (for example `omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js`, then re-run `omablade-ctl install`. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt or modified manifest makes it exit with an error instead of overwriting. Sync uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
 
 ## Install on Omarchy
 
@@ -44,6 +44,8 @@ omablade-ctl doctor
 Press **Alt+Space**. Super+Space stays the Omarchy menu.
 
 `omablade-ctl install` builds the native launcher with the pinned Blood toolchain (first build installs the toolchain and, when missing, the pinned wgpu-native SDK), installs `~/.local/bin/omablade`, generates the live Omarchy menu pack in `~/.config/switchblade/extensions/omarchy`, links `omablade-ctl` into `~/.local/bin`, and enables the plugin. Pass `--build` to force a rebuild; `--no-plugin` skips plugin linking and enablement. `install` refuses to overwrite an unmanaged `~/.local/bin/omablade`, records the installed SHA-256 in `~/.local/state/omablade/install.state`, and keeps the previous managed binary in `~/.local/state/omablade/previous-omablade` during upgrades; `uninstall` removes the binary only when it still matches that record.
+
+`install` also records its extension files (`sync.js`, `watch.js`, `watch.sh`, `run-action`, and `switchblade.toml` once generated) with SHA-256 hashes in `~/.local/state/omablade/extensions.state`. It refuses to overwrite an existing extension file that is unmanaged or whose hash no longer matches the receipt, and never deletes the whole `~/.config/switchblade/extensions/omarchy` directory; unrelated files there are preserved. If you have old Omablade/Switchblade extension files from before receipts existed (no `extensions.state`), `install` refuses to touch them: move `~/.config/switchblade/extensions/omarchy` aside or remove it, then re-run `install`.
 
 `omablade-ctl setup hyprland` lists what it will change and asks before changing it. It writes `~/.config/hypr/omablade.lua` (binding Alt+Space and starting the daemon and menu watcher at login) and appends one `require("hypr.omablade")` line to `~/.config/hypr/hyprland.lua`; it never edits Omarchy's own files. To use another key, edit `omablade.lua`; setup never overwrites one that already exists and migrates old `-- omablade` blocks out of `bindings.lua`/`autostart.lua`. If Alt+Space is already bound elsewhere, setup stops and shows the conflict. Pass `--yes` to skip the confirmation.
 
@@ -91,7 +93,7 @@ For a plugin install:
 
 ```sh
 omarchy plugin update io.github.bteixeira691.omablade
-omablade-ctl install
+omablade-ctl install --build
 ```
 
 For a development checkout:
@@ -102,7 +104,7 @@ git pull
 ./bin/omablade-ctl install --build
 ```
 
-`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the rebuilt binary is loaded, and enables the plugin. Your settings and usage history in `~/.config/switchblade` are preserved.
+`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the rebuilt binary is loaded, and enables the plugin. Pass `--build` so a stale ignored `.build/switchblade` from an earlier checkout is not reused. Your settings and usage history in `~/.config/switchblade` are preserved.
 
 Validate the plugin before publishing:
 
@@ -116,7 +118,7 @@ Validate the plugin before publishing:
 omablade-ctl uninstall      # asks to remove the hotkey, then runs: omarchy plugin remove io.github.bteixeira691.omablade
 ```
 
-It stops the daemon and watcher, offers to remove `~/.config/hypr/omablade.lua` and its `require("hypr.omablade")` line (pass `--yes` to skip the prompt), removes the plugin, the `~/.local/bin/omablade` binary, the `~/.local/bin/omablade-ctl` link, the Omarchy extension pack, and the managed desktop entry. Your other Omablade settings under `~/.config/switchblade` are kept.
+It stops the daemon and watcher, offers to remove `~/.config/hypr/omablade.lua` and its `require("hypr.omablade")` line (pass `--yes` to skip the prompt), removes the plugin, the `~/.local/bin/omablade-ctl` link, and the managed desktop entry. It removes `~/.local/bin/omablade` only when it still matches the SHA-256 recorded in `install.state`. Extension files are removed only when listed in `extensions.state` and still matching their recorded hash; modified copies, symlinks, and unrelated files are kept, and `~/.config/switchblade/extensions/omarchy` is removed only if it becomes empty. Your other Omablade settings under `~/.config/switchblade` are kept.
 
 Or remove it by hand:
 
@@ -124,8 +126,7 @@ Or remove it by hand:
 omablade ctl quit 2>/dev/null || true
 omarchy plugin remove io.github.bteixeira691.omablade --yes
 rm -rf ~/.config/omarchy/plugins/io.github.bteixeira691.omablade
-rm -rf ~/.config/switchblade/extensions/omarchy
-rm -f ~/.local/bin/omablade ~/.local/bin/omablade-ctl
+rm -f ~/.local/bin/omablade-ctl
 rm -f ~/.local/share/applications/omablade.desktop   # only if X-Omablade-Managed=true
 # Delete ~/.config/hypr/omablade.lua and the require("hypr.omablade") line
 # in ~/.config/hypr/hyprland.lua, then:
@@ -133,7 +134,7 @@ pkill -f 'switchblade-omarchy-watch|extensions/omarchy/watch' 2>/dev/null || tru
 hyprctl reload
 ```
 
-Your data stays until you delete it: `~/.config/switchblade`.
+`omablade-ctl uninstall` removes only receipt-verified files; inspect `~/.local/bin/omablade` and `~/.config/switchblade/extensions/omarchy` for anything it kept and delete what you want to discard by hand. Then remove `~/.local/state/omablade` (`install.state`, `previous-omablade`, `extensions.state`) if you want to discard the install records. Your data stays until you delete it: `~/.config/switchblade`.
 
 ## Security and privacy
 
@@ -167,6 +168,35 @@ Headless UI previews (no focus stealing):
 ```
 
 The full upstream docs remain in [docs/](docs): [architecture](docs/ARCHITECTURE.md), [extensions](docs/EXTENSIONS.md), [plugins](docs/PLUGINS.md), [deep links](docs/DEEP-LINKS.md), [syncing settings](docs/SYNC.md).
+
+## Benchmarks
+
+`--bench-json` runs the deterministic, headless benchmark suite (no window) and prints JSON. These numbers are the median of 3 runs of a release build:
+
+```sh
+./.build/switchblade --bench-json
+```
+
+**Environment:** Linux 7.3.10-6-omarchy, x86_64, AMD Ryzen 5 3500U (8 threads), AMD Radeon Vega (Raven 2), Omarchy 4.6.3-1, Blood 0.0.26, commit `0b6598ad9`.
+
+| Metric | Median | Unit |
+| --- | ---: | --- |
+| Binary size | 19.7 MiB (20,696,568 B) | — |
+| `summon_p50_us` | 273 | µs |
+| `root_14q_sum_us` | 12,198 | µs |
+| `root_empty_us` | 2 | µs |
+| `root_run_us` | 576 | µs |
+| `root_safr_us` | 1,715 | µs |
+| `root_smac_us` | 1,847 | µs |
+| `calc_ns` | 1,405 | ns |
+| `convert_ns` | 1,359 | ns |
+| `emoji_ns` | 16,918 | ns |
+| `root_encode_ns` | 28,242 | ns |
+| `arrow_step_ns` | 32,733 | ns |
+| `hl_encode_ns` | 140,550 | ns |
+| `present_100x_us` | 4,047 | µs |
+
+These results are machine-specific (laptop CPU, offscreen renderer) and are not a comparison against Raycast, oma-cast, or any other launcher.
 
 ## Credits and license
 

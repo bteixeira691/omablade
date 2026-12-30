@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="tile-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3b0f19"/>
+      <stop offset=".55" stop-color="#1c080e"/>
+      <stop offset="1" stop-color="#0e0508"/>
+    </linearGradient>
+    <radialGradient id="tile-glow" cx=".5" cy=".18" r=".8">
+      <stop offset="0" stop-color="#c7313a" stop-opacity=".5"/>
+      <stop offset=".55" stop-color="#8a1e29" stop-opacity=".18"/>
+      <stop offset="1" stop-color="#8a1e29" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tile-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7260" stop-opacity=".5"/>
+      <stop offset=".4" stop-color="#c7313a" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".4"/>
+    </linearGradient>
+    <linearGradient id="blade-fill" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ee1125"/>
+      <stop offset="1" stop-color="#ff7a63"/>
+    </linearGradient>
+    <clipPath id="tile-clip">
+      <rect width="512" height="512" rx="112"/>
+    </clipPath>
+    <!-- Switchblade mark path, from assets/switchblade-mark.svg on a 24-unit grid. -->
+    <path id="switchblade-mark" fill-rule="evenodd" d="M-12.5 -1.78 L-11.82 -2.46 H-3.78 L-3.11 -3.07 H-.52 L.1 -2.46 V1.78 L-.58 2.46 H-11.82 L-12.5 1.78ZM1.42 -1.99 H3.58 Q4.10 -.38 5.6 -.38 Q7.1 -.38 7.62 -1.99 H8 C10.35 -1.99 12.35 -1.05 14.1 0 C12.35 1.05 10.35 1.99 7.8 1.99 H1.42 Z"/>
+  </defs>
+
+  <g clip-path="url(#tile-clip)">
+    <rect width="512" height="512" fill="url(#tile-bg)"/>
+    <rect width="512" height="512" fill="url(#tile-glow)"/>
+
+    <!-- Omarchy mark, traced from /usr/share/omarchy/icon.png (300-unit grid). -->
+    <g id="omarchy-mark" transform="translate(40 40) scale(1.44)" fill="#c7313a" opacity=".36">
+      <rect width="300" height="20"/>
+      <rect y="20" width="20" height="280"/>
+      <rect x="280" y="20" width="20" height="280"/>
+      <rect y="280" width="160" height="20"/>
+      <rect x="180" y="280" width="120" height="20"/>
+      <rect x="140" y="20" width="20" height="20"/>
+      <rect x="40" y="40" width="120" height="20"/>
+      <rect x="220" y="40" width="20" height="20"/>
+      <rect x="40" y="60" width="20" height="180"/>
+      <rect x="240" y="40" width="20" height="220"/>
+      <rect y="140" width="40" height="20"/>
+      <rect x="40" y="240" width="220" height="20"/>
+      <rect x="140" y="260" width="20" height="20"/>
+    </g>
+
+    <!-- Switchblade mark in front, colored with the Switchblade red gradient. -->
+    <g transform="translate(256 256) scale(19.5) translate(-12.08 -11.92)">
+      <g transform="translate(12.16 11.84) rotate(-45)" fill="#16060a" stroke="#16060a" stroke-width=".5" stroke-linejoin="round">
+        <use href="#switchblade-mark"/>
+      </g>
+      <g transform="translate(12.16 11.84) rotate(-45)" fill="url(#blade-fill)">
+        <use href="#switchblade-mark"/>
+      </g>
+    </g>
+  </g>
+
+  <rect x="2" y="2" width="508" height="508" rx="110" fill="none" stroke="url(#tile-rim)" stroke-width="4"/>
+</svg>
