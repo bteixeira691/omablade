@@ -100,6 +100,28 @@ arg = "Search query"
   app passes code-signature and quarantine verification, even when the pack only opens URLs. The same
   check applies to any app-shipped manifest with `argv`, `applescript` or `prompt` commands.
 
+### Submenus
+
+A command with `menu = true` is a submenu container: it has no target, and pressing Return opens
+its children inside Root instead of running anything. Children reference their parent by command
+name with `parent = "appearance"` in the same manifest; menus can nest, and searching inside a
+submenu matches every descendant while an empty query lists only the direct children. Esc,
+empty Backspace, or clicking the scope pill steps up one level (to the parent menu, then Root).
+Children still appear in root search as normal rows.
+
+```toml
+[[commands]]
+name = "appearance"
+title = "Appearance"
+menu = true
+
+[[commands]]
+name = "theme"
+title = "Theme"
+parent = "appearance"
+argv = ["omarchy-launch-settings", "appearance"]
+```
+
 ## AI commands
 
 A `prompt` target sends text to the OpenCode server Ask AI uses. To add a personal command,

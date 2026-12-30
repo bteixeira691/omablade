@@ -190,16 +190,19 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
                 app_rebuild_screenshot_rows(mut st, host, now_s, now_ns)
             } else {
                 if st.screenshots.active { app_leave_screenshots(mut st, host) }
-                if st.scope is SearchScope.Root {
+                let in_ext_menu = st.catalog.ext_menu.len() > 0 && st.scope is SearchScope.Root
+                if st.scope is SearchScope.Root && !in_ext_menu {
                     let q_prep = st.query.clone()
                     app_prepare_root_sources(mut st, host, q_prep, now_ns)
                 }
-                app_dict_prepare_root(mut st, host)
-                app_stock_prepare_root(mut st, host, now_s)
-                app_rates_prepare_root(mut st, host, now_s)
+                if !in_ext_menu {
+                    app_dict_prepare_root(mut st, host)
+                    app_stock_prepare_root(mut st, host, now_s)
+                    app_rates_prepare_root(mut st, host, now_s)
+                }
                 let ctx = app_build_root_query_ctx(st, st.query, st.scope, MAX_RESULTS, now_s, st.input.dt_memo)
                 st.rows = build_root_rows_borrowed(st.catalog.cat, st.idx, st.catalog.cmds, st.catalog.emojis, st.catalog.quicklinks, st.catalog.snippets.items, st.catalog.scripts.items, st.live.procs, st.catalog.panes, st.live.oc_sessions, st.catalog.exts.items, st.live.rates.table, st.catalog.usage, st.overrides, st.query, st.scope, ctx)
-                if st.scope is SearchScope.Root {
+                if st.scope is SearchScope.Root && !in_ext_menu {
                     inject_root_clipboard_hits(mut st.rows, st.clipboard, st.overrides.clip_in_search, st.query, now_s, MAX_RESULTS)
                     inject_root_contact_hits(mut st.rows, st.live.contacts, st.overrides.contacts_opened, st.platform, st.query, MAX_RESULTS)
                     inject_root_bookmark_hits(mut st.rows, st.live.bookmarks, st.catalog.usage, st.query, now_s, MAX_RESULTS)
@@ -306,6 +309,8 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
     if to_root { st.panel.opened_via_hotkey = false }
     if st.screenshots.active { app_leave_screenshots(mut st, host) }
     st.scope = SearchScope.Root
+    st.catalog.ext_menu = ""
+    st.catalog.ext_menu_hist = []
     app_set_query_plain(mut st, "")
     st.input.dt_memo = DevToolMemo {}
     st.live.strip_sel = .None

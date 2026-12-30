@@ -61,6 +61,7 @@ pub struct SummonFingerprint {
     pub ax_trusted: bool
     pub perm_bits: u64
     pub spotlight_cmd_space: bool
+    pub omarchy: OmarchyTheme = OmarchyTheme {}
 }
 
 pub fn SummonFingerprint.capture(st: LauncherState) -> SummonFingerprint {
@@ -106,6 +107,7 @@ pub fn SummonFingerprint.capture(st: LauncherState) -> SummonFingerprint {
         ax_trusted: st.panel.ax_trusted,
         perm_bits: st.panel.perm_bits,
         spotlight_cmd_space: st.panel.spotlight_owns_cmd_space,
+        omarchy: st.panel.omarchy.clone(),
     }
 }
 
@@ -124,6 +126,7 @@ priv fn app_post_summon_refresh(mut st: LauncherState, mut vs: LauncherViewState
     app_audio_reload(mut st)
     let selected_key = settings_hotkey_selection(st)
     app_reload_user_config(mut st, host)
+    app_reload_omarchy_theme(mut st, host)
     app_reload_extensions(mut st, host)
     settings_restore_hotkey_selection(mut st, selected_key)
     let bm_changed = app_bookmarks_refresh(mut st)

@@ -99,6 +99,12 @@ priv fn app_encode_frame(mut st: LauncherState, mut vs: LauncherViewState, t_ns:
         ql_name = SCREENSHOTS_PILL_TITLE
         ql_sym = SCREENSHOTS_PILL_SYMBOL
         arg_ph = "Search screenshots…"
+    } else if st.mode is ViewMode.Root && st.scope is SearchScope.Root && st.catalog.ext_menu.len() > 0 && ql_name.len() == 0 {
+        if ExtRegistry.find_uri(st.catalog.exts, st.catalog.ext_menu) is .Some(menu_cmd) {
+            ql_name = menu_cmd.title.clone()
+            ql_sym = if menu_cmd.symbol.len() > 0 { menu_cmd.symbol.clone() } else { "folder" }
+            arg_ph = "Search ${menu_cmd.title}…"
+        }
     }
     let opts = FrameOptions {
         mode: st.mode,

@@ -134,6 +134,52 @@ priv fn view_emit_perm_state(mut vs: LauncherViewState, cy: f32, state: PermStat
     }
 }
 
+/// Appearance options: three right-aligned segments (System, Dark, Light); the active one fills in.
+priv const APPEARANCE_SEG_GAP: f32 = 4.0
+priv const APPEARANCE_SEG_PAD_X: f32 = 10.0
+priv const APPEARANCE_SEG_H: f32 = 24.0
+
+priv fn appearance_segment_w(mode: AppearanceMode) -> f32 needs { TextMeasure } {
+    view_text_w(mode.label(), TYPE_LABEL, 1) + APPEARANCE_SEG_PAD_X * 2.0
+}
+
+/// Rect of option `i` (AppearanceMode.ix order) in the Appearance row at `ry`.
+priv fn appearance_segment_rect(ry: f32, i: u64) -> ui.Rect needs { TextMeasure } {
+    let total = appearance_segment_w(AppearanceMode.System) + appearance_segment_w(AppearanceMode.Dark) + appearance_segment_w(AppearanceMode.Light) + APPEARANCE_SEG_GAP * 2.0
+    let x = PANEL_W - SPINE_X - total
+    let j: u64 = 0
+    while j < i {
+        x = x + appearance_segment_w(AppearanceMode.from_ix(j)) + APPEARANCE_SEG_GAP
+        j = j + 1
+    }
+    ui.Rect { x, y: ry + (ROW_H - APPEARANCE_SEG_H) * 0.5, w: appearance_segment_w(AppearanceMode.from_ix(i)), h: APPEARANCE_SEG_H }
+}
+
+/// The Appearance option whose segment (with forgiving slop) is under (`px`, `py`) in the row at `ry`.
+priv fn hit_test_appearance_segment(ry: f32, px: f32, py: f32) -> Option<AppearanceMode> needs { TextMeasure } {
+    let hit: Option<AppearanceMode> = Option<AppearanceMode>.None
+    for i: u64 in 0..3 {
+        if hit_test_rect(appearance_segment_rect(ry, i), 2.0, px, py) { hit = Option<AppearanceMode>.Some(AppearanceMode.from_ix(i)) }
+    }
+    hit
+}
+
+priv fn view_emit_appearance_segments(mut vs: LauncherViewState, ry: f32, current: AppearanceMode, is_sel: bool, clip: ui.Rect) needs { TextMeasure } {
+    for i: u64 in 0..3 {
+        let mode = AppearanceMode.from_ix(i)
+        let r = appearance_segment_rect(ry, i)
+        let active = mode == current
+        let fill = view_glass_themed(vs.th, if active { GlassTone.ChipActive } else { GlassTone.Control })
+        let rim = view_glass_themed(vs.th, if active { GlassTone.ChipRim } else { GlassTone.Hairline })
+        view_box(mut vs, r, clip, 8.0, RULE_W, fill, rim)
+        view_ink_text(
+            mut vs, r, clip, mode.label(), TYPE_LABEL, if active { 1 } else { 0 }, 1,
+            if active { Ink.Title } else if is_sel { Ink.Text } else { Ink.Quiet },
+            if active || is_sel { State.Selected } else { State.Rest },
+        )
+    }
+}
+
 /// A row's right-aligned value label on the right spine.
 priv fn view_emit_settings_value(mut vs: LauncherViewState, cy: f32, lbl: str, is_sel: bool, clip: ui.Rect) {
     let right = PANEL_W - SPINE_X
@@ -233,7 +279,7 @@ priv fn view_emit_settings_row(mut vs: LauncherViewState, s: SettingsSnapshot, r
     view_emit_row_symbol_tile(mut vs, row_icon_rect(ry), RowSymbolTile { symbol: row.symbol(), selected: is_sel }, clip, LAYER_BASE)
     view_ink_text(mut vs, ui.Rect { x: ROW_TEXT_X, y: cy - 10.5, w: 320.0, h: 21.0 }, clip, row.title_for(s.platform), TYPE_ROW, 0, 0, if is_sel { Ink.Title } else { Ink.Text }, if is_sel { State.Selected } else { State.Rest })
     match row {
-        SettingRow.Appearance => view_emit_settings_value(mut vs, cy, s.appearance, is_sel, clip)
+        SettingRow.Appearance => view_emit_appearance_segments(mut vs, ry, s.appearance_mode, is_sel, clip)
         SettingRow.Accent => view_emit_accent_swatches(mut vs, ry, s.accent, clip)
         SettingRow.AppIcon => view_emit_app_icon_drill(mut vs, ry, s.app_icon_summary, s.app_icon_thumb, is_sel, clip)
         SettingRow.UiScale => view_emit_settings_value(mut vs, cy, s.ui_scale_label, is_sel, clip)

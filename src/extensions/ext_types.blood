@@ -36,7 +36,9 @@ pub enum ExtExec {
     /// AI command: `template` is sent to the OpenCode server Ask AI uses; `model` is `provider/model` or "".
     Prompt { template: str, model: str, input: ScriptInput },
     /// Sandboxed WebAssembly plugin command (`schema = 2`).
-    Wasm { command: str, no_view: bool, inline: bool },
+    Wasm { command: str, no_view: bool, inline: bool }
+    /// Submenu container: opening it browses its child commands inside Root.
+    Menu
 }
 
 pub struct ExtArgSpec {
@@ -72,6 +74,10 @@ pub struct ExtCommandSpec {
     pub cwd: str = ""
     pub wasm_no_view: bool = false
     pub wasm_inline: bool = false
+    /// `menu = true`: container row with no target. Children reference it via `parent = "<command name>"`.
+    pub menu: bool = false
+    /// Parent menu command name in the same manifest; empty for root-level commands.
+    pub parent: str = ""
     pub legacy_ids: Vec<str> = []
     pub args: Vec<ExtArgSpec> = []
 }
@@ -266,7 +272,7 @@ priv fn ext_exec_uses_token(exec: ExtExec, arg_name: str, want: ExtToken) -> boo
             } else { false }
         }
         ExtExec.AppleScript { script } => ext_template_uses_token(script, arg_name, want)
-        ExtExec.Prompt { .. } | ExtExec.Wasm { .. } => false
+        ExtExec.Prompt { .. } | ExtExec.Wasm { .. } | ExtExec.Menu => false
     }
 }
 

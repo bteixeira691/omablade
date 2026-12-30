@@ -465,7 +465,14 @@ priv fn view_emit_root_body(
         }
         if rows.len() == 0 {
             let q_trim = std.text.trim(query)
-            let es = if screenshots_is_active(st) { screenshots_empty_state(st.screenshots, query) } else if opts.active_ql_name.len() > 0 {
+            let es = if screenshots_is_active(st) { screenshots_empty_state(st.screenshots, query) } else if st.mode is ViewMode.Root && st.catalog.ext_menu.len() > 0 && opts.active_ql_name.len() > 0 {
+                let sym = if opts.active_ql_symbol.len() > 0 { opts.active_ql_symbol.clone() } else { "folder" }
+                if q_trim.len() > 0 {
+                    EmptyState { symbol: sym, headline: "No matches in ${opts.active_ql_name}", message: "Try a different search" }
+                } else {
+                    EmptyState { symbol: sym, headline: "${opts.active_ql_name} is empty", message: "Press Esc to go back" }
+                }
+            } else if opts.active_ql_name.len() > 0 {
                 let sym = if opts.active_ql_symbol.len() > 0 { opts.active_ql_symbol.clone() } else { "magnifyingglass" }
                 let ret_k = if opts.platform.is_windows() { "Enter" } else { "↵" }
                 EmptyState { symbol: sym, headline: "Search ${opts.active_ql_name}", message: "Type a query above and press $ret_k to open" }
@@ -546,7 +553,8 @@ priv fn render_launcher(
     let t_s = t_ns.to_f64() / 1000000000.0
     let (cur_h, panel_moving) = view_drive_panel_height(mut vs, if template_form_open(st) || script_output_open(st) { PANEL_H } else { app_target_panel_height(st) }, options.expand_spring, options, t_s)
     let full_clip = ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: cur_h }
-    vs.th = Palette { mode: if options.mode is ViewMode.Camera { Theme.Dark } else { glass_theme(st.panel.glass) }, accent: st.overrides.accent }
+    let omarchy_th = if (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active { st.panel.omarchy.clone() } else { OmarchyTheme.none() }
+    vs.th = Palette { mode: if options.mode is ViewMode.Camera { Theme.Dark } else { st.overrides.appearance.theme(st.panel.system_dark) }, accent: st.overrides.accent, omarchy: omarchy_th }
     vs.fade = 1.0
     vs.query_caret_x = st.input.query_caret_x
     vs.query_sel_x0 = st.input.query_sel_x0

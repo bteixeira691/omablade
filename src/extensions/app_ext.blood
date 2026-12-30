@@ -25,6 +25,10 @@ priv fn active_ext_hotkeys(st: LauncherState) -> Vec<str> {
 /// Don't disrupt a recorder or re-register on every summon.
 priv fn app_replace_extensions(mut st: LauncherState, host: HostHandle, move fresh: ExtRegistry) needs { AppServices } {
     let before = active_ext_hotkeys(st)
+    if st.catalog.ext_menu.len() > 0 && !app_ext_menu_valid(fresh, st.catalog.ext_menu) {
+        st.catalog.ext_menu = ""
+        st.catalog.ext_menu_hist = []
+    }
     st.catalog.exts = fresh
     app_apply_ext_migrations(mut st)
     if !st.overlay.actions.recording() && before != active_ext_hotkeys(st) {
@@ -131,12 +135,16 @@ priv fn app_launch_ext_cmd(
         if OverrideStore.ext_allows(st.overrides, SPEEDTEST_URI) { app_run_speedtest(mut st, mut vs, host, now_ns) }
         return ()
     }
+    if cmd.exec is ExtExec.Menu {
+        app_ext_menu_enter(mut st, mut vs, host, cmd.uri_key)
+        return ()
+    }
     // Prompt and WASM commands resolve only their declared inputs. Argv/AppleScript keep selection
     // for SWITCHBLADE_SELECTION; clipboard is only read when an unshadowed {clipboard} is present.
     let needs_sel = match cmd.exec {
         ExtExec.Argv { .. } | ExtExec.AppleScript { .. } => true
         ExtExec.Url { .. } => ext_exec_uses_token(cmd.exec, cmd.arg_name, ExtToken.Selection)
-        ExtExec.Prompt { .. } | ExtExec.Wasm { .. } => false
+        ExtExec.Prompt { .. } | ExtExec.Wasm { .. } | ExtExec.Menu => false
     }
     let sel = if needs_sel { app_script_selection(st) } else { "" }
     let clip = if ext_exec_uses_token(cmd.exec, cmd.arg_name, ExtToken.Clipboard) {
@@ -190,6 +198,7 @@ priv fn app_launch_ext_cmd(
         }
         ExtExec.Prompt { .. } => app_ai_launch(mut st, mut vs, host, cmd, arg, now_ns)
         ExtExec.Wasm { command, no_view, inline } => if !inline { app_launch_wasm_plugin(mut st, mut vs, host, cmd, command, no_view, arg, now_ns) }
+        ExtExec.Menu => ()
     }
 }
 
@@ -230,8 +239,8 @@ priv fn app_run_ext_hotkey(mut st: LauncherState, mut vs: LauncherViewState, hos
             app_run_speedtest(mut st, mut vs, host, now_ns)
             return ()
         }
-        if cmd.has_arg && !cmd.arg_optional && !st.visible {
-            app_summon(mut st, mut vs, host, now_ns)
+        if (cmd.exec is ExtExec.Menu) || (cmd.has_arg && !cmd.arg_optional) {
+            if !st.visible { app_summon(mut st, mut vs, host, now_ns) }
         }
         app_run_ext_cmd(mut st, mut vs, host, cmd.id, false, now_ns)
     }
@@ -275,6 +284,7 @@ priv fn ext_exec_kind_name(ex: ExtExec) -> str {
         ExtExec.AppleScript { .. } => "applescript"
         ExtExec.Prompt { .. } => "prompt"
         ExtExec.Wasm { .. } => "wasm"
+        ExtExec.Menu => "menu"
     }
 }
 

@@ -528,13 +528,22 @@ priv fn app_apply_glass_preset(mut st: LauncherState, host: HostHandle, g: Glass
 }
 
 /// Bring the glass in line with the appearance after the setting or the system changed: a built-in
-/// preset takes its form in the new theme, and a Custom glass stays as it was saved. Nothing is
-/// written: `glass.tsv` names the preset, and a launch resolves it against the appearance again.
+/// preset takes its form in the new theme, and while Appearance is System its fill/rim follow the
+/// current Omarchy theme colors. A Custom glass stays as it was saved. Nothing is written:
+/// `glass.tsv` names the preset, and a launch resolves it against the appearance again.
 priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Panel } {
     let theme = st.overrides.appearance.theme(st.panel.system_dark)
-    if st.panel.glass_slots.theme == theme { return () }
-    st.panel.glass_slots.theme = theme
-    st.panel.glass = glass_refresh_builtin(st.panel.glass, theme)
+    let use_omarchy = (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active
+    if st.panel.glass_slots.theme != theme {
+        st.panel.glass_slots.theme = theme
+        st.panel.glass = glass_refresh_builtin(st.panel.glass, theme)
+    }
+    let tinted = st.panel.omarchy.glass_config(st.panel.glass, use_omarchy, theme)
+    let glass_changed = tinted.fill_r != st.panel.glass.fill_r || tinted.fill_g != st.panel.glass.fill_g || tinted.fill_b != st.panel.glass.fill_b
+        || tinted.rim_r != st.panel.glass.rim_r || tinted.rim_g != st.panel.glass.rim_g || tinted.rim_b != st.panel.glass.rim_b
+        || tinted.fill_alpha != st.panel.glass.fill_alpha || tinted.pill_fill != st.panel.glass.pill_fill || tinted.pill_rim != st.panel.glass.pill_rim
+    if !glass_changed { return () }
+    st.panel.glass = tinted
     host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
     st.dirty = true
 }
@@ -679,6 +688,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         HostMenuEvent.CmdTabCancel => app_cmd_tab_cancel(mut st, host)
         HostMenuEvent.AppearanceChanged => {
             st.panel.system_dark = ev.b != 0
+            app_reload_omarchy_theme(mut st, host)
             app_sync_appearance(mut st, host)
         }
         HostMenuEvent.StorageReady => app_storage_read(mut st, mut vs, host, now_ns)

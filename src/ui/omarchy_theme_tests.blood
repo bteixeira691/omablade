@@ -1,0 +1,111 @@
+/// Omarchy theme color parsing, semantic Palette mapping, panel glass tinting, and live reload.
+namespace switchblade
+
+priv const OM_RIS: str = "mode = \"dark\"\n\naccent = \"#f38d70\"\nselection = \"#403e41\"\nmuted = \"#72696a\"\nbackground = \"#2c2525\"\ndark_background = \"#211b1b\"\ndarker_background = \"#181414\"\nlighter_background = \"#3d2f2a\"\nforeground = \"#e6d9db\"\ndark_foreground = \"#72696a\"\nlight_foreground = \"#c3b7b8\"\nbright_foreground = \"#e6d9db\"\nred = \"#fd6883\"\nyellow = \"#f9cc6c\"\norange = \"#fb9a77\"\ngreen = \"#adda78\"\ncyan = \"#85dacc\"\nblue = \"#f38d70\"\nmagenta = \"#a8a9eb\"\nbrown = \"#7d4d3b\"\n"
+
+test "Omarchy theme colors parse and map onto Switchblade's semantic palette and glass" {
+    let om = OmarchyTheme.parse(OM_RIS)
+    assert om.active && om.dark
+    assert om.accent == 0xf38d70 && om.background == 0x2c2525 && om.foreground == 0xe6d9db
+    assert om.red == 0xfd6883 && om.green == 0xadda78 && om.selection == 0x403e41
+
+    let p = Palette { mode: Theme.Dark, accent: AccentPreset.Teal, omarchy: om.clone() }
+    assert p.surface_row(Surface.Base, State.Rest).srgb == 0x2c2525
+    assert p.surface_row(Surface.Sunken, State.Rest).srgb == 0x211b1b
+    assert p.ink_row(Ink.Text, State.Rest).srgb == 0xe6d9db
+    assert p.ink_row(Ink.Quiet, State.Rest).srgb == 0x72696a
+    assert p.ink_row(Ink.Accent, State.Rest).srgb == 0xf38d70
+    assert p.border_row(Border.Focus, State.Rest).srgb == 0xf38d70
+    assert p.control_row(Control.Solid, State.Rest).srgb == 0xf38d70
+    assert p.signal_row(Signal.Danger, State.Rest).srgb == 0xfd6883
+    assert p.signal_row(Signal.Ok, State.Rest).srgb == 0xadda78
+
+    // Without Omarchy colors, the built-in palette still applies.
+    let builtin = Palette { mode: Theme.Dark }
+    assert !builtin.omarchy.active && builtin.surface_row(Surface.Base, State.Rest).srgb != 0x2c2525
+
+    // Built-in glass presets take the theme background; switching the theme off restores the preset.
+    let base = GlassConfig.for_preset_in(GlassPreset.Dusk, Theme.Dark)
+    let tinted = om.glass_config(base, true, Theme.Dark)
+    assert tinted.fill_r == 0x2c && tinted.fill_g == 0x25 && tinted.fill_b == 0x25
+    let restored = om.glass_config(tinted, false, Theme.Dark)
+    assert restored.fill_r == base.fill_r && restored.fill_g == base.fill_g && restored.fill_b == base.fill_b
+    assert restored.rim_r == base.rim_r && restored.rim_g == base.rim_g && restored.rim_b == base.rim_b
+
+    let light = OmarchyTheme.parse("mode = \"light\"\naccent = \"#1e66f5\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\n")
+    assert light.active && !light.dark && light.accent == 0x1e66f5 && light.background == 0xeff1f5
+    assert !OmarchyTheme.parse("accent = \"#1e66f5\"\n").active
+    assert !OmarchyTheme.parse("").active
+
+    // Black is a valid color, not "missing": vantablack/white ship #000000 tokens.
+    let vantablack = OmarchyTheme.parse("mode = \"dark\"\naccent = \"#ff9f0a\"\nbackground = \"#000000\"\nforeground = \"#ffffff\"\n")
+    assert vantablack.active && vantablack.background == 0 && vantablack.foreground == 0xffffff
+    let white_theme = OmarchyTheme.parse("mode = \"light\"\naccent = \"#000000\"\nbackground = \"#ffffff\"\nforeground = \"#000000\"\n")
+    assert white_theme.active && white_theme.accent == 0 && white_theme.foreground == 0 && white_theme.background == 0xffffff
+
+    // The Super+Space menu reads [menu] from shell.toml: apply those surface tokens too.
+    let retro = OmarchyTheme.parse(OM_RIS).apply_shell("[menu]\nbackground = \"#05182e\"\nbackground-alpha = 1.0\ntext = \"#f6dcac\"\nselected-text = \"#faa968\"\nselected-background = \"#f6dcac\"\nselected-background-alpha = 0.08\nselected-border-alpha = 0.25\n")
+    assert retro.active && retro.background == 0x05182e && retro.foreground == 0xf6dcac && retro.accent == 0xfaa968
+    assert retro.card_alpha_milli == 1000 && retro.selected_alpha_milli == 80 && retro.selected_border_alpha_milli == 250
+    let rp = Palette { mode: Theme.Dark, omarchy: retro.clone() }
+    assert rp.surface_row(Surface.Base, State.Rest).srgb == 0x05182e
+    assert rp.ink_row(Ink.Title, State.Rest).srgb == 0xf6dcac
+    assert rp.ink_row(Ink.Title, State.Selected).srgb == 0xfaa968
+    assert rp.ink_row(Ink.Quiet, State.Selected).srgb == 0xfaa968
+    let rg = retro.glass_config(base, true, Theme.Dark)
+    assert rg.fill_alpha == 1.0 && (rg.pill_fill - 0.08).abs() < 0.0001 && (rg.pill_rim - 0.25).abs() < 0.0001
+}
+
+test "Omarchy theme reloads from disk and follows theme and appearance changes" {
+    provide { std.sys.Host, AppTest } {
+        let pid = std.sys.Process.pid()
+        let dir = "${std.sys.temp_dir()}/sb-omarchy-theme-$pid"
+        let path = "$dir/.local/state/omarchy/current/theme/colors.toml"
+        std.sys.Fs.make_dir_all("$dir/.local/state/omarchy/current/theme")?
+        std.sys.Fs.write(path, std.bytes.of_str(OM_RIS))?
+        let host = HostHandle { raw: 0 }
+        let st = test_launcher(ViewMode.Root, true)
+        st.demo = false
+        st.platform = Platform.Linux
+        st.rt.user_home = dir.clone()
+        st.overrides.appearance = AppearanceMode.System
+        st.panel.glass = GlassConfig.for_preset_in(GlassPreset.Dusk, Theme.Dark)
+
+        app_reload_omarchy_theme(mut st, host)
+        assert st.panel.omarchy.active && st.panel.omarchy.dark && st.panel.system_dark
+        assert st.panel.glass.fill_r == 0x2c && st.panel.glass.fill_g == 0x25 && st.panel.glass.fill_b == 0x25
+        assert st.panel.glass_slots.theme == Theme.Dark
+
+        // Switching the Omarchy theme to a light palette updates the mode, glass, and colors live.
+        let light_src = "mode = \"light\"\naccent = \"#1e66f5\"\nbackground = \"#eff1f5\"\nforeground = \"#4c4f69\"\n"
+        std.sys.Fs.write(path, std.bytes.of_str(light_src))?
+        app_reload_omarchy_theme(mut st, host)
+        assert st.panel.omarchy.active && !st.panel.omarchy.dark && !st.panel.system_dark
+        assert st.panel.omarchy.accent == 0x1e66f5 && st.panel.glass.fill_r == 0xef && st.panel.glass_slots.theme == Theme.Light
+
+        // An explicit Dark choice stops using Omarchy colors and restores the built-in preset glass.
+        st.overrides.appearance = AppearanceMode.Dark
+        app_sync_appearance(mut st, host)
+        assert st.panel.glass_slots.theme == Theme.Dark
+        assert st.panel.glass.fill_r != 0xef
+        assert vs_th_active_omarchy(st)
+
+        // Back to System restores the active Omarchy light palette; removing the file falls back.
+        st.overrides.appearance = AppearanceMode.System
+        app_sync_appearance(mut st, host)
+        assert st.panel.glass.fill_r == 0xef && st.panel.glass_slots.theme == Theme.Light
+        std.sys.Fs.remove(path)?
+        app_reload_omarchy_theme(mut st, host)
+        assert !st.panel.omarchy.active
+        let _ = std.sys.Fs.remove_tree(dir) ?? ()
+    }
+}
+
+/// Helper so the render-only palette field is exercised with a real frame.
+priv fn vs_th_active_omarchy(st: LauncherState) -> bool {
+    provide { TextMeasure.Fixed } {
+        let vs = LauncherViewState.new()
+        render_launcher(mut vs, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux, headless: true }, 1000, 1000)
+        !vs.th.omarchy.active
+    }
+}

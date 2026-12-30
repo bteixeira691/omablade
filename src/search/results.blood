@@ -69,6 +69,8 @@ pub struct DisplayRow {
     pub ext_tint: ExtTint = ExtTint.Accent
     pub ext_takes_arg: bool = false
     pub ext_arg_optional: bool = false
+    /// True for `ExtExec.Menu` rows: Enter opens the submenu instead of running a command.
+    pub ext_is_menu: bool = false
     pub plugin_uri: str = ""
     pub plugin_item_id: str = ""
     pub plugin_completion: str = ""
@@ -117,6 +119,8 @@ pub struct RootQueryContext {
     pub oc_sessions: Vec<OpenCodeSession> = []
     pub exts: Vec<ExtCmd> = []
     pub direct_path: Option<DirectPathHit> = .None
+    /// Non-empty while Root browses an extension submenu (`ExtExec.Menu` uri key).
+    pub ext_menu: str = ""
 }
 
 priv fn res_build_empty_suggestions(
@@ -358,6 +362,9 @@ priv fn build_root_rows_borrowed(
 ) -> Vec<DisplayRow> {
     let limit = ctx.limit
     if limit == 0 { return [] }
+    if ctx.ext_menu.len() > 0 && scope is SearchScope.Root {
+        return build_ext_menu_rows(exts, usage, overrides, ctx.ext_menu, query, ctx)
+    }
     let q_trim = std.text.trim(query)
     if q_trim.len() == 0 {
         return res_build_empty_suggestions(cat, idx, cmds, quicklinks, snippets, scripts, panes, exts, usage, overrides, scope, ctx)
@@ -698,7 +705,7 @@ priv fn build_actions_for_row(
         DisplayRowKind.Command => if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else { build_command_actions(row.run_label) }
         DisplayRowKind.Snippet => build_snippet_row_actions()
         DisplayRowKind.Script => build_script_row_actions(ScriptRowSpec { takes_arg: row.script_takes_arg, has_selection: row.script_has_sel })
-        DisplayRowKind.Extension => build_ext_row_actions(row.ext_arg_mode())
+        DisplayRowKind.Extension => if row.ext_is_menu { build_ext_menu_row_actions() } else { build_ext_row_actions(row.ext_arg_mode()) }
         DisplayRowKind.PluginInline => []
         DisplayRowKind.Pane => if row.setting_row is .Some { build_switchblade_setting_actions() } else { build_pane_actions() }
         DisplayRowKind.Clipboard => build_root_clip_actions()
@@ -760,7 +767,7 @@ priv fn row_primary_label(row: DisplayRow) -> str {
         DisplayRowKind.Process => "Quit"
         DisplayRowKind.Command => if row.ask_prompt.len() > 0 { "Ask" } else if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
         DisplayRowKind.Script => "Run"
-        DisplayRowKind.Extension => if row.ext_takes_arg && !row.ext_arg_optional { "Arguments" } else { "Run" }
+        DisplayRowKind.Extension => if row.ext_is_menu { "Open" } else if row.ext_takes_arg && !row.ext_arg_optional { "Arguments" } else { "Run" }
         DisplayRowKind.PluginInline => if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
         DisplayRowKind.Snippet | DisplayRowKind.Clipboard => "Paste"
         DisplayRowKind.Transform => if row_transform_pastes(row) { "Paste" } else { "Copy" }

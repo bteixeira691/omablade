@@ -505,7 +505,7 @@ priv fn app_settings_page_click(mut st: LauncherState, host: HostHandle, px: f32
 
 /// A click in Settings: a sub-view's own controls while one shows; otherwise a tab switches to it, a
 /// swatch picks its accent, and anywhere else on a row selects and activates it.
-priv fn app_settings_click(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, px: f32, py: f32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+priv fn app_settings_click(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, px: f32, py: f32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock, TextMeasure } {
     if settings_has_page(st) {
         let r = settings_page_input_rect()
         if settings_ignored_edit(st) is .Some((draft, caret, anchor)) && draft.len() > 0 && hit_test_rect(r, 0.0, px, py) {
@@ -540,6 +540,12 @@ priv fn app_settings_click(mut st: LauncherState, mut vs: LauncherViewState, hos
         if hit_test_glass_chip(ry, px, py, GlassSlots.chips(st.panel.glass_slots)) is .Some(id) && GlassSlots.select(st.panel.glass_slots, id) is .Some(g) {
             app_apply_glass_preset(mut st, host, g)
             host_haptic(host, HapticKind.Alignment)
+            return ()
+        }
+    }
+    if row_i < rows.len() && rows[row_i] == SettingRow.Appearance {
+        if hit_test_appearance_segment(ry, px, py) is .Some(mode) {
+            app_settings_set_appearance(mut st, host, mode, now_ns)
             return ()
         }
     }

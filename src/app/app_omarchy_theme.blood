@@ -1,0 +1,21 @@
+/// Reloads the current Omarchy theme colors on summon and appearance events so the launcher keeps
+/// following Omarchy theme changes without restarting.
+namespace switchblade
+
+priv fn app_omarchy_load(st: LauncherState) -> OmarchyTheme needs { std.sys.Fs } {
+    if st.demo || st.rt.synthetic_catalog { return OmarchyTheme.none() }
+    let home = st_user_home(st)
+    if home.len() == 0 { return OmarchyTheme.none() }
+    omarchy_theme_from_dir("$home/.local/state/omarchy/current/theme")
+}
+
+priv fn app_reload_omarchy_theme(mut st: LauncherState, host: HostHandle) needs { AppServices, std.sys.Fs } {
+    let next = app_omarchy_load(st)
+    if next == st.panel.omarchy { return () }
+    let active = next.active
+    let dark = next.dark
+    st.panel.omarchy = next
+    if active { st.panel.system_dark = dark }
+    app_sync_appearance(mut st, host)
+    st.dirty = true
+}

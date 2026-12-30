@@ -1,0 +1,136 @@
+/// Extension submenu tests: manifest `menu = true` / `parent` parsing, parent validation, and
+/// Root submenu browsing (direct children on empty query, descendant search on typed queries).
+namespace switchblade
+
+test "extension menus parse parents, validate errors, and browse children in Root" {
+    let src = "schema = 1\nslug = \"demo\"\ntitle = \"Demo\"\n\n[[commands]]\nname = \"appearance\"\ntitle = \"Appearance\"\nmenu = true\n\n[[commands]]\nname = \"bar\"\ntitle = \"Menu Bar\"\nmenu = true\nparent = \"appearance\"\n\n[[commands]]\nname = \"glassy\"\ntitle = \"Glassy Bar\"\nparent = \"bar\"\nkeywords = [\"style\"]\nargv = [\"/bin/echo\", \"glassy\"]\n\n[[commands]]\nname = \"opaque\"\ntitle = \"Opaque Bar\"\nparent = \"bar\"\nargv = [\"/bin/echo\", \"opaque\"]\n\n[[commands]]\nname = \"about\"\ntitle = \"About\"\nargv = [\"/bin/echo\", \"about\"]\n"
+    let parsed = parse_ext_manifest(src, true)
+    assert parsed.ok && parsed.diagnostics.len() == 0
+    let reg = ExtRegistry.new()
+    let seen: Map<str, bool> = Map.new()
+    assert ExtRegistry.register_manifest(mut reg, mut seen, parsed.manifest, ExtSourceKind.UserExt, "demo/switchblade.toml", "", "")
+    if ExtRegistry.find_uri(reg, "ext:demo/appearance") is .Some(menu_cmd) {
+        assert menu_cmd.exec is ExtExec.Menu && menu_cmd.parent_key == ""
+        let mrow = row_from_ext(menu_cmd, RowBuildFlags {}, RankReceipt {})
+        assert mrow.ext_is_menu && row_primary_label(mrow) == "Open"
+    } else { assert false }
+    if ExtRegistry.find_uri(reg, "ext:demo/bar") is .Some(bar_cmd) {
+        assert bar_cmd.exec is ExtExec.Menu && bar_cmd.parent_key == "ext:demo/appearance"
+    } else { assert false }
+    if ExtRegistry.find_uri(reg, "ext:demo/glassy") is .Some(glassy_cmd) {
+        assert !(glassy_cmd.exec is ExtExec.Menu) && glassy_cmd.parent_key == "ext:demo/bar"
+    } else { assert false }
+    if ExtRegistry.find_uri(reg, "ext:demo/about") is .Some(about_cmd) {
+        assert about_cmd.parent_key == ""
+    } else { assert false }
+
+    let cat = CatalogIndex.new()
+    let idx = SearchIndex.from_entries([])
+    let usage = UsageStore.new()
+    let ov = OverrideStore.new()
+    let menu_key = "ext:demo/appearance"
+    let bar_key = "ext:demo/bar"
+    let ctx_app = RootQueryContext { now_s: 1000, limit: 20, exts: reg.items.clone(), ext_menu: menu_key.clone() }
+    let direct = build_root_rows(cat, idx, [], [], [], [], [], [], usage, ov, "", SearchScope.Root, ctx_app)
+    assert direct.len() == 1 && direct[0].title == "Menu Bar" && direct[0].ext_is_menu
+
+    let ctx_bar = RootQueryContext { now_s: 1000, limit: 20, exts: reg.items.clone(), ext_menu: bar_key }
+    let bar_rows = build_root_rows(cat, idx, [], [], [], [], [], [], usage, ov, "", SearchScope.Root, ctx_bar)
+    assert bar_rows.len() == 2 && bar_rows[0].title == "Glassy Bar" && bar_rows[1].title == "Opaque Bar"
+    assert !bar_rows[0].ext_is_menu && bar_rows[0].subtitle == ""
+
+    // Typing inside a submenu searches its descendants, not sibling/root commands.
+    let ctx_search = RootQueryContext { now_s: 1000, limit: 20, exts: reg.items.clone(), ext_menu: menu_key.clone() }
+    let deep = build_root_rows(cat, idx, [], [], [], [], [], [], usage, ov, "glassy", SearchScope.Root, ctx_search)
+    assert deep.len() == 1 && deep[0].title == "Glassy Bar"
+    let ctx_outside = RootQueryContext { now_s: 1000, limit: 20, exts: reg.items.clone(), ext_menu: menu_key.clone() }
+    let outside = build_root_rows(cat, idx, [], [], [], [], [], [], usage, ov, "about", SearchScope.Root, ctx_outside)
+    assert outside.len() == 0
+
+    // Without ext_menu the same query still reaches root commands and menu entries.
+    let ctx_root = RootQueryContext { now_s: 1000, limit: 20, exts: reg.items.clone() }
+    let root_hits = build_root_rows(cat, idx, [], [], [], [], [], [], usage, ov, "about", SearchScope.Root, ctx_root)
+    assert root_hits.len() >= 1 && root_hits[0].title == "About"
+}
+
+test "extension menu validation rejects bad targets, parents, and cycles" {
+    let menu_targets = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"m\"\ntitle = \"M\"\nmenu = true\nargv = [\"/bin/echo\", \"x\"]\n"
+    let bad_targets = parse_ext_manifest(menu_targets, true)
+    assert !bad_targets.ok
+    let has_target = for d in bad_targets.diagnostics { if d.code == "ext.manifest.menu_target" { break true } } else { false }
+    assert has_target
+
+    let menu_args = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"m\"\ntitle = \"M\"\nmenu = true\narg = \"Name\"\n"
+    let bad_args = parse_ext_manifest(menu_args, true)
+    assert !bad_args.ok
+    let has_args = for d in bad_args.diagnostics { if d.code == "ext.manifest.menu_args" { break true } } else { false }
+    assert has_args
+
+    let unknown_parent = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nparent = \"missing\"\nargv = [\"/bin/echo\", \"x\"]\n"
+    let bad_unknown = parse_ext_manifest(unknown_parent, true)
+    assert !bad_unknown.ok
+    let has_unknown = for d in bad_unknown.diagnostics { if d.code == "ext.manifest.unknown_parent" { break true } } else { false }
+    assert has_unknown
+
+    let non_menu_parent = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"go\"\ntitle = \"Go\"\nargv = [\"/bin/echo\", \"x\"]\n[[commands]]\nname = \"child\"\ntitle = \"Child\"\nparent = \"go\"\nargv = [\"/bin/echo\", \"y\"]\n"
+    let bad_non_menu = parse_ext_manifest(non_menu_parent, true)
+    assert !bad_non_menu.ok
+    let has_non_menu = for d in bad_non_menu.diagnostics { if d.code == "ext.manifest.invalid_parent" { break true } } else { false }
+    assert has_non_menu
+
+    let cycle = "schema = 1\nslug = \"a\"\n[[commands]]\nname = \"one\"\ntitle = \"One\"\nmenu = true\nparent = \"two\"\n[[commands]]\nname = \"two\"\ntitle = \"Two\"\nmenu = true\nparent = \"one\"\n"
+    let bad_cycle = parse_ext_manifest(cycle, true)
+    assert !bad_cycle.ok
+    let has_cycle = for d in bad_cycle.diagnostics { if d.code == "ext.manifest.parent_cycle" { break true } } else { false }
+    assert has_cycle
+}
+
+test "extension submenu Enter, Esc, and empty Backspace navigate inside Root" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, true)
+            st.visible = true
+            let src = "schema = 1\nslug = \"demo\"\ntitle = \"Demo\"\n\n[[commands]]\nname = \"appearance\"\ntitle = \"Appearance\"\nmenu = true\n\n[[commands]]\nname = \"bar\"\ntitle = \"Menu Bar\"\nmenu = true\nparent = \"appearance\"\n\n[[commands]]\nname = \"glassy\"\ntitle = \"Glassy Bar\"\nparent = \"bar\"\nargv = [\"/bin/echo\", \"glassy\"]\n\n[[commands]]\nname = \"opaque\"\ntitle = \"Opaque Bar\"\nparent = \"bar\"\nargv = [\"/bin/echo\", \"opaque\"]\n"
+            let parsed = parse_ext_manifest(src, true)
+            assert parsed.ok
+            let reg = ExtRegistry.new()
+            let seen: Map<str, bool> = Map.new()
+            assert ExtRegistry.register_manifest(mut reg, mut seen, parsed.manifest, ExtSourceKind.UserExt, "demo/switchblade.toml", "", "")
+            st.catalog.exts = reg
+            st.query = "appearance"
+            app_refresh_results(mut st, mut vs, host)
+            let menu_ix = 0
+            assert st.rows.len() >= 1 && st.rows[0].uri_key == "ext:demo/appearance" && st.rows[0].ext_is_menu
+            app_exec_root_action(mut st, mut vs, host, menu_ix, RowActionKind.RunExtension, 100)
+            assert st.mode is ViewMode.Root && st.catalog.ext_menu == "ext:demo/appearance"
+            assert st.query == "" && st.rows.len() == 1 && st.rows[0].title == "Menu Bar" && st.rows[0].subtitle == ""
+
+            // Opening a nested menu and stepping back with Esc and empty Backspace.
+            app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.RunExtension, 200)
+            assert st.catalog.ext_menu == "ext:demo/bar"
+            assert st.rows.len() == 2 && st.rows[0].title == "Glassy Bar" && st.rows[1].title == "Opaque Bar"
+            app_handle_key(mut st, mut vs, host, KEY_ESCAPE, 0, 300)
+            assert st.mode is ViewMode.Root && st.catalog.ext_menu == "ext:demo/appearance"
+            assert st.rows.len() == 1 && st.rows[0].title == "Menu Bar"
+            app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, 0, 400)
+            assert st.mode is ViewMode.Root && st.catalog.ext_menu == ""
+            assert st.query == "appearance" && st.rows.len() >= 1 && st.rows[0].uri_key == "ext:demo/appearance"
+
+            // Typing in a submenu finds deep descendants; Esc clears the query before popping the menu.
+            app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.RunExtension, 500)
+            let typed = "glassy"
+            for i: u64 in 0..typed.len() {
+                app_handle_text(mut st, mut vs, host, typed.byte(i).to_i32(), 600 + i)
+            }
+            assert st.query == "glassy" && st.rows.len() == 1 && st.rows[0].title == "Glassy Bar"
+            app_handle_key(mut st, mut vs, host, KEY_ESCAPE, 0, 700)
+            assert st.query == "" && st.catalog.ext_menu == "ext:demo/appearance"
+            assert st.rows.len() == 1 && st.rows[0].title == "Menu Bar"
+            app_handle_key(mut st, mut vs, host, KEY_ESCAPE, 0, 800)
+            assert st.catalog.ext_menu == "" && st.query == "appearance"
+            assert st.catalog.ext_menu_hist.len() == 0
+        }
+    }
+}

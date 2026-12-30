@@ -1,0 +1,96 @@
+/// Root extension submenu navigation: open a `menu = true` command, step back to its parent with
+/// the previous query/selection restored, and keep the open menu valid when manifests reload.
+namespace switchblade
+
+/// Snapshot of the Root search position saved when entering a child submenu.
+pub struct ExtMenuStep {
+    pub menu: str = ""
+    pub query: str = ""
+    pub cursor: u64 = 0
+    pub anchor: u64 = 0
+    pub sel_all: bool = false
+    pub selected: u64 = 0
+    pub scroll_y: f32 = 0.0
+}
+
+/// True when an extension menu key still resolves to a `menu = true` command.
+priv fn app_ext_menu_valid(reg: ExtRegistry, key: str) -> bool {
+    if key.len() == 0 { return false }
+    match ExtRegistry.find_uri(reg, key) {
+        .Some(cmd) => cmd.exec is ExtExec.Menu
+        .None => false
+    }
+}
+
+/// Enter extension submenu `uri_key` from Root; saves the current search state for Back.
+priv fn app_ext_menu_enter(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, uri_key: str) needs { AppServices, std.sys.Clock } {
+    if !app_ext_menu_valid(st.catalog.exts, uri_key) { return () }
+    if !(st.mode is ViewMode.Root) {
+        app_enter_mode(mut st, mut vs, host, ViewMode.Root)
+    } else {
+        st.catalog.ext_menu_hist.push(ExtMenuStep {
+            menu: st.catalog.ext_menu.clone(),
+            query: st.query.clone(),
+            cursor: st.input.query_cursor,
+            anchor: st.input.query_anchor,
+            sel_all: st.input.query_sel_all,
+            selected: st.selected,
+            scroll_y: st.scroll_y,
+        })
+    }
+    st.scope = SearchScope.Root
+    st.catalog.ext_menu = uri_key.clone()
+    st.input.dt_memo = DevToolMemo {}
+    app_clear_staged_root_args(mut st)
+    app_set_query_plain(mut st, "")
+    app_sync_query_metrics(mut st, host)
+    ActionsMenuState.close(mut st.overlay.actions)
+    app_refresh_results(mut st, mut vs, host)
+}
+
+/// Move one level up from the current Root extension submenu, restoring the saved query,
+/// selection, and scroll; falls back to the manifest parent when no snapshot exists.
+/// Returns false when Root is not browsing a submenu.
+priv fn app_ext_menu_up(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle) -> bool needs { AppServices, std.sys.Clock } {
+    if !(st.mode is ViewMode.Root) || st.catalog.ext_menu.len() == 0 { return false }
+    if st.catalog.ext_menu_hist.len() > 0 {
+        let n = st.catalog.ext_menu_hist.len()
+        let snap = st.catalog.ext_menu_hist[n - 1].clone()
+        st.catalog.ext_menu_hist.truncate(n - 1)
+        let next_menu = if app_ext_menu_valid(st.catalog.exts, snap.menu) { snap.menu.clone() } else { "" }
+        st.scope = SearchScope.Root
+        st.catalog.ext_menu = next_menu
+        app_clear_staged_root_args(mut st)
+        st.query = snap.query.clone()
+        st.input.query_cursor = snap.cursor
+        st.input.query_anchor = snap.anchor
+        st.input.query_sel_all = snap.sel_all
+        app_sync_query_metrics(mut st, host)
+        app_rebuild_rows(mut st, host)
+        let lv = root_viewport(st)
+        let limit = std.num.min(st.rows.len(), lv.count)
+        if limit == 0 {
+            st.selected = 0
+            st.scroll_y = 0.0
+        } else {
+            st.selected = std.num.min(snap.selected, limit - 1)
+            st.scroll_y = lv.reveal(lv.clamp(snap.scroll_y), st.selected)
+        }
+        vs.hover_row = Option<u64>.None
+        vs.row_flip = RootRowFlip {}
+        st.dirty = true
+        return true
+    }
+    let cur_key = st.catalog.ext_menu.clone()
+    let parent_key = match ExtRegistry.find_uri(st.catalog.exts, cur_key) {
+        .Some(cmd) => cmd.parent_key.clone()
+        .None => ""
+    }
+    st.catalog.ext_menu = if parent_key.len() > 0 && app_ext_menu_valid(st.catalog.exts, parent_key) { parent_key } else { "" }
+    st.scope = SearchScope.Root
+    app_clear_staged_root_args(mut st)
+    app_set_query_plain(mut st, "")
+    app_sync_query_metrics(mut st, host)
+    app_refresh_results(mut st, mut vs, host)
+    true
+}

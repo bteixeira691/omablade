@@ -185,6 +185,8 @@ priv fn app_pop_root_pill(mut st: LauncherState, mut vs: LauncherViewState, host
         app_clear_staged_root_args(mut st)
         app_refresh_results(mut st, mut vs, host)
         true
+    } else if st.mode is ViewMode.Root && st.catalog.ext_menu.len() > 0 {
+        app_ext_menu_up(mut st, mut vs, host)
     } else if st.mode is ViewMode.Root && st.scope is SearchScope.Files {
         if st.screenshots.active { app_leave_screenshots(mut st, host) }
         st.scope = SearchScope.Root

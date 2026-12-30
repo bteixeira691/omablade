@@ -62,8 +62,8 @@ priv fn view_glass_themed(th: Palette, tone: GlassTone) -> ui.Color {
         GlassTone.AccentSubtle => th.control(Control.Subtle, State.Rest),
         GlassTone.AccentFill => th.control(Control.Tint, State.Rest),
         GlassTone.TextSelection => {
-            let row = th.mode.accent_control_row(th.accent, Control.Tint, State.Rest)
-            let a = if th.mode == Theme.Dark && !(th.accent is AccentPreset.Monochrome) { row.a * 0.55 } else { row.a }
+            let row = th.control_row(Control.Tint, State.Rest)
+            let a = if th.mode == Theme.Dark && !th.omarchy.active && !(th.accent is AccentPreset.Monochrome) { row.a * 0.55 } else { row.a }
             row.with_alpha(a)
         },
         GlassTone.AccentActive => th.control(Control.Solid, State.Rest),

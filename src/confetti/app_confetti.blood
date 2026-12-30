@@ -3,7 +3,8 @@
 namespace switchblade
 
 priv fn app_confetti_opts(st: LauncherState) -> ConfettiOptions {
-    let pal = Palette { mode: glass_theme(st.panel.glass), accent: st.overrides.accent }
+    let omarchy_th = if (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active { st.panel.omarchy.clone() } else { OmarchyTheme.none() }
+    let pal = Palette { mode: st.overrides.appearance.theme(st.panel.system_dark), accent: st.overrides.accent, omarchy: omarchy_th }
     ConfettiOptions { reduced_motion: st.panel.reduced_motion, palette: view_confetti_palette(pal) }
 }
 

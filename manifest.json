@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.bteixeira691.omablade",
+  "name": "Omablade",
+  "version": "0.1.0",
+  "author": "bteixeira691",
+  "license": "MIT",
+  "description": "Omarchy-first launcher: apps, files, clipboard, Omarchy menu actions and live Omarchy theme colours.",
+  "homepage": "https://github.com/bteixeira691/omablade",
+  "kinds": [
+    "bar-widget",
+    "service"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "barWidget": "BarWidget.qml",
+    "service": "Service.qml"
+  },
+  "barWidget": {
+    "displayName": "Omablade",
+    "description": "Open Omablade from the bar. Follows the active Omarchy theme and starts the daemon at login.",
+    "category": "Productivity",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

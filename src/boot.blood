@@ -188,13 +188,17 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         ChatState.new(if offscreen { 1 } else { load_chat_gen(home) })
     }
     let glass_slots = load_glass_slots(home, offscreen)
-    let system_dark = offscreen || host_system_is_dark()
+    let omarchy = if offscreen { OmarchyTheme.none() } else { omarchy_theme_from_dir("$user_home/.local/state/omarchy/current/theme") }
+    let system_dark = if omarchy.active { omarchy.dark } else { offscreen || host_system_is_dark() }
     glass_slots.theme = overrides.appearance.theme(system_dark)
-    let glass = load_glass_config(home, options.glass_preset, glass_slots, offscreen)
+    let glass_base = load_glass_config(home, options.glass_preset, glass_slots, offscreen)
+    let use_omarchy_glass = omarchy.active && (overrides.appearance is AppearanceMode.System)
+    let glass = omarchy.glass_config(glass_base, use_omarchy_glass, glass_slots.theme)
     if !offscreen && glass.preset is GlassPreset.Custom && !GlassSlots.has_slot(glass_slots, 1) {
-        glass = GlassSlots.put_slot(mut glass_slots, 1, glass)
-        save_glass_slot(home, 1, glass)
-        save_glass_config(home, glass)
+        let custom_base = omarchy.glass_config(glass, false, glass_slots.theme)
+        glass = GlassSlots.put_slot(mut glass_slots, 1, custom_base)
+        save_glass_slot(home, 1, custom_base)
+        save_glass_config(home, custom_base)
     }
     host_sync_glass(host, glass, glass_slots)
     let knobs_open = if options.start_knobs && !options.headless { host_toggle_knobs(host, 1) } else { false }
@@ -245,6 +249,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
             reduced_motion: if options.headless { false } else { host_should_reduce_motion() },
             glass,
             glass_slots, system_dark,
+            omarchy,
             knobs_open,
             active_summon_hotkey,
             active_hotkey_registered: offscreen || hk_note != "Hotkey unavailable",

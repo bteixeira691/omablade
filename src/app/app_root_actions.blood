@@ -582,6 +582,9 @@ priv fn app_build_root_query_ctx(
     if scope is SearchScope.Files {
         return RootQueryContext { now_s, tz_offset_s, platform, limit }
     }
+    if st.catalog.ext_menu.len() > 0 {
+        return RootQueryContext { now_s, tz_offset_s, platform, limit, context_sel: app_script_selection(st), ext_menu: st.catalog.ext_menu.clone() }
+    }
     let q_trim = std.text.trim(query)
     if q_trim.len() == 0 {
         let selection = app_script_selection(st)

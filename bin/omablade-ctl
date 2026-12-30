@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Entry helper for the Omablade Omarchy plugin: resolves the installed binary and forwards args.
+set -euo pipefail
+
+arg="${1:---toggle}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ICON="$PLUGIN_DIR/icon.png"
+DESKTOP_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
+MARKER="X-Omablade-Managed=true"
+
+resolve_bin() {
+  local bin="${OMABLADE_BIN:-}"
+  if [[ -z $bin ]]; then
+    for candidate in "$HOME/.local/bin/omablade" "$HOME/.local/bin/switchblade"; do
+      if [[ -x $candidate ]]; then bin="$candidate"; break; fi
+    done
+  fi
+  if [[ -z $bin ]]; then
+    bin="$(command -v omablade 2>/dev/null || true)"
+  fi
+  printf '%s' "$bin"
+}
+
+desktop_quote_exec() {
+  local s="$1"
+  if [[ $s =~ ^[A-Za-z0-9_@%+=:,./-]+$ ]]; then
+    printf '%s' "$s"
+    return 0
+  fi
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//\`/\\\`}"
+  s="${s//\$/\\\$}"
+  printf '"%s"' "$s"
+}
+
+install_desktop() {
+  local exe="${bin:-$HOME/.local/bin/omablade}"
+  local exe_q
+  exe_q="$(desktop_quote_exec "$exe")"
+  if [[ -e $DESKTOP_DEST ]] && ! grep -q "^${MARKER}$" "$DESKTOP_DEST"; then
+    return 0
+  fi
+  mkdir -p "${DESKTOP_DEST%/*}" || return 0
+  local tmp
+  tmp="$(mktemp "${DESKTOP_DEST%/*}/.omablade.XXXXXX")" || return 0
+  if ! printf '%s\n' \
+    '[Desktop Entry]' \
+    'Type=Application' \
+    'Name=Omablade' \
+    'GenericName=Launcher' \
+    'Comment=Omarchy-first launcher with live theme colours and Omarchy menu actions' \
+    "Exec=$exe_q --toggle" \
+    "TryExec=$exe" \
+    "Icon=$ICON" \
+    'Terminal=false' \
+    'StartupNotify=false' \
+    'Categories=Utility;' \
+    'Keywords=launcher;omarchy;omablade;search;clipboard;spotlight;' \
+    "$MARKER" > "$tmp"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod 0644 "$tmp" || { rm -f "$tmp"; return 0; }
+  mv -f "$tmp" "$DESKTOP_DEST" || rm -f "$tmp"
+}
+
+remove_desktop() {
+  if [[ -f $DESKTOP_DEST ]] && grep -q "^${MARKER}$" "$DESKTOP_DEST"; then
+    rm -f "$DESKTOP_DEST"
+  fi
+}
+
+bin="$(resolve_bin)"
+
+case "$arg" in
+  --install-desktop)
+    install_desktop
+    exit 0
+    ;;
+  --remove-desktop)
+    remove_desktop
+    exit 0
+    ;;
+  --ensure)
+    if [[ -n $bin && -x $bin ]]; then
+      if ! "$bin" ctl status 2>/dev/null | grep -q '"running":true'; then
+        if command -v setsid >/dev/null 2>&1; then
+          setsid -f "$bin" --background </dev/null >/dev/null 2>&1 || true
+        else
+          nohup "$bin" --background </dev/null >/dev/null 2>&1 &
+        fi
+      fi
+    fi
+    watch="$HOME/.config/switchblade/extensions/omarchy/watch.sh"
+    if [[ -x $watch ]]; then
+      if command -v setsid >/dev/null 2>&1; then
+        setsid -f "$watch" </dev/null >/dev/null 2>&1 || true
+      else
+        nohup "$watch" </dev/null >/dev/null 2>&1 &
+      fi
+    fi
+    exit 0
+    ;;
+esac
+
+if [[ -z $bin || ! -x $bin ]]; then
+  if command -v notify-send >/dev/null 2>&1; then
+    notify-send -a Omablade "Omablade is not installed" "Build and install it with scripts/install-omarchy.sh from the omablade repository."
+  fi
+  exit 127
+fi
+
+exec "$bin" "$@"

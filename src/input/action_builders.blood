@@ -138,6 +138,14 @@ priv fn build_ext_row_actions(arg_mode: ExtArgMode) -> Vec<RowAction> {
     out
 }
 
+/// A Root extension submenu row's actions: open the submenu, edit its manifest, or copy its title.
+priv fn build_ext_menu_row_actions() -> Vec<RowAction> {
+    let out: Vec<RowAction> = [act_make_kw(RowActionKind.RunExtension, ActionSpec { title: "Open Menu", symbol: "arrow.right", shortcut: "↵", keywords: "open menu submenu browse" })]
+    out.push(act_with_divider(act_make_kw(RowActionKind.OpenInEditor, ActionSpec { title: "Open Manifest in Editor", symbol: "square.and.pencil", shortcut: "⌘E", keywords: "edit manifest switchblade toml" })))
+    out.push(act_make(RowActionKind.CopyName, "Copy Command Title", "doc.on.doc", "⌘⇧C"))
+    out
+}
+
 /// The Snippets view's ⌘K actions; the paste, copy and delete rows need a selected snippet.
 priv fn build_snippet_actions(has_sel: bool) -> Vec<RowAction> {
     let out: Vec<RowAction> = if has_sel { build_snippet_row_actions() } else { [] }

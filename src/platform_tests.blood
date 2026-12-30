@@ -366,6 +366,7 @@ test "Linux built-in and loaded extensions exclude macOS-only packs and AppleScr
             ExtExec.AppleScript { .. } => assert false
             ExtExec.Prompt { template, .. } => assert !has_macos_leak(template)
             ExtExec.Wasm { command, .. } => assert !has_macos_leak(command)
+            ExtExec.Menu => ()
         }
     }
 
@@ -396,6 +397,7 @@ test "Linux built-in and loaded extensions exclude macOS-only packs and AppleScr
                     ExtExec.AppleScript { .. } => assert false
                     ExtExec.Prompt { template, .. } => assert !has_macos_leak(template)
                     ExtExec.Wasm { command, .. } => assert !has_macos_leak(command)
+                    ExtExec.Menu => ()
                 }
             }
             provide { switchblade_host.DesktopHost, Shell.Live } {

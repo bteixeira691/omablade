@@ -15,6 +15,7 @@ pub struct RootBackState {
     pub scroll_y: f32 = 0.0
     pub labs_root_expanded: bool = false
     pub restore: bool = false
+    pub ext_menu: str = ""
 }
 
 /// Drop any remembered parent Root state (on hide, fresh summon, or unrelated direct jumps).
@@ -78,7 +79,7 @@ priv fn root_back_capture(st: LauncherState, next_mode: ViewMode) -> Option<Root
     let has_strip = st.live.strip_sel is .Some
     let eff_sel: u64 = if has_strip { 0 } else { st.selected }
     let eff_scroll: f32 = if has_strip { 0.0 } else { st.scroll_y }
-    if st.query.len() == 0 && (st.scope is SearchScope.Root) && eff_sel == 0 && eff_scroll <= 0.5 && !st.panel.labs_root_expanded {
+    if st.query.len() == 0 && (st.scope is SearchScope.Root) && eff_sel == 0 && eff_scroll <= 0.5 && !st.panel.labs_root_expanded && st.catalog.ext_menu.len() == 0 {
         return Option<RootBackState>.None
     }
     let (sel_key, sel_transient) = if !has_strip && st.selected < st.rows.len() {
@@ -98,6 +99,7 @@ priv fn root_back_capture(st: LauncherState, next_mode: ViewMode) -> Option<Root
             scroll_y: eff_scroll,
             labs_root_expanded: st.panel.labs_root_expanded,
             restore: false,
+            ext_menu: st.catalog.ext_menu.clone(),
         })
 }
 
@@ -154,6 +156,7 @@ priv fn app_back_finish_enter(mut st: LauncherState, mut vs: LauncherViewState, 
                 return ()
             }
             st.scope = back.scope
+            st.catalog.ext_menu = back.ext_menu.clone()
             st.query = back.query.clone()
             st.input.query_cursor = back.cursor
             st.input.query_anchor = back.anchor

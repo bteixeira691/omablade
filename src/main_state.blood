@@ -30,6 +30,8 @@ pub struct PanelSessionState {
     pub reduced_motion: bool = false
     pub glass: GlassConfig = GlassConfig {}
     pub system_dark: bool = true
+    /// Current Omarchy theme colors; drives the palette and panel glass while Appearance is System.
+    pub omarchy: OmarchyTheme = OmarchyTheme {}
     pub glass_slots: GlassSlots = GlassSlots.new()
     pub knobs_open: bool = false
     pub cmd_held: bool = false
@@ -154,6 +156,10 @@ pub struct CatalogRuntimeState {
     pub scripts: ScriptCatalog = ScriptCatalog.new()
     /// Tier 0 declarative & app-discovered Extensions.
     pub exts: ExtRegistry = ExtRegistry.new()
+    /// Uri key of the extension submenu Root is browsing; empty at the root level.
+    pub ext_menu: str = ""
+    /// Parent submenu snapshots so Esc/Backspace restore the previous query and selection.
+    pub ext_menu_hist: Vec<ExtMenuStep> = []
 }
 
 /// Root widget strip, calendar schedule, stocks, timers, browser tabs, processes, media, AV devices, clocks, OpenCode sessions, and background pollers.

@@ -296,6 +296,8 @@ pub struct SettingsSnapshot {
     pub widgets: str = "Off"
     pub accent: AccentPreset
     pub appearance: str = "System"
+    /// Selected three-way Appearance choice (System / Dark / Light) for the segmented control.
+    pub appearance_mode: AppearanceMode = AppearanceMode.System
     pub app_icon: str = DEFAULT_APP_ICON
     pub app_icon_blood: bool = false
     pub app_icon_summary: str = "Vamp"
@@ -390,6 +392,7 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         filtering: !settings_query_is_blank(st.query),
         widgets: settings_widgets_label(st.live.widgets_cfg, st.live.plugin_root.plugin_widgets, st.overrides),
         appearance: st.overrides.appearance.label(),
+        appearance_mode: st.overrides.appearance,
         accent: st.overrides.accent,
         app_icon: icon_slug.clone(),
         app_icon_blood: icon_blood,
@@ -532,14 +535,20 @@ priv fn app_toggle_screen_share(mut st: LauncherState, host: HostHandle, now_ns:
     app_set_toast(mut st, if st.overrides.screen_share_private { "Hidden from screen share" } else { "Visible in screen share" }, now_ns)
 }
 
-/// Step the Appearance row between System, Dark and Light, save it, and redraw the glass in the theme it now means.
-priv fn app_settings_step_appearance(mut st: LauncherState, host: HostHandle, forward: bool, now_ns: u64) needs { AppServices } {
-    st.overrides.appearance = st.overrides.appearance.step(forward)
+/// Pick one of the three Appearance options, save it, and redraw the glass in the theme it now means.
+priv fn app_settings_set_appearance(mut st: LauncherState, host: HostHandle, mode: AppearanceMode, now_ns: u64) needs { AppServices } {
+    if st.overrides.appearance == mode { return () }
+    st.overrides.appearance = mode
     save_override_store(st.home, st.overrides)
     app_sync_appearance(mut st, host)
     host_haptic(host, HapticKind.Alignment)
-    app_set_toast(mut st, "Appearance: ${st.overrides.appearance.label()}", now_ns)
+    app_set_toast(mut st, "Appearance: ${mode.label()}", now_ns)
     st.dirty = true
+}
+
+/// Step the Appearance row between System, Dark and Light, save it, and redraw the glass in the theme it now means.
+priv fn app_settings_step_appearance(mut st: LauncherState, host: HostHandle, forward: bool, now_ns: u64) needs { AppServices } {
+    app_settings_set_appearance(mut st, host, st.overrides.appearance.step(forward), now_ns)
 }
 
 priv fn app_settings_step_glass(mut st: LauncherState, host: HostHandle, forward: bool) needs { AppServices } {

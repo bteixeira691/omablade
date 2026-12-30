@@ -470,6 +470,10 @@ priv fn ext_apply_cmd_kv(mut cmd: ExtCommandSpec, key: str, val: TomlVal, line: 
         }
     } else if key == "cwd" {
         if ext_expect_str(val, line, key, mut diags) is .Some(s) { cmd.cwd = std.text.trim(s) }
+    } else if key == "menu" {
+        if ext_expect_bool(val, line, key, mut diags) is .Some(b) { cmd.menu = b }
+    } else if key == "parent" {
+        if ext_expect_str(val, line, key, mut diags) is .Some(s) { cmd.parent = std.text.trim(s) }
     } else if key == "legacy_ids" {
         if ext_expect_str_list(val, line, key, mut diags) is .Some(xs) { cmd.legacy_ids = xs }
     } else if key == "arg" || key == "argument" {
@@ -540,7 +544,9 @@ priv fn ext_url_template_safe(tmpl: str) -> bool {
 
 /// Resolve the validated `ExtExec` target of `cmd`, or `.None` when invalid.
 priv fn ext_command_exec(cmd: ExtCommandSpec, has_wasm: bool) -> Option<ExtExec> {
-    if cmd.url.len() > 0 {
+    if cmd.menu {
+        .Some(ExtExec.Menu)
+    } else if cmd.url.len() > 0 {
         .Some(ExtExec.Url { template: cmd.url.clone() })
     } else if cmd.argv.len() > 0 {
         .Some(ExtExec.Argv { argv: [s.clone() for s in cmd.argv] })
@@ -591,9 +597,11 @@ priv fn ext_validate_manifest(mut m: ExtManifest, mut diags: Vec<ExtDiagnostic>)
         if c.wasm_no_view && !(targets == 0 && is_wasm_pack) {
             ext_push_err(mut diags, ln, "ext.manifest.invalid_mode", "command '${c.name}' uses mode = no-view, which only applies to WASM commands")
         }
-        if targets == 0 {
-            if !is_wasm_pack {
-                ext_push_err(mut diags, ln, "ext.manifest.missing_target", "command '${c.name}' must set one of url, argv, applescript, or prompt")
+        if c.menu && targets > 0 {
+            ext_push_err(mut diags, ln, "ext.manifest.menu_target", "menu command '${c.name}' cannot also set a target")
+        } else if targets == 0 {
+            if !c.menu && !is_wasm_pack {
+                ext_push_err(mut diags, ln, "ext.manifest.missing_target", "command '${c.name}' must set one of url, argv, applescript, or prompt, or set menu = true")
             }
         } else if targets > 1 {
             ext_push_err(mut diags, ln, "ext.manifest.multiple_targets", "command '${c.name}' sets multiple targets (choose one of url, argv, applescript, prompt)")
@@ -612,6 +620,9 @@ priv fn ext_validate_manifest(mut m: ExtManifest, mut diags: Vec<ExtDiagnostic>)
                 ext_push_err(mut diags, ln, "ext.manifest.forbidden_shell", "command '${c.name}' invokes '${c.argv[0]} -c'; pass direct arguments in argv")
             }
         }
+        if c.menu && c.args.len() > 0 {
+            ext_push_err(mut diags, ln, "ext.manifest.menu_args", "menu command '${c.name}' cannot declare arguments")
+        }
         if c.args.len() > 1 {
             ext_push_err(mut diags, ln, "ext.manifest.too_many_args", "Tier 0 command '${c.name}' supports at most 1 inline Root argument")
         }
@@ -621,6 +632,7 @@ priv fn ext_validate_manifest(mut m: ExtManifest, mut diags: Vec<ExtDiagnostic>)
             }
         }
     }
+    ext_validate_menu_parents(m.commands, mut diags)
 }
 
 /// Parse and validate a `switchblade.toml` or Knife `manifest.toml` text.
