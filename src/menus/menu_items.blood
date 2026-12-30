@@ -226,9 +226,9 @@ priv fn menu_items_parse_tsv(raw: str) -> Option<MenuItemsPayload> {
             let spec = menu_build_press_spec(indices, child_idx, ancestors, title.clone())
             items.push(MenuItem {
                 title: title.clone(),
-                title_lower: std.text.lower(title),
+                title_lower: idx_lower(title),
                 path: path.clone(),
-                path_lower: std.text.lower(path),
+                path_lower: idx_lower(path),
                 shortcut: menu_shortcut_label(mods, cmd_key),
                 press_spec: spec,
                 enabled: (flags & 1) != 0,
@@ -283,7 +283,7 @@ priv fn menu_items_filter(items: Vec<MenuItem>, query: str) -> Vec<u64> {
         for i: u64 in 0..items.len() { out.push(i) }
         return out
     }
-    let terms = split_query_terms(std.text.lower(trimmed))
+    let terms = split_query_terms(trimmed)
     let hits: Vec<MenuHit> = []
     for i: u64 in 0..items.len() {
         if menu_items_matches(items[i], terms) {

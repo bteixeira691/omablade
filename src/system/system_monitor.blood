@@ -109,26 +109,29 @@ priv fn sysmon_rate_bps(prev: u64, cur: u64, dt_ns: u64) -> u64 {
     (delta / dt_ns) * SYSMON_INTERVAL_NS + ((delta % dt_ns) * SYSMON_INTERVAL_NS) / dt_ns
 }
 
-/// True for Unix loopback interface names (`lo`, `lo0`, `lo:0`, `lo0:1`), without rejecting
-/// user-chosen adapter aliases such as `lobby` or `local`.
+/// True for a Unix interface name with `prefix` followed by ASCII digits (at least one when
+/// `need_digit` is true) and an optional `:alias` suffix, without rejecting user-chosen adapter
+/// aliases such as `lobby`, `local` or `bondi`.
 @budget(max_heap_allocs: 0)
-priv fn sysmon_is_loopback_name(name: str) -> bool {
-    if !std.text.starts_with(name, "lo") { return false }
-    let i: u64 = 2
+priv fn sysmon_is_numbered_iface(name: str, prefix: str, need_digit: bool) -> bool {
+    if !std.text.starts_with(name, prefix) { return false }
+    let i: u64 = prefix.len()
+    let digits: u64 = 0
     while i < name.len() {
         let b = name.byte(i)
-        if b == ':' { return true }
+        if b == ':' { break () }
         if !std.text.is_ascii_digit(b) { return false }
+        digits = digits + 1
         i = i + 1
     }
-    true
+    !need_digit || digits > 0
 }
 
-/// True for an interface whose traffic counts: not loopback, and not a tunnel or bridge that
-/// would count the same bytes twice.
+/// True for an interface whose traffic counts: not loopback, and not a tunnel, bridge or bond
+/// master that would count the same bytes twice.
 @budget(max_heap_allocs: 0)
 priv fn sysmon_net_counted(name: str) -> bool {
-    if name.len() == 0 || sysmon_is_loopback_name(name) { return false }
+    if name.len() == 0 || sysmon_is_numbered_iface(name, "lo", false) || sysmon_is_numbered_iface(name, "bond", true) { return false }
     for pre in ["utun", "ipsec", "gif", "stf", "tun", "tap", "wg", "docker", "veth", "br-", "virbr", "bridge"] {
         if std.text.starts_with(name, pre) { return false }
     }

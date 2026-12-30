@@ -937,10 +937,13 @@ enable_plugin() {
 }
 
 build_source() {
-  local version="${1:-}"
+  local version="${1:-}" blood_tag
   [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
+  [[ -f "$repo/scripts/toolchain.sh" ]] || die "source checkout missing scripts/toolchain.sh"
+  blood_tag="$(sed -n 's/^BLOOD_TAG="\([^"]*\)".*/\1/p' "$repo/scripts/toolchain.sh" | head -n 1)"
+  [[ -n $blood_tag ]] || die "cannot read pinned Blood version from $repo/scripts/toolchain.sh"
   ensure_wgpu
-  if [[ ! -x "$repo/.toolchain/0.0.26/blood" ]]; then
+  if [[ ! -x "$repo/.toolchain/$blood_tag/blood" ]]; then
     echo "==> installing pinned Blood toolchain"
     "$repo/scripts/install-toolchain.sh"
   fi

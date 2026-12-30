@@ -143,10 +143,14 @@ static inline bool os_lin_desktop_path_dbus_id(const char *path, char *out, size
     return true;
 }
 
-// Undo the Freedesktop Desktop Entry 1.5 section 4 general string-value escapes
-// (\s, \n, \t, \r, \\). Unknown \x sequences are kept verbatim so non-conforming
-// single-escaped Exec lines still parse.
-static inline size_t os_lin_desktop_unescape_string(const char *src, char *dst, size_t dst_sz) {
+// Undo the Freedesktop Desktop Entry 1.5 section 4 string-value escapes
+// (\s, \n, \t, \r, \\). When `is_list` is true, unescaped ';' becomes `list_sep`
+// and '\;' becomes a literal ';' in the same pass so "\\;" remains a literal
+// backslash followed by a separator. Unknown \x sequences are kept verbatim so
+// non-conforming single-escaped Exec lines still parse.
+static inline size_t os_lin_desktop_unescape_value(
+    const char *src, char *dst, size_t dst_sz, bool is_list, char list_sep
+) {
     if (!dst || dst_sz == 0u) return 0u;
     if (!src) { dst[0] = '\0'; return 0u; }
     size_t o = 0u;
@@ -159,16 +163,162 @@ static inline size_t os_lin_desktop_unescape_string(const char *src, char *dst, 
             else if (n == 't') rep = '\t';
             else if (n == 'r') rep = '\r';
             else if (n == '\\') rep = '\\';
+            else if (is_list && n == ';') rep = ';';
             if (rep != 0) {
                 dst[o++] = rep;
                 i += 2u;
                 continue;
             }
+        } else if (is_list && src[i] == ';') {
+            dst[o++] = list_sep;
+            i++;
+            continue;
         }
         dst[o++] = src[i++];
     }
     dst[o] = '\0';
     return o;
+}
+
+static inline size_t os_lin_desktop_unescape_string(const char *src, char *dst, size_t dst_sz) {
+    return os_lin_desktop_unescape_value(src, dst, dst_sz, false, 0);
+}
+
+static inline size_t os_lin_desktop_unescape_list(
+    const char *src, char *dst, size_t dst_sz, char list_sep
+) {
+    return os_lin_desktop_unescape_value(src, dst, dst_sz, true, list_sep);
+}
+
+typedef struct {
+    const char *lang;
+    size_t      lang_len;
+    const char *country;
+    size_t      country_len;
+    const char *mod;
+    size_t      mod_len;
+} OsLinDesktopLocale;
+
+// Parse `lang[_COUNTRY][.ENCODING][@MODIFIER]` (Desktop Entry Spec 1.5 section 5),
+// stripping `.ENCODING`. Returns false when empty or when a present separator is
+// followed by an empty component.
+static inline bool os_lin_desktop_locale_parse(const char *s, size_t len, OsLinDesktopLocale *out) {
+    if (!out) return false;
+    memset(out, 0, sizeof(*out));
+    if (!s || len == 0u) return false;
+    size_t head = len;
+    const char *at = (const char *)memchr(s, '@', head);
+    if (at) {
+        size_t pos = (size_t)(at - s);
+        if (pos + 1u >= head) return false;
+        out->mod = at + 1;
+        out->mod_len = head - pos - 1u;
+        head = pos;
+    }
+    const char *dot = (const char *)memchr(s, '.', head);
+    if (dot) {
+        size_t pos = (size_t)(dot - s);
+        if (pos + 1u >= head) return false;
+        head = pos;
+    }
+    const char *us = (const char *)memchr(s, '_', head);
+    if (us) {
+        size_t pos = (size_t)(us - s);
+        if (pos + 1u >= head) return false;
+        out->country = us + 1;
+        out->country_len = head - pos - 1u;
+        head = pos;
+    }
+    if (head == 0u) return false;
+    out->lang = s;
+    out->lang_len = head;
+    return true;
+}
+
+// Resolve the active LC_MESSAGES locale using POSIX precedence
+// (LC_ALL > LC_MESSAGES > LANG, skipping unset or empty values). C and POSIX
+// select only unlocalized default keys (lang_len == 0).
+static inline void os_lin_desktop_locale_from_env(OsLinDesktopLocale *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    const char *raw = getenv("LC_ALL");
+    if (!raw || !raw[0]) raw = getenv("LC_MESSAGES");
+    if (!raw || !raw[0]) raw = getenv("LANG");
+    if (!raw || !raw[0]) return;
+    if (!os_lin_desktop_locale_parse(raw, strlen(raw), out)) {
+        memset(out, 0, sizeof(*out));
+        return;
+    }
+    if (out->country_len == 0u && out->mod_len == 0u &&
+        ((out->lang_len == 1u && out->lang[0] == 'C') ||
+         (out->lang_len == 5u && memcmp(out->lang, "POSIX", 5u) == 0))) {
+        memset(out, 0, sizeof(*out));
+    }
+}
+
+// Desktop Entry Spec 1.5 section 5 match precedence for `base` / `base[LOCALE]`:
+//   5 = lang_COUNTRY@MODIFIER, 4 = lang_COUNTRY, 3 = lang@MODIFIER,
+//   2 = lang, 1 = unlocalized `base`, 0 = no match.
+static inline int os_lin_desktop_locale_key_rank(const char *key, const char *base,
+                                                 const OsLinDesktopLocale *loc) {
+    if (!key || !base) return 0;
+    size_t blen = strlen(base);
+    if (strncmp(key, base, blen) != 0) return 0;
+    if (key[blen] == '\0') return 1;
+    if (key[blen] != '[' || !loc || loc->lang_len == 0u) return 0;
+    const char *p = key + blen + 1u;
+    size_t plen = strlen(p);
+    if (plen < 2u || p[plen - 1u] != ']') return 0;
+    plen--;
+    if (memchr(p, ']', plen) != NULL || memchr(p, '[', plen) != NULL) return 0;
+    OsLinDesktopLocale k;
+    if (!os_lin_desktop_locale_parse(p, plen, &k)) return 0;
+    if (k.lang_len != loc->lang_len || memcmp(k.lang, loc->lang, k.lang_len) != 0) return 0;
+    if (k.country_len > 0u &&
+        (k.country_len != loc->country_len || memcmp(k.country, loc->country, k.country_len) != 0)) {
+        return 0;
+    }
+    if (k.mod_len > 0u &&
+        (k.mod_len != loc->mod_len || memcmp(k.mod, loc->mod, k.mod_len) != 0)) {
+        return 0;
+    }
+    if (k.country_len > 0u && k.mod_len > 0u) return 5;
+    if (k.country_len > 0u) return 4;
+    if (k.mod_len > 0u) return 3;
+    return 2;
+}
+
+// Update `dst` (unescaped) when `key` matches `base` or `base[LOCALE]` with strictly
+// higher precedence than `*best_rank` and a non-empty value. Returns true whenever `key`
+// is `base` or starts with `base[`.
+static inline bool os_lin_desktop_pick_localized_value(
+    const char *key, const char *base, const char *val,
+    const OsLinDesktopLocale *loc, int *best_rank, char *dst, size_t dst_sz,
+    bool is_list, char list_sep
+) {
+    if (!key || !base) return false;
+    size_t blen = strlen(base);
+    if (strncmp(key, base, blen) != 0 || (key[blen] != '\0' && key[blen] != '[')) return false;
+    int rank = os_lin_desktop_locale_key_rank(key, base, loc);
+    if (rank > 0 && best_rank && rank > *best_rank && val && val[0]) {
+        (void)os_lin_desktop_unescape_value(val, dst, dst_sz, is_list, list_sep);
+        *best_rank = rank;
+    }
+    return true;
+}
+
+static inline bool os_lin_desktop_pick_localized(
+    const char *key, const char *base, const char *val,
+    const OsLinDesktopLocale *loc, int *best_rank, char *dst, size_t dst_sz
+) {
+    return os_lin_desktop_pick_localized_value(key, base, val, loc, best_rank, dst, dst_sz, false, 0);
+}
+
+static inline bool os_lin_desktop_pick_localized_list(
+    const char *key, const char *base, const char *val,
+    const OsLinDesktopLocale *loc, int *best_rank, char *dst, size_t dst_sz, char list_sep
+) {
+    return os_lin_desktop_pick_localized_value(key, base, val, loc, best_rank, dst, dst_sz, true, list_sep);
 }
 
 // Advance *idx past `env` options and leading NAME=VALUE operands to the wrapped command

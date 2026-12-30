@@ -24,9 +24,14 @@ pub struct PluginState {
     pub tint: ExtTint = ExtTint.Accent
     pub view: plugin.View = .None
     pub flat_items: Vec<plugin.ListItem> = []
+    pub flat_sections: Vec<ListSection> = []
     pub flat_grid: Vec<plugin.GridItem> = []
     pub form_focus: u64 = 0
     pub form_first: u64 = 0
+    pub form_active: bool = false
+    pub form_title: str = ""
+    /// `(id, label, seed)` last supplied by the plugin for each non-secret form field.
+    pub form_seeds: Vec<(str, str, plugin.FieldValue)> = []
     /// Detail pane scroll offset in points, and the list item it belongs to (`view_plugin_detail.blood`).
     pub detail_y: f32 = 0.0
     pub detail_item: str = ""
@@ -48,6 +53,7 @@ pub struct PluginState {
     pub menu_actions: Vec<(str, str)> = []
     pub last_arg: str = ""
     pub last_query: str = ""
+    pub images: PluginImageState = PluginImageState {}
 }
 
 /// Metadata supplied when launching or spawning a WASM plugin.
@@ -93,16 +99,22 @@ priv fn plugin_matches_query(title: str, subtitle: str, keywords: Vec<str>, q_lo
 /// case-insensitive substring filtering when `filter is .Host`.
 priv fn plugin_rebuild_flat(mut ps: PluginState, query: str) {
     ps.flat_items.clear()
+    ps.flat_sections.clear()
     ps.flat_grid.clear()
     let q_low = std.text.lower(std.text.trim(query))
     match ps.view {
         .List(lv) => {
             let host_filter = lv.filter is .Host && q_low.len() > 0
             for sec in lv.sections {
+                let start_row = ps.flat_items.len()
                 for item in sec.items {
                     if !host_filter || plugin_matches_query(item.title, item.subtitle, item.keywords, q_low) {
                         ps.flat_items.push(item.clone())
                     }
+                }
+                let title = std.text.trim(sec.title)
+                if title.len() > 0 && ps.flat_items.len() > start_row {
+                    ps.flat_sections.push(ListSection { start_row, title: doc_label(title) })
                 }
             }
         }
@@ -168,6 +180,15 @@ priv fn plugin_row_count(ps: PluginState) -> u64 {
         .List(_) => ps.flat_items.len()
         .Grid(_) => ps.flat_grid.len()
         _ => 0
+    }
+}
+
+/// Item ID explicitly requested by the active list or grid view, or `""` when unset.
+priv fn plugin_explicit_selected(ps: PluginState) -> str {
+    match ps.view {
+        .List(lv) => lv.selected.clone() ?? ""
+        .Grid(gv) => gv.selected.clone() ?? ""
+        _ => ""
     }
 }
 
@@ -333,47 +354,96 @@ priv fn plugin_find_action(ps: PluginState, action_id: str, item_id: str) -> Opt
     }
 }
 
-/// Sync host-side `form_values` with a newly rendered `FormView`, keeping in-progress user edits
-/// and clearing `form_secrets` whenever the view is no longer a form.
+/// Reset all host-side `FormView` drafts, seeds, focus, and masked secrets.
+priv fn plugin_clear_form(mut ps: PluginState) {
+    ps.form_focus = 0
+    ps.form_first = 0
+    ps.form_active = false
+    ps.form_title = ""
+    ps.form_seeds.clear()
+    ps.form_values.clear()
+    ps.form_secrets.clear()
+}
+
+priv fn plugin_form_seed_matches(ps: PluginState, id: str, label: str, seed: plugin.FieldValue) -> bool {
+    for i: u64 in 0..ps.form_seeds.len() {
+        let entry = ps.form_seeds[i]
+        if entry.0 == id { return entry.1 == label && entry.2 == seed }
+    }
+    false
+}
+
+priv fn plugin_dropdown_has_value(options: Vec<plugin.ChoiceOption>, val: str) -> bool {
+    for opt in options {
+        if opt.value == val { return true }
+    }
+    false
+}
+
+/// Sync host-side `form_values` with a newly rendered `FormView`. Keeps in-progress edits while the
+/// same form updates a field with the same label and plugin-supplied value, and adopts the plugin's
+/// value when the form title, field label, or supplied value changes.
 priv fn plugin_sync_form(mut ps: PluginState) {
-    match ps.view {
-        .Form(fv) => {
-            if fv.fields.len() == 0 {
-                ps.form_focus = 0
-            } else if ps.form_focus >= fv.fields.len() {
-                ps.form_focus = fv.fields.len() - 1
+    let .Form(fv) = ps.view else {
+        plugin_clear_form(mut ps)
+        return ()
+    }
+    let fv_copy = fv.clone()
+    let same_form = ps.form_active && ps.form_title == fv_copy.title
+    if !same_form {
+        ps.form_focus = 0
+        ps.form_first = 0
+        ps.form_secrets.clear()
+    } else if fv_copy.fields.len() == 0 {
+        ps.form_focus = 0
+    } else if ps.form_focus >= fv_copy.fields.len() {
+        ps.form_focus = fv_copy.fields.len() - 1
+    }
+    let next_values: Vec<(str, plugin.FieldValue)> = []
+    let next_seeds: Vec<(str, str, plugin.FieldValue)> = []
+    let next_secrets: Vec<(str, str)> = []
+    for f in fv_copy.fields {
+        match f {
+            .Text { id, label, value, .. } | .TextArea { id, label, value, .. } => {
+                let seed: plugin.FieldValue = .Text(value.clone())
+                let keep = same_form && plugin_form_seed_matches(ps, id, label, seed)
+                let chosen = if keep { plugin_form_get_value(ps, id) ?? seed.clone() } else { seed.clone() }
+                next_values.push((id.clone(), chosen))
+                next_seeds.push((id.clone(), label.clone(), seed))
             }
-            for f in fv.fields {
-                match f {
-                    .Text { id, value, .. } | .TextArea { id, value, .. } => {
-                        if plugin_form_get_value(ps, id) is .None {
-                            ps.form_values.push((id.clone(), .Text(value.clone())))
-                        }
+            .Checkbox { id, label, value, .. } => {
+                let seed: plugin.FieldValue = .Bool(value)
+                let keep = same_form && plugin_form_seed_matches(ps, id, label, seed)
+                let chosen = if keep { plugin_form_get_value(ps, id) ?? seed.clone() } else { seed.clone() }
+                next_values.push((id.clone(), chosen))
+                next_seeds.push((id.clone(), label.clone(), seed))
+            }
+            .Dropdown { id, label, options, value, .. } => {
+                let init = if value.len() > 0 { value.clone() } else if options.len() > 0 { options[0].value.clone() } else { "" }
+                let seed: plugin.FieldValue = .Choice(init.clone())
+                let chosen: plugin.FieldValue = if same_form && plugin_form_seed_matches(ps, id, label, seed) {
+                    match plugin_form_get_value(ps, id) {
+                        .Some(.Choice(cur)) if cur == init || plugin_dropdown_has_value(options, cur) => .Choice(cur)
+                        _ => seed.clone()
                     }
-                    .Checkbox { id, value, .. } => {
-                        if plugin_form_get_value(ps, id) is .None {
-                            ps.form_values.push((id.clone(), .Bool(value)))
-                        }
-                    }
-                    .Dropdown { id, options, value, .. } => {
-                        if plugin_form_get_value(ps, id) is .None {
-                            let init = if value.len() > 0 { value.clone() } else if options.len() > 0 { options[0].value.clone() } else { "" }
-                            ps.form_values.push((id.clone(), .Choice(init)))
-                        }
-                    }
-                    .Secret { .. } => ()
+                } else {
+                    seed.clone()
                 }
+                next_values.push((id.clone(), chosen))
+                next_seeds.push((id.clone(), label.clone(), seed))
             }
-            let fv_copy = fv.clone()
-            plugin_form_ensure_visible(mut ps, fv_copy)
-        }
-        _ => {
-            ps.form_focus = 0
-            ps.form_first = 0
-            ps.form_values.clear()
-            ps.form_secrets.clear()
+            .Secret { id, .. } => if same_form {
+                let sec = plugin_form_get_secret(ps, id)
+                if sec.len() > 0 { next_secrets.push((id.clone(), sec)) }
+            }
         }
     }
+    ps.form_values = move next_values
+    ps.form_seeds = move next_seeds
+    ps.form_secrets = move next_secrets
+    ps.form_title = fv_copy.title.clone()
+    ps.form_active = true
+    plugin_form_ensure_visible(mut ps, fv_copy)
 }
 
 priv fn plugin_form_get_value(ps: PluginState, id: str) -> Option<plugin.FieldValue> {

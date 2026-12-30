@@ -26,6 +26,7 @@ uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_
 
 // Public ABI symbols under test.
 extern uint64_t switchblade_mac_scan_apps(const uint8_t *cache_path, uint64_t cache_len, uint8_t *buf, uint64_t cap);
+extern uint64_t switchblade_mac_running_apps(uint8_t *buf, uint64_t cap);
 extern uint64_t switchblade_mac_open_url(const uint8_t *url, uint64_t url_len);
 extern uint64_t switchblade_mac_open_app_url(const uint8_t *path, uint64_t path_len);
 extern uint64_t switchblade_mac_open_file_with(const uint8_t *file_path, uint64_t file_len, const uint8_t *app_path, uint64_t app_len);
@@ -55,8 +56,19 @@ extern size_t   sb_apps_win_test_cpu_count(void);
 extern void     sb_apps_win_test_hidden_add(HWND h);
 extern bool     sb_apps_win_test_hidden_has(HWND h);
 extern bool     sb_apps_win_test_hidden_remove(HWND h);
+extern void     sb_apps_win_test_hidden_clear_mem(void);
+extern int      sb_apps_win_test_unhide_show_cmd(void);
 extern bool     sb_apps_win_test_assoc_key(const wchar_t *file, wchar_t *out, size_t cap, bool *is_dir);
 extern bool     sb_apps_win_test_resolve_app_paths_exe(const wchar_t *raw, wchar_t *out, size_t cap);
+typedef bool (*SbTestProcQueryFn)(DWORD pid, wchar_t *exe, size_t exe_cap,
+                                  wchar_t *aumid, size_t aumid_cap, void *ctx);
+extern long     sb_apps_win_test_proc_snapshot_calls(void);
+extern bool     sb_apps_win_test_query_proc_image(DWORD pid, wchar_t *exe, size_t exe_cap,
+                                                  wchar_t *aumid, size_t aumid_cap);
+extern size_t   sb_apps_win_test_running_from_pids(const DWORD *pids, size_t npids,
+                                                   const DWORD *cab_pids, size_t ncab,
+                                                   SbTestProcQueryFn query, void *ctx,
+                                                   wchar_t *out_tsv, size_t out_cap);
 
 // watch_win.c test hooks.
 extern size_t ww_test_apps_tsv_cap(void);
@@ -127,6 +139,17 @@ static void test_junk_and_squirrel(const wchar_t *tmp) {
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Repair Foo.lnk", L"C:\\App\\foo.exe", L""));
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Updater.lnk", L"C:\\App\\foo.exe", L""));
     assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Guide.lnk", L"C:\\App\\guide.chm", L""));
+    // #804: keep web apps whose title is or ends with "Docs" while still dropping doc-file targets.
+    const wchar_t *proxy = L"C:\\Program Files\\Google\\Chrome\\Application\\chrome_proxy.exe";
+    const wchar_t *pwa_args = L"--profile-directory=Default --app-id=example";
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Docs.lnk", proxy, pwa_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Google Docs.lnk", proxy, pwa_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Sheets.lnk", proxy, pwa_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Google Sheets.lnk", proxy, pwa_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Slides.lnk", proxy, pwa_args));
+    assert(!sb_apps_win_test_link_is_junk(L"C:\\SM\\Google Slides.lnk", proxy, pwa_args));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Docs.lnk", L"C:\\App\\docs.html", L""));
+    assert(sb_apps_win_test_link_is_junk(L"C:\\SM\\Foo Docs.lnk", L"C:\\App\\docs.chm", L""));
 
     // Squirrel extraction and traversal rejection.
     wchar_t exe[256];
@@ -349,7 +372,23 @@ static void test_cpu_delta_and_hidden_and_assoc(const wchar_t *tmp) {
     assert(sb_apps_win_test_hidden_has(msg));
     assert(sb_apps_win_test_hidden_remove(msg));
     assert(!sb_apps_win_test_hidden_has(msg));
+
+    // #1050: the window property tag survives losing the in-memory list (update or crash),
+    // while untagged windows stay untracked.
+    HWND other = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, GetModuleHandleW(NULL), NULL);
+    assert(other != NULL);
+    sb_apps_win_test_hidden_add(msg);
+    sb_apps_win_test_hidden_clear_mem();
+    assert(sb_apps_win_test_hidden_has(msg));
+    assert(!sb_apps_win_test_hidden_has(other));
+    assert(sb_apps_win_test_hidden_remove(msg));
+    assert(!sb_apps_win_test_hidden_has(msg));
+    assert(!sb_apps_win_test_hidden_remove(msg));
+    DestroyWindow(other);
     DestroyWindow(msg);
+
+    // #1049: unhide must preserve maximized/minimized state without activating.
+    assert(sb_apps_win_test_unhide_show_cmd() == SW_SHOWNA);
 
     // Association keys: directory, dotfile, extensionless, normal extension.
     wchar_t key[64];
@@ -626,6 +665,68 @@ static void test_app_paths_resolve(const wchar_t *tmp) {
     DeleteFileW(notes_exe);
 }
 
+typedef struct {
+    DWORD seen[16];
+    size_t n;
+} MockProcLog;
+
+static bool mock_proc_query(DWORD pid, wchar_t *exe, size_t exe_cap,
+                            wchar_t *aumid, size_t aumid_cap, void *ctx) {
+    MockProcLog *log = (MockProcLog *)ctx;
+    assert(log->n < 16u);
+    log->seen[log->n++] = pid;
+    (void)exe_cap;
+    (void)aumid_cap;
+    switch (pid) {
+    case 100u:
+        wcscpy(exe, L"C:\\Program Files\\WindowsApps\\Calc\\CalculatorApp.exe");
+        wcscpy(aumid, L"Microsoft.WindowsCalculator_8wekyb3d8bbwe!App");
+        return true;
+    case 200u:
+        wcscpy(exe, L"C:\\Windows\\System32\\ApplicationFrameHost.exe");
+        return true;
+    case 300u:
+    case 400u:
+        wcscpy(exe, L"C:\\Windows\\explorer.exe");
+        return true;
+    default:
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return false;
+    }
+}
+
+static void test_running_apps_queries_only_windowed_pids(void) {
+    const DWORD pids[] = { 100u, 200u, 100u, 0u, 300u, 400u, 500u, 300u };
+    const DWORD cabs[] = { 400u };
+    MockProcLog log = {0};
+    wchar_t out[1024] = {0};
+    size_t n = sb_apps_win_test_running_from_pids(
+        pids, sizeof(pids) / sizeof(pids[0]),
+        cabs, sizeof(cabs) / sizeof(cabs[0]),
+        mock_proc_query, &log, out, 1024u);
+
+    // Each unique non-zero windowed PID is queried once; unrelated PIDs are never opened.
+    assert(log.n == 5u);
+    assert(log.seen[0] == 100u && log.seen[1] == 200u && log.seen[2] == 300u
+           && log.seen[3] == 400u && log.seen[4] == 500u);
+    assert(n == 2u);
+    const wchar_t *want =
+        L"c:\\program files\\windowsapps\\calc\\calculatorapp.exe\t"
+        L"microsoft.windowscalculator_8wekyb3d8bbwe!app\n"
+        L"c:\\windows\\explorer.exe\t\n";
+    assert(wcscmp(out, want) == 0);
+
+    wchar_t self_exe[MAX_PATH] = {0};
+    wchar_t self_aumid[256] = {0};
+    assert(sb_apps_win_test_query_proc_image(GetCurrentProcessId(), self_exe, MAX_PATH, self_aumid, 256u));
+    assert(self_exe[0] != 0);
+
+    long before = sb_apps_win_test_proc_snapshot_calls();
+    uint8_t buf[4096];
+    (void)switchblade_mac_running_apps(buf, sizeof(buf));
+    assert(sb_apps_win_test_proc_snapshot_calls() == before);
+}
+
 int main(void) {
     wchar_t base[MAX_PATH], tmp[MAX_PATH];
     DWORD bn = GetTempPathW(MAX_PATH, base);
@@ -640,6 +741,7 @@ int main(void) {
     test_uninstall_split(tmp);
     test_app_paths_resolve(tmp);
     test_cpu_delta_and_hidden_and_assoc(tmp);
+    test_running_apps_queries_only_windowed_pids();
     test_scan_apps_contract(tmp);
     test_watch_win(tmp);
 

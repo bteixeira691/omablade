@@ -36,6 +36,8 @@ pub struct UsageStore {
     pub affs: Vec<QueryAffinity>
     pub stat_keys: Map<str, Vec<u64>>
     pub aff_keys: Map<str, Vec<u64>>
+    /// True when an existing `usage.tsv` could not be read (blocks saves until reloaded).
+    pub read_failed: bool = false
 }
 
 pub fn UsageStore.new() -> UsageStore {

@@ -264,17 +264,58 @@ test "a click on a hotkey row opens its recorder, and the footer's Change Hotkey
     }
 }
 
-test "Linux shows the Hotkeys tab and custom hotkey rows without a Summon Hotkey conflict" {
+test "Linux shows the Hotkeys tab and reports Summon Hotkey conflicts only when summon is bound" {
     let st = hk_launcher()
     st.platform = Platform.Linux
+    st.panel.active_hotkey_registered = true
     st.overrides.hotkeys.push(hk("cmd:emoji", 49, MOD_ALT, "⌥Space"))
     let secs = settings_sections_for(Platform.Linux)
     assert secs.len() == 9 && secs[3] == SettingsSection.Hotkeys
     let rows = settings_hotkey_rows(st)
-    assert rows.len() == 3 && rows.any(|r: HotkeyListRow| -> bool { r.key == "cmd:emoji" && r.conflict == "" })
+    assert rows.len() == 3 && rows.any(|r: HotkeyListRow| -> bool { r.key == "cmd:emoji" && r.conflict == SUMMON_HOTKEY_TITLE })
     assert hotkey_item_title(st.catalog.cmds, "app:/usr/share/applications/org.gnome.Calculator.desktop") == "org.gnome.Calculator"
-    assert settings_summon_conflict(st) == ""
+    assert settings_summon_conflict(st) == "Emoji"
     assert settings_effective_tab(SettingsSection.Hotkeys, Platform.Linux) == SettingsSection.Hotkeys
+
+    // When summon is unbound (e.g. compositor-managed), no summon conflict is reported.
+    st.panel.active_hotkey_registered = false
+    let unbound_rows = settings_hotkey_rows(st)
+    assert unbound_rows.any(|r: HotkeyListRow| -> bool { r.key == "cmd:emoji" && r.conflict == "" })
+    assert settings_summon_conflict(st) == ""
+}
+
+test "Linux command recorder rejects the active summon shortcut and allows free chords (#713)" {
+    provide { std.sys.Host, AppTest } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        vs.linux_keys = true
+        let st = hk_launcher()
+        st.platform = Platform.Linux
+        st.catalog.cmds = builtin_commands_for(Platform.Linux)
+        st.panel.active_summon_hotkey = SummonHotkey.OptSpace
+        st.panel.active_hotkey_registered = true
+
+        app_open_hotkey_recorder(mut st, host, "cmd:emoji", "Emoji")
+        hk_key(mut st, mut vs, host, ' ', 49, MOD_ALT, 100)
+        assert st.overlay.actions.recording()
+        assert st.overlay.actions.rec.note == "Reserved for Summon Switchblade"
+        assert st.overlay.actions.rec.pending is .None
+        assert !hk_has_key(st, "cmd:emoji")
+        assert st.panel.active_summon_hotkey == SummonHotkey.OptSpace && st.panel.active_hotkey_registered
+
+        // A free chord (Ctrl+Alt+E) binds normally and clears without affecting Summon.
+        hk_key(mut st, mut vs, host, 'e', 14, MOD_CMD | MOD_ALT, 110)
+        assert !st.overlay.actions.open && hk_has_key(st, "cmd:emoji")
+        app_clear_hotkey(mut st, mut vs, host, "cmd:emoji", "Emoji", 120)
+        assert !hk_has_key(st, "cmd:emoji")
+        assert st.panel.active_summon_hotkey == SummonHotkey.OptSpace && st.panel.active_hotkey_registered
+
+        // When summon is not registered, the recorder does not reserve its chord.
+        st.panel.active_hotkey_registered = false
+        app_open_hotkey_recorder(mut st, host, "cmd:emoji", "Emoji")
+        hk_key(mut st, mut vs, host, ' ', 49, MOD_ALT, 130)
+        assert !st.overlay.actions.open && hk_has_key(st, "cmd:emoji")
+    }
 }
 
 test "Windows Hotkeys switches chords without Spotlight and keeps the old binding on a custom collision" {
@@ -405,6 +446,7 @@ priv layer Input.CmdOnly: Input {
     fn unregister_hotkey(host: HostHandle, hotkey_id: u64) { let _ = host; let _ = hotkey_id }
     fn register_summon_hotkey(host: HostHandle, keycode: u64, mods: u32) -> bool { let _ = host; let _ = keycode; mods == MOD_CMD }
     fn unregister_summon_hotkey(host: HostHandle) { let _ = host }
+    fn read_summon_hotkey(host: HostHandle) -> str { let _ = host; "" }
     fn hotkey_recorder(host: HostHandle, enabled: bool) { let _ = host; let _ = enabled }
     fn hyperkey_read_mapping(host: HostHandle) -> str { let _ = host; "" }
     fn hyperkey_set(host: HostHandle, c: HyperkeyConfig, remap: HyperkeyRemap, marker: str, poll: bool) -> HyperkeyStatus { let _ = host; let _ = c; let _ = remap; let _ = marker; let _ = poll; HyperkeyStatus.Off }

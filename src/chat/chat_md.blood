@@ -20,6 +20,7 @@ priv const CHAT_CHIP_PAD: f32 = 4.0
 priv const CHAT_LIST_X: f32 = 4.0
 priv const CHAT_BULLET_W: f32 = 12.0
 priv const CHAT_LIST_NUM_W: f32 = 18.0
+priv const CHAT_LIST_NUM_GAP: f32 = 5.5
 priv const CHAT_LIST_LEVEL_W: f32 = 16.0
 priv const CHAT_MONO_ADV: f32 = 7.42
 priv const CHAT_MAX_SPAN_BYTES: u64 = 80
@@ -138,7 +139,7 @@ priv struct ChatLayoutCx {
     l_fence_header: bool = false
     l_fence_lang: str = ""
     pending_gap: bool = false
-    fence_open: bool = false
+    fence_open: Option<MdFence> = .None
     fence_lang: str = ""
     fence_dialect: SyntaxDialect = SyntaxDialect.Generic
     fence_in_block: bool = false
@@ -253,11 +254,15 @@ priv fn cx_put_hard(mut cx: ChatLayoutCx, word: str, style: ChatRunStyle) {
         let step: u64 = std.text.scalar_len(word.byte(at))
         let nx: u64 = if step == 0 || at + step > word.len() { at + 1 } else { at + step }
         let cw: f32 = chat_approx_width(word[at..nx], style.weight)
-        if at > start && (cx.x + piece_w + cw > cx.right || nx - start > CHAT_MAX_SPAN_BYTES) {
+        let overflow = cx.x + piece_w + cw > cx.right
+        if at > start && (overflow || nx - start > CHAT_MAX_SPAN_BYTES) {
             cx_put(mut cx, word[start..at].clone(), piece_w, style)
-            cx_flush_line(mut cx)
+            if overflow { cx_flush_line(mut cx) }
             start = at
             piece_w = 0.0
+        }
+        if cx.x + piece_w + cw > cx.right && cx.x > cx.indent + 0.5 {
+            cx_flush_line(mut cx)
         }
         piece_w = piece_w + cw
         at = nx
@@ -321,13 +326,19 @@ priv fn cx_fence_code_line_expanded(mut cx: ChatLayoutCx, line: str) {
         cx_flush_line(mut cx)
     } else {
         let spans: Vec<SyntaxSpan> = syntax_tokenize_line(line, cx.fence_dialect, mut cx.fence_in_block)
+        let max_w: f32 = std.num.max(cx.right - CHAT_FENCE_PAD_X * 2.0, 0.0)
         let at: u64 = 0
         while at < line.len() {
             let start: u64 = at
             let cols: u64 = 0
+            let row_w: f32 = 0.0
             while at < line.len() && cols < CHAT_CODE_COLS {
                 let step: u64 = std.text.scalar_len(line.byte(at))
-                at = if step == 0 || at + step > line.len() { at + 1 } else { at + step }
+                let nx: u64 = if step == 0 || at + step > line.len() { at + 1 } else { at + step }
+                let cw: f32 = chat_approx_width(line[at..nx], 4)
+                if at > start && row_w + cw > max_w { break () }
+                row_w = row_w + cw
+                at = nx
                 cols = cols + 1
             }
             cx_put_code_slice(mut cx, line, spans, start, at)
@@ -338,9 +349,9 @@ priv fn cx_fence_code_line_expanded(mut cx: ChatLayoutCx, line: str) {
     cx.x = 0.0
 }
 
-priv fn cx_fence_open(mut cx: ChatLayoutCx, lang: str) {
+priv fn cx_fence_open(mut cx: ChatLayoutCx, fence: MdFence, lang: str) {
     cx_begin_block(mut cx, 0.0)
-    cx.fence_open = true
+    cx.fence_open = .Some(fence)
     cx.fence_lang = lang.clone()
     cx.fence_dialect = syntax_from_fence_lang(lang)
     cx.fence_in_block = false
@@ -364,7 +375,7 @@ priv fn cx_fence_close(mut cx: ChatLayoutCx) {
     })
     cx.y = cx.y + CHAT_FENCE_BOT_PAD
     cx.fence_count = cx.fence_count + 1
-    cx.fence_open = false
+    cx.fence_open = .None
     cx.fence_lang = ""
     cx.fence_dialect = SyntaxDialect.Generic
     cx.fence_in_block = false
@@ -404,14 +415,19 @@ priv fn cx_md_para(mut cx: ChatLayoutCx, indent: f32, body: str, base: ChatRunSt
 
 priv fn cx_md_line(mut cx: ChatLayoutCx, src: str) {
     let line: str = strip_cr(src)
-    let block = md_block(line)
-    if cx.fence_open && !(block is .Fence { .. }) {
-        cx.fence_parts.push(line.clone())
-        cx_fence_code_line(mut cx, line)
+    if cx.fence_open is .Some(open) {
+        if md_fence_closes(open, line) {
+            cx_fence_close(mut cx)
+        } else {
+            let code = md_strip_fence_indent(line, open.indent)
+            cx.fence_parts.push(code.clone())
+            cx_fence_code_line(mut cx, code)
+        }
         return ()
     }
+    let block = md_block(line)
     match block {
-        .Fence { lang } => if cx.fence_open { cx_fence_close(mut cx) } else { cx_fence_open(mut cx, lang) }
+        .Fence { fence, lang } => cx_fence_open(mut cx, fence, lang)
         .Blank | .Rule => if cx.lines.len() > 0 && !cx.at_answer_start { cx.pending_gap = true }
         _ => cx_md_block(mut cx, block)
     }
@@ -422,7 +438,7 @@ priv fn cx_md_block(mut cx: ChatLayoutCx, block: MdBlock) {
     match block {
         .Heading { text, .. } => cx_md_heading(mut cx, text)
         .Bullet { level, text } => cx_md_list_item(mut cx, cx_list_x(level), "•", text, CHAT_BULLET_W)
-        .Ordered { level, marker, text } => cx_md_list_item(mut cx, cx_list_x(level), marker, text, CHAT_LIST_NUM_W)
+        .Ordered { level, marker, text } => cx_md_list_item(mut cx, cx_list_x(level), marker, text, std.num.max(chat_approx_width(marker, 0) + CHAT_LIST_NUM_GAP, CHAT_LIST_NUM_W))
         .Quote { text } => cx_md_para(mut cx, CHAT_FENCE_PAD_X, text, chat_style_quiet())
         .Para { text } => cx_md_para(mut cx, 0.0, text, chat_style_body())
         .Fence { .. } | .Blank | .Rule => ()
@@ -443,10 +459,17 @@ priv fn cx_layout_turn(mut cx: ChatLayoutCx, turn: ChatTurn, idx: u32) {
         cx_put_text(mut cx, turn.context_label, chat_style_quiet())
         cx_end_block(mut cx)
     }
-    for ul in std.text.split(turn.user_prompt, "\n") {
+    if turn.attachments.len() > 0 {
         cx_begin_block(mut cx, CHAT_CARD_PAD_X)
-        cx_put_text(mut cx, std.text.trim(ul), chat_style_strong())
+        cx_put_text(mut cx, chat_attachments_badge_label(turn.attachments), chat_style_quiet())
         cx_end_block(mut cx)
+    }
+    if turn.user_prompt.len() > 0 {
+        for ul in std.text.split(turn.user_prompt, "\n") {
+            cx_begin_block(mut cx, CHAT_CARD_PAD_X)
+            cx_put_text(mut cx, std.text.trim(ul), chat_style_strong())
+            cx_end_block(mut cx)
+        }
     }
     cx.y = cx.y + CHAT_CARD_PAD_Y
     cx.cards.push(ChatUserCard { turn_idx: idx, top_y: card_top, bot_y: cx.y })
@@ -458,7 +481,7 @@ priv fn cx_layout_turn(mut cx: ChatLayoutCx, turn: ChatTurn, idx: u32) {
         for ml in std.text.split(turn.raw_md, "\n") {
             cx_md_line(mut cx, ml)
         }
-        if cx.fence_open { cx_fence_close(mut cx) }
+        if cx.fence_open is .Some(_) { cx_fence_close(mut cx) }
     }
     cx.pending_gap = false
 }

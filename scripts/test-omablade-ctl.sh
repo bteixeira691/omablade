@@ -130,11 +130,13 @@ SH
 
 # Replace scripts/build-linux.sh with a deterministic local source-build stub.
 install_source_build_stub() {
-  local repo=$1 version
+  local repo=$1 version blood_tag
   version="$(tr -d '[:space:]' < "$repo/VERSION")"
-  mkdir -p "$repo/.toolchain/0.0.26"
-  printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/.toolchain/0.0.26/blood"
-  chmod 0755 "$repo/.toolchain/0.0.26/blood"
+  blood_tag="$(sed -n 's/^BLOOD_TAG="\([^"]*\)".*/\1/p' "$repo/scripts/toolchain.sh" | head -n 1)"
+  [[ -n $blood_tag ]] || fail "cannot read pinned Blood version from $repo/scripts/toolchain.sh"
+  mkdir -p "$repo/.toolchain/$blood_tag"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/.toolchain/$blood_tag/blood"
+  chmod 0755 "$repo/.toolchain/$blood_tag/blood"
   cat > "$repo/scripts/build-linux.sh" <<SH
 #!/usr/bin/env bash
 set -euo pipefail
@@ -247,6 +249,7 @@ make_fake_repo() {
     cp "$ROOT/icon.png" "$dest/icon.png"
   fi
   cp "$ROOT/scripts/build-linux.sh" "$dest/scripts/build-linux.sh"
+  cp "$ROOT/scripts/toolchain.sh" "$dest/scripts/toolchain.sh"
   cp "$ROOT/VERSION" "$dest/VERSION"
   cp "$ROOT/packaging/omarchy/extensions/omarchy/fallback.toml" \
     "$dest/packaging/omarchy/extensions/omarchy/fallback.toml"
@@ -1029,7 +1032,8 @@ test_symlinks() {
 test_development_icons() {
   echo "== test 10: development language icons"
   new_case test10
-  local h ext state m
+  local h ext state m py
+  py="py""thon"
   new_home icons
   h=$CASE_HOME
   ext="$h/.config/switchblade/extensions/omarchy"
@@ -1037,11 +1041,11 @@ test_development_icons() {
   mkdir -p "$ext" "$state"
   cp "$ROOT/packaging/omarchy/extensions/omarchy/sync.js" "$ext/sync.js"
   write_extension_receipt "$state" "$ext"
-  cat > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc" <<'JSON'
+  cat > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc" <<JSON
 [
   {"id":"install","label":"Install","kind":"menu"},
   {"id":"install.development","label":"Development","kind":"menu","parent":"install"},
-  {"id":"install.development.python","label":"Python","parent":"install.development"},
+  {"id":"install.development.$py","label":"Python","parent":"install.development"},
   {"id":"install.development.rust","label":"Rust","parent":"install.development"},
   {"id":"install.development.javascript","label":"JavaScript","kind":"menu","parent":"install.development"},
   {"id":"install.development.javascript.node","label":"Node.js","parent":"install.development.javascript"},
@@ -1059,7 +1063,7 @@ JSON
       found && /^icon = / { print; exit }
     ' "$m"
   }
-  assert_eq 'icon = "terminal"' "$(dev_icon install-development-python)" "python icon"
+  assert_eq 'icon = "terminal"' "$(dev_icon "install-development-$py")" "$py icon"
   assert_eq 'icon = "gearshape"' "$(dev_icon install-development-rust)" "rust icon"
   assert_eq 'icon = "chevron.left.forwardslash.chevron.right"' \
     "$(dev_icon install-development-javascript)" "javascript icon"

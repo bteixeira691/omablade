@@ -41,24 +41,28 @@ uint64_t switchblade_mac_write_private_file(const uint8_t *path, uint64_t path_l
         NSString *dir = [full stringByDeletingLastPathComponent];
         if (dir.length > 0) {
             NSFileManager *fm = [NSFileManager defaultManager];
-            BOOL dir_existed = [fm fileExistsAtPath:dir];
-            NSError *err = nil;
-            [fm createDirectoryAtPath:dir
-          withIntermediateDirectories:YES
-                           attributes:@{ NSFilePosixPermissions: @(0700) }
-                                error:&err];
-            if (!dir_existed) chmod(dir.fileSystemRepresentation, 0700);
+            BOOL is_dir = NO;
+            BOOL dir_existed = [fm fileExistsAtPath:dir isDirectory:&is_dir];
+            if (dir_existed && !is_dir) return 0;
+            if (!dir_existed) {
+                NSError *err = nil;
+                if (![fm createDirectoryAtPath:dir
+                   withIntermediateDirectories:YES
+                                    attributes:@{ NSFilePosixPermissions: @(0700) }
+                                         error:&err]) return 0;
+                if (chmod(dir.fileSystemRepresentation, 0700) != 0) return 0;
+            }
         }
         char tmp[PATH_MAX + 32];
         int fd = -1;
         for (int attempt = 0; attempt < 4; attempt++) {
             int tn = snprintf(tmp, sizeof(tmp), "%s.tmp.%d.%08x", dst, (int)getpid(), arc4random());
             if (tn <= 0 || (size_t)tn >= sizeof(tmp)) return 0;
-            fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
+            fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
             if (fd >= 0 || errno != EEXIST) break;
         }
         if (fd < 0) return 0;
-        (void)fchmod(fd, 0600);
+        if (fchmod(fd, 0600) != 0) { close(fd); unlink(tmp); return 0; }
         uint64_t off = 0;
         bool ok = true;
         while (off < data_len) {
@@ -67,6 +71,7 @@ uint64_t switchblade_mac_write_private_file(const uint8_t *path, uint64_t path_l
             if (wr <= 0) { ok = false; break; }
             off += (uint64_t)wr;
         }
+        while (ok && fsync(fd) != 0) { if (errno != EINTR) ok = false; }
         if (close(fd) != 0) ok = false;
         if (!ok || rename(tmp, dst) != 0) {
             unlink(tmp);
@@ -750,7 +755,7 @@ uint64_t switchblade_mac_should_reduce_motion(void) {
     return [NSWorkspace sharedWorkspace].accessibilityDisplayShouldReduceMotion ? 1uLL : 0uLL;
 }
 
-// Language & Region: the Temperature setting ("Fahrenheit"/"Celsius") when set, and the region.
+// Language & Region: temperature pref ("F"/"C"/"-"), region, locale identifier, and clock ("24"/"12"/"-").
 uint64_t switchblade_mac_weather_locale(uint8_t *buf, uint64_t cap) {
     if (!buf || cap == 0) return 0;
     @autoreleasepool {
@@ -758,9 +763,15 @@ uint64_t switchblade_mac_weather_locale(uint8_t *buf, uint64_t cap) {
         const char *pref = "-";
         if ([unit isEqualToString:@"Fahrenheit"]) pref = "F";
         else if ([unit isEqualToString:@"Celsius"]) pref = "C";
-        id region = [[NSLocale currentLocale] objectForKey:NSLocaleCountryCode];
+        NSLocale *cur = [NSLocale currentLocale];
+        id region = [cur objectForKey:NSLocaleCountryCode];
         const char *rc = [region isKindOfClass:[NSString class]] ? [(NSString *)region UTF8String] : "";
-        int n = snprintf((char *)buf, (size_t)cap, "%s\t%s", pref, rc ? rc : "");
+        const char *lc = cur.localeIdentifier ? [cur.localeIdentifier UTF8String] : "";
+        NSString *jfmt = [NSDateFormatter dateFormatFromTemplate:@"j" options:0 locale:cur];
+        const char *clk = "-";
+        if (jfmt && ([jfmt rangeOfString:@"H"].location != NSNotFound || [jfmt rangeOfString:@"k"].location != NSNotFound)) clk = "24";
+        else if (jfmt && ([jfmt rangeOfString:@"h"].location != NSNotFound || [jfmt rangeOfString:@"K"].location != NSNotFound)) clk = "12";
+        int n = snprintf((char *)buf, (size_t)cap, "%s\t%s\t%s\t%s", pref, rc ? rc : "", lc ? lc : "", clk);
         if (n <= 0) return 0;
         return (uint64_t)n < cap ? (uint64_t)n : cap - 1;
     }

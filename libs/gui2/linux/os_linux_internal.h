@@ -51,6 +51,7 @@ bool     os_lin_spawn_detached_exec(const char *exact_path, char *const argv[], 
 bool     os_lin_spawn_detached_exec_env(const char *exact_path, char *const argv[], const char *work_dir, bool in_terminal, size_t argc, bool scrub_env, const char *env_arg, const char *env_sel);
 size_t   os_lin_sysmon_stat_from(const char *path, char *buf, size_t cap);
 size_t   os_lin_sysmon_battery_from(const char *root, char *buf, size_t cap);
+size_t   os_lin_sysmon_net_from(const char *proc_net_dev, const char *sys_net_root, char *buf, size_t cap);
 uint32_t os_lin_proc_cpu_x10_from(const char *proc_root, uint64_t pid, uint64_t now_ns);
 uint32_t os_lin_proc_cpu_x10(uint64_t pid, uint64_t now_ns);
 bool     os_lin_active_app(char *id_out, size_t id_sz, char *name_out, size_t name_sz);
@@ -74,6 +75,7 @@ typedef struct {
 
 typedef struct {
     char exe_base[128];
+    char exe_path[256]; // /proc/<pid>/exe (trailing bytes if longer) for launcher alias matching
     char comm[32];
     char cmd_base[128]; // full basename resolved from /proc/<pid>/cmdline when comm is 15 bytes
     char flatpak_id[128];

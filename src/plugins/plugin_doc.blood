@@ -246,13 +246,13 @@ priv fn doc_md_spans(cx: DocCx, text: str, base: DocStyle) -> Vec<DocSpan> {
 priv fn doc_put_code_line(mut cx: DocCx, line: str, dialect: SyntaxDialect, mut in_block: bool, cols: u64) needs { TextMeasure } {
     let src = std.text.replace(line, "\t", "    ")
     let toks = syntax_tokenize_line(src, dialect, mut in_block)
+    let max_w = std.num.max(cx.w - DOC_CODE_PAD_X * 2.0, 1.0)
     let at: u64 = 0
     loop {
-        let end = at
-        let n: u64 = 0
-        while end < src.len() && n < cols {
-            end = std.num.min(end + std.num.max(std.text.scalar_len(src.byte(end)), 1), src.len())
-            n += 1
+        let end = if at < src.len() {
+            clip_fit_wrap_cut(src, at, cols, max_w, TYPE_MICRO, 4)
+        } else {
+            at
         }
         let x = cx.x + DOC_CODE_PAD_X
         for tk in toks {
@@ -297,24 +297,25 @@ priv fn doc_put_markdown(mut cx: DocCx, md: str, title: str) needs { TextMeasure
     let body = DocStyle { size: TYPE_BODY }
     let started = false
     let gap: f32 = 0.0
-    let fence_top: Option<f32> = .None
+    let fence_open: Option<(f32, MdFence)> = .None
     let dialect = SyntaxDialect.Generic
     let in_block = false
     let cols = std.num.max(((cx.w - DOC_CODE_PAD_X * 2.0) / std.num.max(view_text_w("0", TYPE_MICRO, 4), 1.0)).to_u64(), 8)
     for raw in std.text.split(src, "\n") {
         if cx.lines >= DOC_MAX_LINES { break () }
         let line = strip_cr(raw)
-        let block = md_block(line)
-        if fence_top is .Some(top) {
-            if block is .Fence { .. } {
+        if fence_open is .Some((top, open)) {
+            if md_fence_closes(open, line) {
                 doc_put_code_surface(mut cx, top)
-                fence_top = .None
+                fence_open = .None
                 gap = DOC_PARA_GAP
             } else {
-                doc_put_code_line(mut cx, line, dialect, mut in_block, cols)
+                let code = md_strip_fence_indent(line, open.indent)
+                doc_put_code_line(mut cx, code, dialect, mut in_block, cols)
             }
             continue
         }
+        let block = md_block(line)
         if block is .Blank {
             if started { gap = std.num.max(gap, DOC_PARA_GAP) }
             continue
@@ -325,9 +326,9 @@ priv fn doc_put_markdown(mut cx: DocCx, md: str, title: str) needs { TextMeasure
         gap = 0.0
         started = true
         match block {
-            .Fence { lang } => {
+            .Fence { fence, lang } => {
                 if cx.lines > 0 && gap == 0.0 { cx.y += 2.0 }
-                fence_top = .Some(cx.y)
+                fence_open = .Some((cx.y, fence))
                 dialect = syntax_from_fence_lang(lang)
                 in_block = false
                 cx.y += DOC_CODE_PAD_Y
@@ -364,7 +365,7 @@ priv fn doc_put_markdown(mut cx: DocCx, md: str, title: str) needs { TextMeasure
             .Blank => ()
         }
     }
-    if fence_top is .Some(top) { doc_put_code_surface(mut cx, top) }
+    if fence_open is .Some((top, _)) { doc_put_code_surface(mut cx, top) }
 }
 
 /// A list marker at `x0` with its text hanging `marker_w` to the right.

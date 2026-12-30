@@ -41,6 +41,20 @@ test "network rates sum counted interfaces matched by name and ignore loopback, 
     assert sysmon_net_counted("lo-lan") && sysmon_net_counted("lo2-desk")
     assert !sysmon_net_counted("lo") && !sysmon_net_counted("lo0") && !sysmon_net_counted("lo12") && !sysmon_net_counted("lo:0") && !sysmon_net_counted("lo0:1")
     assert !sysmon_net_counted("utun3") && !sysmon_net_counted("docker0") && !sysmon_net_counted("")
+    assert !sysmon_net_counted("bond0") && !sysmon_net_counted("bond12") && !sysmon_net_counted("bond0:1")
+    assert sysmon_net_counted("bond") && sysmon_net_counted("bondi") && sysmon_net_counted("bond-lan") && sysmon_net_counted("bond0-desk")
+}
+
+test "Linux bond master and members count one traffic stream while independent links both count" {
+    let s = SysMonState {}
+    SysMonState.apply(mut s, parse_sysmon_sample("SYSMON_LINUX_V1\t1000000000\nNETDEV\t eth0: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\nNETDEV\t eth1: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nNETDEV\tbond0: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n") ?? SysMonSample {})
+    SysMonState.apply(mut s, parse_sysmon_sample("SYSMON_LINUX_V1\t2000000000\nNETDEV\t eth0: 1001000 1001 0 0 0 0 0 0 250500 501 0 0 0 0 0 0\nNETDEV\t eth1: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\nNETDEV\tbond0: 1001000 1001 0 0 0 0 0 0 250500 501 0 0 0 0 0 0\n") ?? SysMonSample {})
+    assert sysmon_summary(s) == "CPU: —\nMemory: —\nDisk: —\nBattery: No battery\nNetwork: ↓ 1.0 MB/s ↑ 250 KB/s"
+
+    let dual = SysMonState {}
+    SysMonState.apply(mut dual, parse_sysmon_sample("SYSMON_LINUX_V1\t1000000000\nNETDEV\t eth0: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\nNETDEV\t eth1: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n") ?? SysMonSample {})
+    SysMonState.apply(mut dual, parse_sysmon_sample("SYSMON_LINUX_V1\t2000000000\nNETDEV\t eth0: 1001000 1001 0 0 0 0 0 0 250500 501 0 0 0 0 0 0\nNETDEV\t eth1: 1001000 1001 0 0 0 0 0 0 250500 501 0 0 0 0 0 0\n") ?? SysMonSample {})
+    assert sysmon_summary(dual) == "CPU: —\nMemory: —\nDisk: —\nBattery: No battery\nNetwork: ↓ 2.0 MB/s ↑ 500 KB/s"
 }
 
 test "SYSMON_V1 counts an adapter alias starting with lo identically to Ethernet while excluding loopback" {
@@ -210,6 +224,27 @@ test "Linux battery files give charge, health, cycles and time left from energy 
     assert full.bat.state is BatState.Charged && full.bat.pct == 100
     let none = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tac_online\t1\n") ?? SysMonSample {}
     assert none.bat.state is BatState.Absent
+}
+
+test "Linux battery keeps time remaining for negative discharge current and rejects zero or malformed rates" {
+    let neg = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tstatus\tDischarging\nPSU\tcapacity\t50\nPSU\tcharge_now\t2000000\nPSU\tcharge_full\t4000000\nPSU\tcurrent_now\t-1000000\n") ?? SysMonSample {}
+    assert neg.bat.state is BatState.Discharging && neg.bat.pct == 50 && neg.bat.time_min == 120
+    let neg_stat = sysmon_battery(neg.bat)
+    assert neg_stat.value == "50%" && neg_stat.note == "2h 0m left"
+
+    let pos = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tstatus\tDischarging\nPSU\tcapacity\t50\nPSU\tcharge_now\t2000000\nPSU\tcharge_full\t4000000\nPSU\tcurrent_now\t1000000\n") ?? SysMonSample {}
+    assert pos.bat.state is BatState.Discharging && pos.bat.pct == 50 && pos.bat.time_min == 120
+
+    let missing = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tstatus\tDischarging\nPSU\tcapacity\t50\nPSU\tcharge_now\t2000000\nPSU\tcharge_full\t4000000\n") ?? SysMonSample {}
+    assert missing.bat.time_min == -1
+
+    for bad in ["0", "-0", "-", "--1000000", "-abc", "-3000000000"] {
+        let s = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tstatus\tDischarging\nPSU\tcapacity\t50\nPSU\tcharge_now\t2000000\nPSU\tcharge_full\t4000000\nPSU\tcurrent_now\t$bad\n") ?? SysMonSample {}
+        assert s.bat.time_min == -1
+    }
+
+    let neg_cap = parse_sysmon_sample("SYSMON_LINUX_V1\t1\nPSU\tstatus\tDischarging\nPSU\tcapacity\t-5\n") ?? SysMonSample {}
+    assert neg_cap.bat.pct == -1
 }
 
 test "formatters print percents, binary memory, decimal disk and link rates, and durations" {

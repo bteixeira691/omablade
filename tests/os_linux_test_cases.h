@@ -134,6 +134,22 @@ static void test_clip_mime_and_recopy(const char *root) {
     sleep_ms(140);
     CHECK(switchblade_mac_clipboard_poll(1, buf, sizeof(buf)) == 0u);
 
+    // Truncated TARGETS (>= 4096 bytes) fails closed so a trailing concealment marker is never missed.
+    {
+        char big_types[4300];
+        size_t pos = (size_t)snprintf(big_types, sizeof(big_types), "text/plain\n");
+        while (pos + 40u < 4160u) {
+            pos += (size_t)snprintf(big_types + pos, sizeof(big_types) - pos, "application/x-pad-target-0123456789\n");
+        }
+        snprintf(big_types + pos, sizeof(big_types) - pos, "x-kde-passwordManagerHint\n");
+        setenv("SB_TYPES", big_types, 1);
+        setenv("SB_TEXT", "hidden-secret", 1);
+        unlink(logp);
+        sleep_ms(140);
+        CHECK(switchblade_mac_clipboard_poll(1, buf, sizeof(buf)) == 0u);
+        CHECK(read_file_str(logp, logbuf, sizeof(logbuf)) == 0u);
+    }
+
     unsetenv("SB_TYPES");
     unsetenv("SB_TEXT");
     unsetenv("SB_PNG");
@@ -155,6 +171,7 @@ static void test_color_picker(const char *root) {
              "#!/bin/sh\nprintf 'hp:%%s\\n' \"$*\" >> '%s'\n"
              "if [ -n \"$SB_HP_OK\" ]; then echo '#112233'; exit 0; fi\n"
              "if [ -n \"$SB_HP_CANCEL\" ]; then exit 0; fi\n"
+             "if [ -n \"$SB_HP_CANCEL_2\" ]; then exit 2; fi\n"
              "exit 1\n", logp);
     write_script(bin, "hyprpicker", script);
     snprintf(script, sizeof(script),
@@ -169,6 +186,7 @@ static void test_color_picker(const char *root) {
     unsetenv("XDG_CURRENT_DESKTOP");
     unsetenv("SB_HP_OK");
     unsetenv("SB_HP_CANCEL");
+    unsetenv("SB_HP_CANCEL_2");
     unsetenv("SB_ZN_CANCEL");
 
     int32_t menu = 0, val = 0;
@@ -219,7 +237,7 @@ static void test_color_picker(const char *root) {
     CHECK(read_file_str(logp, logbuf, sizeof(logbuf)) > 0 && strcmp(logbuf, "hp:\n") == 0);
     unsetenv("SB_HP_OK");
 
-    // Hyprland user cancel (exit 0, empty stdout): does NOT fall through to zenity.
+    // Hyprland user cancel (exit 0, empty stdout, hyprpicker <= 0.4.5): does NOT fall through to zenity.
     setenv("SB_HP_CANCEL", "1", 1);
     unlink(logp);
     prev = g_color_events;
@@ -228,6 +246,16 @@ static void test_color_picker(const char *root) {
     CHECK(menu == GUI2_MENU_COLOR_CANCELLED);
     CHECK(read_file_str(logp, logbuf, sizeof(logbuf)) > 0 && strcmp(logbuf, "hp:\n") == 0);
     unsetenv("SB_HP_CANCEL");
+
+    // #809: Hyprland user cancel (exit 2, hyprpicker >= 0.4.6): does NOT fall through to zenity.
+    setenv("SB_HP_CANCEL_2", "1", 1);
+    unlink(logp);
+    prev = g_color_events;
+    CHECK(switchblade_mac_pick_color(1) == 1u);
+    wait_color_event(prev, &menu, &val);
+    CHECK(menu == GUI2_MENU_COLOR_CANCELLED);
+    CHECK(read_file_str(logp, logbuf, sizeof(logbuf)) > 0 && strcmp(logbuf, "hp:\n") == 0);
+    unsetenv("SB_HP_CANCEL_2");
 
     // Dialog cancel (zenity exit 1): stops and does not launch gpick.
     close(sfd);
@@ -317,6 +345,59 @@ static void test_spawn_env_terminal_and_url(const char *root) {
     CHECK(access(pwn, F_OK) != 0);
     unsetenv("TERMINAL");
 
+    // #874: xfce4-terminal uses -x so multi-word argv is not rejected as unknown options.
+    write_script(bin, "xfce4-terminal", script);
+    char *xargv[] = { (char *)"tool", (char *)"--tree", NULL };
+    setenv("TERMINAL", "xfce4-terminal", 1);
+    unlink(outp);
+    CHECK(os_lin_spawn_detached_exec(NULL, xargv, NULL, true, 2u));
+    CHECK(wait_for_file(outp, 2000));
+    CHECK(read_file_str(outp, buf, sizeof(buf)) > 0);
+    CHECK(strcmp(buf, "[-x][tool][--tree]") == 0);
+    char xfce_full[384];
+    snprintf(xfce_full, sizeof(xfce_full), "%s/xfce4-terminal --disable-server", bin);
+    setenv("TERMINAL", xfce_full, 1);
+    unlink(outp);
+    CHECK(os_lin_spawn_detached_exec(NULL, xargv, NULL, true, 2u));
+    CHECK(wait_for_file(outp, 2000));
+    CHECK(read_file_str(outp, buf, sizeof(buf)) > 0);
+    CHECK(strcmp(buf, "[--disable-server][-x][tool][--tree]") == 0);
+    unsetenv("TERMINAL");
+
+    // #1057: mate-terminal and terminator also take -x for multi-word argv.
+    const char *xterms[2] = { "mate-terminal", "terminator" };
+    for (int i = 0; i < 2; i++) {
+        write_script(bin, xterms[i], script);
+        setenv("TERMINAL", xterms[i], 1);
+        unlink(outp);
+        CHECK(os_lin_spawn_detached_exec(NULL, xargv, NULL, true, 2u));
+        CHECK(wait_for_file(outp, 2000));
+        CHECK(read_file_str(outp, buf, sizeof(buf)) > 0);
+        CHECK(strcmp(buf, "[-x][tool][--tree]") == 0);
+    }
+    unsetenv("TERMINAL");
+
+    // #1056: ptyxis is discovered when it is the only terminal on PATH and uses -- before argv.
+    char pbin[256];
+    snprintf(pbin, sizeof(pbin), "%s/pbin", root);
+    CHECK(mkdir(pbin, 0700) == 0);
+    write_script(pbin, "ptyxis", script);
+    setenv("PATH", pbin, 1);
+    CHECK(os_lin_has_terminal());
+    unlink(outp);
+    CHECK(os_lin_spawn_detached_exec(NULL, xargv, NULL, true, 2u));
+    CHECK(wait_for_file(outp, 2000));
+    CHECK(read_file_str(outp, buf, sizeof(buf)) > 0);
+    CHECK(strcmp(buf, "[--][tool][--tree]") == 0);
+    setenv("TERMINAL", "ptyxis --new-window", 1);
+    unlink(outp);
+    CHECK(os_lin_spawn_detached_exec(NULL, xargv, NULL, true, 2u));
+    CHECK(wait_for_file(outp, 2000));
+    CHECK(read_file_str(outp, buf, sizeof(buf)) > 0);
+    CHECK(strcmp(buf, "[--new-window][--][tool][--tree]") == 0);
+    unsetenv("TERMINAL");
+    setenv("PATH", bin, 1);
+
     // #144: switchblade_mac_open_url passes URLs up to 4095 bytes intact and rejects >=4096 / NUL.
     snprintf(script, sizeof(script), "#!/bin/sh\nprintf '%%s' \"$1\" > '%s'\n", outp);
     write_script(bin, "xdg-open", script);
@@ -346,6 +427,26 @@ static void test_spawn_env_terminal_and_url(const char *root) {
     CHECK(switchblade_mac_open_url((const uint8_t *)"", 0u) == 0u);
     sleep_ms(50);
     CHECK(access(outp, F_OK) != 0);
+
+    // #880: switchblade_mac_open_url reports immediate non-zero xdg-open / gio exits as 0,
+    // while keeping a long-running opener (e.g. a browser that stays open) as 1.
+    write_script(bin, "xdg-open", "#!/bin/sh\nexit 4\n");
+    CHECK(switchblade_mac_open_url((const uint8_t *)"foo://x", 7u) == 0u);
+    write_script(bin, "xdg-open", "#!/bin/sh\nexit 3\n");
+    CHECK(switchblade_mac_open_url((const uint8_t *)"foo://x", 7u) == 0u);
+    snprintf(script, sizeof(script), "#!/bin/sh\nprintf '%%s' \"$1\" > '%s'\n/bin/sleep 0.6\nexit 0\n", outp);
+    write_script(bin, "xdg-open", script);
+    unlink(outp);
+    CHECK(switchblade_mac_open_url((const uint8_t *)"https://example.com", 19u) == 1u);
+    CHECK(wait_for_file(outp, 2000));
+    CHECK(read_file_str(outp, buf, sizeof(buf)) == 19u && strcmp(buf, "https://example.com") == 0);
+    char xdg_path[384];
+    snprintf(xdg_path, sizeof(xdg_path), "%s/xdg-open", bin);
+    unlink(xdg_path);
+    write_script(bin, "gio", "#!/bin/sh\nexit 4\n");
+    CHECK(switchblade_mac_open_url((const uint8_t *)"foo://x", 7u) == 0u);
+    write_script(bin, "gio", "#!/bin/sh\nexit 0\n");
+    CHECK(switchblade_mac_open_url((const uint8_t *)"https://example.com", 19u) == 1u);
 
     printf("PASS test_spawn_env_terminal_and_url\n");
 }

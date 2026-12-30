@@ -28,6 +28,14 @@ priv fn build_chat_actions(chat: ChatState) -> Vec<RowAction> {
     }
     if chat.result_title.len() > 0 { out.push(act_make(RowActionKind.AiContinueInChat, "Continue in Chat", "bubble.left.and.text.bubble.right", "⇥")) }
     if chat.result_title.len() == 0 {
+        out.push(act_make_kw(RowActionKind.ChatAttachScreenRegion, ActionSpec { title: "Attach Screen Region", symbol: "camera.viewfinder", shortcut: "", keywords: "capture screenshot region area selection screen image attach" }))
+        out.push(act_make_kw(RowActionKind.ChatAttachActiveWindow, ActionSpec { title: "Attach Active Window", symbol: "macwindow", shortcut: "", keywords: "capture screenshot window active app screen image attach" }))
+    }
+    if chat.attachments.len() > 0 {
+        let rm_lbl = if chat.attachments.len() == 1 { "Remove Attachment" } else { "Remove Attachments" }
+        out.push(act_make_kw(RowActionKind.ChatClearAttachments, ActionSpec { title: rm_lbl, symbol: "xmark.circle", shortcut: "", keywords: "remove clear detach image file attachment" }))
+    }
+    if chat.result_title.len() == 0 {
         out.push(act_make(RowActionKind.ChatSwitchModel, "Switch Model", "cpu", "⌘M"))
     }
     if ChatState.is_adopted(chat) || chat.turns.len() > 0 || chat.session_created {

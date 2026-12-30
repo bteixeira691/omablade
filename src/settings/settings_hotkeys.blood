@@ -12,7 +12,7 @@ priv const HOTKEY_UNSET_LABEL: str = "Unset"
 
 /// One custom hotkey row on the Hotkeys tab.
 pub struct HotkeyListRow {
-    /// The item's override key: a `cmd:` slug, an `app:` path, or a `snip:`, `script:`, `ext:`, `audio:` or `bt:` key.
+    /// The item's override key: a `cmd:` slug, an `app:` path, or a `ql:`, `snip:`, `script:`, `ext:`, `audio:` or `bt:` key.
     pub key: str
     /// What the hotkey runs.
     pub title: str
@@ -31,8 +31,13 @@ pub struct HotkeyListRow {
     pub unbound: bool = false
 }
 
+/// Status label for a missing hotkey target: quicklinks report "Not found", apps and extensions "Not installed".
+priv fn hotkey_missing_label(key: str) -> str {
+    if key.starts_with("ql:") { "Not found" } else { "Not installed" }
+}
+
 pub fn HotkeyListRow.detail(row: HotkeyListRow) -> str {
-    if row.missing { "Not installed" } else if row.off { "${row.kind} · Off" } else { row.kind.clone() }
+    if row.missing { hotkey_missing_label(row.key) } else if row.off { "${row.kind} · Off" } else { row.kind.clone() }
 }
 
 /// The chord the active Summon Hotkey holds, for conflict checks against custom hotkeys.

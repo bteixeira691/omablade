@@ -72,6 +72,13 @@ priv fn sysmon_parse_signed(s: str) -> i64 {
     if v > 2_147_483_647 { -1 } else { v.to_i64() }
 }
 
+/// Magnitude of a signed integer rate field (such as Linux `current_now`, which some drivers
+/// report as negative while discharging), or `-1` when malformed or out of range.
+priv fn sysmon_parse_abs_i32(s: str) -> i64 {
+    if s.len() > 0 && s.byte(0) == '-' { return sysmon_parse_signed(s[1..s.len()]) }
+    sysmon_parse_signed(s)
+}
+
 /// One `/proc/stat` per-core line (`cpu3 user nice system idle iowait irq softirq steal ...`) as busy
 /// and total ticks; I/O wait counts as idle. The aggregate `cpu` line and other lines read None.
 priv fn sysmon_parse_proc_stat_line(line: str) -> Option<CoreTicks> {
@@ -184,7 +191,7 @@ priv fn sysmon_psu_line(mut b: LinuxBattery, key: str, value: str) {
         "charge_now" => b.charge_now = v
         "charge_full" => b.charge_full = v
         "charge_full_design" => b.charge_design = v
-        "current_now" => b.current_now = v
+        "current_now" => b.current_now = sysmon_parse_abs_i32(value)
         _ => ()
     }
 }

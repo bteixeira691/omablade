@@ -61,6 +61,7 @@ extern "C" {
 #define GUI2_MENU_SCHEDULE_READY     SWITCHBLADE_MENU_SCHEDULE_READY
 #define GUI2_MENU_CLIP_OCR_READY     SWITCHBLADE_MENU_CLIP_OCR_READY
 #define GUI2_MENU_SCREEN_OCR_READY   SWITCHBLADE_MENU_SCREEN_OCR_READY
+#define GUI2_MENU_SCREEN_CAPTURE_READY SWITCHBLADE_MENU_SCREEN_CAPTURE_READY
 #define GUI2_MENU_SCRIPT_DONE        SWITCHBLADE_MENU_SCRIPT_DONE
 #define GUI2_MENU_UPDATE_READY       SWITCHBLADE_MENU_UPDATE_READY
 #define GUI2_MENU_CONTROL_REQ        SWITCHBLADE_MENU_CONTROL_REQ
@@ -278,6 +279,10 @@ typedef struct {
     const char    *env_arg;
     const char    *env_sel;
     int            timeout_ms;
+    /// On timeout, send SIGTERM and wait up to this many ms before SIGKILL (0 = SIGKILL at once).
+    int            term_grace_ms;
+    /// Optional flag set true only when the child hit timeout_ms (not when it exited 124 itself).
+    bool          *out_timed_out;
     bool           merge_stderr;
     bool           drain_to_eof;
     /// Run the child with LC_ALL=C so tools that localize their output stay parseable.

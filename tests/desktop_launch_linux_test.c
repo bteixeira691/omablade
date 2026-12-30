@@ -618,6 +618,145 @@ static void test_desktop_escaped_names_and_tsv_safety(void) {
     rm_rf(base);
 }
 
+static void set_or_unset(const char *k, const char *v) {
+    if (v) assert(setenv(k, v, 1) == 0);
+    else assert(unsetenv(k) == 0);
+}
+
+static void assert_localized_entry(const char *entry, const char *id, const char *want,
+                                   const char *want_generic, const char *want_kws) {
+    uint8_t *scan = (uint8_t *)calloc(1u, 131072u);
+    assert(scan != NULL);
+    uint64_t n = gui2_linux_scan_apps_buf(scan, 131072u);
+    scan[n < 131072u ? n : 131071u] = '\0';
+    char row[4096];
+    assert(find_tsv_row_for_id((const char *)scan, id, row, sizeof(row)));
+    assert_tsv_row_cols(row, want, want_generic, want_kws);
+    free(scan);
+    reset_spawn();
+    assert(switchblade_mac_open_app_url((const uint8_t *)entry, strlen(entry)) == 1u);
+    assert(g_spawn_calls == 1 && g_spawn_argc == 2u && g_spawn_null_term);
+    assert(strcmp(g_spawn_argv[1], want) == 0);
+}
+
+static void test_desktop_localized_name_and_exec_c(void) {
+    // #709: Desktop Entry Spec 1.5 sections 5-6 locale matching for Name, GenericName, Keywords, Exec %c.
+    char base[] = "/tmp/sb-loc-XXXXXX";
+    assert(mkdtemp(base) != NULL);
+    char apps[512], empty_dirs[512], calc[640], prec[640];
+    snprintf(apps, sizeof(apps), "%s/applications", base);
+    snprintf(empty_dirs, sizeof(empty_dirs), "%s/empty", base);
+    assert(mkdir(apps, 0700) == 0 && mkdir(empty_dirs, 0700) == 0);
+    snprintf(calc, sizeof(calc), "%s/org.example.Calculator.desktop", apps);
+    write_file(calc, "[Desktop Entry]\nType=Application\nName=Calculator\n"
+                     "Name[C]=WrongC\nName[fr]=Calculatrice\nName[fr]=DupIgnored\n"
+                     "Name[de]=Taschen\\sRechner\nName[es]=\n"
+                     "GenericName=Editor\nGenericName[fr]=\xC3\x89""diteur\n"
+                     "GenericName[de]=Text\\sEditor\nGenericName[es]=\n"
+                     "Keywords=draw;\nKeywords[fr]=dessiner;\n"
+                     "Keywords[de]=malen\\splus;\nKeywords[es]=\nExec=/bin/true %c\n");
+    snprintf(prec, sizeof(prec), "%s/org.example.Prec.desktop", apps);
+    write_file(prec, "[Desktop Entry]\nType=Application\nName[sr]=Lang\n"
+                     "Name[sr@latin]=LangMod\nName[sr_RS]=LangCountry\n"
+                     "Name[sr_RS@latin]=Full\nName[sr_ME@latin]=OtherCountry\n"
+                     "Name=Default\nExec=/bin/true %c\n");
+
+    const char *env_names[5] = { "XDG_DATA_HOME", "XDG_DATA_DIRS", "LC_ALL", "LC_MESSAGES", "LANG" };
+    char *saved[5];
+    for (int i = 0; i < 5; i++) saved[i] = getenv(env_names[i]) ? strdup(getenv(env_names[i])) : NULL;
+    set_or_unset("XDG_DATA_HOME", base);
+    set_or_unset("XDG_DATA_DIRS", empty_dirs);
+
+    // fr_FR.UTF-8 falls back to [fr]; C / C.UTF-8 / POSIX use defaults (not Name[C]).
+    set_or_unset("LC_ALL", NULL); set_or_unset("LC_MESSAGES", "fr_FR.UTF-8"); set_or_unset("LANG", "de_DE.UTF-8");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculatrice", "\xC3\x89""diteur", "dessiner ");
+    set_or_unset("LC_MESSAGES", "C");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculator", "Editor", "draw ");
+    set_or_unset("LC_MESSAGES", "C.UTF-8");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculator", "Editor", "draw ");
+    set_or_unset("LC_MESSAGES", "POSIX");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculator", "Editor", "draw ");
+
+    // Empty LC_ALL/LC_MESSAGES fall through to LANG; LC_ALL overrides LC_MESSAGES; escapes decode.
+    set_or_unset("LC_ALL", ""); set_or_unset("LC_MESSAGES", ""); set_or_unset("LANG", "de_DE.UTF-8");
+    assert_localized_entry(calc, "org.example.Calculator", "Taschen Rechner", "Text Editor", "malen plus ");
+    set_or_unset("LC_ALL", "fr_CA.UTF-8"); set_or_unset("LC_MESSAGES", "de_DE.UTF-8");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculatrice", "\xC3\x89""diteur", "dessiner ");
+    // Empty localized values do not wipe out the defaults.
+    set_or_unset("LC_ALL", "es_ES.UTF-8");
+    assert_localized_entry(calc, "org.example.Calculator", "Calculator", "Editor", "draw ");
+
+    // Precedence: lang_COUNTRY@MODIFIER > lang_COUNTRY > lang@MODIFIER > lang > default.
+    set_or_unset("LC_ALL", "sr_RS.UTF-8@latin");
+    assert_localized_entry(prec, "org.example.Prec", "Full", "", "");
+    set_or_unset("LC_ALL", "sr_RS.UTF-8");
+    assert_localized_entry(prec, "org.example.Prec", "LangCountry", "", "");
+    set_or_unset("LC_ALL", "sr.UTF-8@latin");
+    assert_localized_entry(prec, "org.example.Prec", "LangMod", "", "");
+    set_or_unset("LC_ALL", "sr_BA.UTF-8@latin");
+    assert_localized_entry(prec, "org.example.Prec", "LangMod", "", "");
+    set_or_unset("LC_ALL", "sr_BA.UTF-8");
+    assert_localized_entry(prec, "org.example.Prec", "Lang", "", "");
+    write_file(prec, "[Desktop Entry]\nType=Application\nName=Default\n"
+                     "Name[sr@latin]=LangMod\nName[sr_RS]=LangCountry\nExec=/bin/true %c\n");
+    set_or_unset("LC_ALL", "sr_RS.UTF-8@latin");
+    assert_localized_entry(prec, "org.example.Prec", "LangCountry", "", "");
+
+    OsLinDesktopLocale loc;
+    assert(os_lin_desktop_locale_parse("fr_FR.UTF-8", 11u, &loc));
+    assert(os_lin_desktop_locale_key_rank("Name[]", "Name", &loc) == 0);
+    assert(os_lin_desktop_locale_key_rank("Name[fr_]", "Name", &loc) == 0);
+    assert(os_lin_desktop_locale_key_rank("Name[fr@]", "Name", &loc) == 0);
+    assert(os_lin_desktop_locale_key_rank("Name[fr.]", "Name", &loc) == 0);
+    assert(os_lin_desktop_locale_key_rank("Name[fr", "Name", &loc) == 0);
+    assert(os_lin_desktop_locale_key_rank("Name[fr_FR.UTF-8]", "Name", &loc) == 4);
+
+    for (int i = 0; i < 5; i++) { set_or_unset(env_names[i], saved[i]); free(saved[i]); }
+    rm_rf(base);
+}
+
+static void test_sysmon_net_skips_bond_masters(void) {
+    // #710: skip Linux bonding masters (including custom-named ones) so members count once.
+    char base[] = "/tmp/sb-net-XXXXXX";
+    assert(mkdtemp(base) != NULL);
+    char proc_dev[512], sys_net[512], p[640], out[4096];
+    snprintf(proc_dev, sizeof(proc_dev), "%s/dev", base);
+    snprintf(sys_net, sizeof(sys_net), "%s/net", base);
+    assert(mkdir(sys_net, 0700) == 0);
+    const char *dirs[] = {
+        "bond0", "bond0/bonding", "agg0", "agg0/bonding",
+        "eth0", "eth0/bonding_slave", "eth1", "eth1/bonding_slave", "eth2",
+    };
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+        snprintf(p, sizeof(p), "%s/%s", sys_net, dirs[i]);
+        assert(mkdir(p, 0700) == 0);
+    }
+    write_file(proc_dev,
+        "Inter-|   Receive |  Transmit\n"
+        " face |bytes packets|bytes packets\n"
+        "    lo: 5 1 0 0 0 0 0 0 5 1 0 0 0 0 0 0\n"
+        "  eth0: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n"
+        "  eth1: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0\n"
+        " bond0: 1000 1 0 0 0 0 0 0 500 1 0 0 0 0 0 0\n"
+        "agg0:2000 2 0 0 0 0 0 0 800 2 0 0 0 0 0 0\n"
+        "  eth2: 300 1 0 0 0 0 0 0 100 1 0 0 0 0 0 0\n");
+
+    size_t n = os_lin_sysmon_net_from(proc_dev, sys_net, out, sizeof(out) - 1u);
+    out[n] = '\0';
+    assert(strstr(out, "bond0:") == NULL && strstr(out, "agg0:") == NULL);
+    assert(strstr(out, "NETDEV\t  eth0: 1000 ") != NULL);
+    assert(strstr(out, "NETDEV\t  eth1: 0 ") != NULL);
+    assert(strstr(out, "NETDEV\t  eth2: 300 ") != NULL);
+    assert(strstr(out, "NETDEV\t    lo: 5 ") != NULL);
+    assert(count_substr(out, "NETDEV\t") == 4);
+
+    // Without sysfs, emit all non-header rows so Blood's bond<N> filter still applies.
+    n = os_lin_sysmon_net_from(proc_dev, NULL, out, sizeof(out) - 1u);
+    out[n] = '\0';
+    assert(count_substr(out, "NETDEV\t") == 6);
+    rm_rf(base);
+}
+
 int main(void) {
     test_sysmon_battery_capacity_fallback();
     test_desktop_escaped_path_and_tryexec();
@@ -625,6 +764,8 @@ int main(void) {
     test_desktop_env_wrapper_options();
     test_desktop_scan_seen_ids_past_2048();
     test_desktop_escaped_names_and_tsv_safety();
+    test_desktop_localized_name_and_exec_c();
+    test_sysmon_net_skips_bond_masters();
     reset_spawn();
     printf("desktop_launch_linux_test: ok\n");
     return 0;
