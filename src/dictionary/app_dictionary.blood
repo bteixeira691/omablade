@@ -228,30 +228,26 @@ priv fn app_exec_dict_action(mut st: LauncherState, host: HostHandle, action: Ro
         RowActionKind.DictCopySynonym => {
             let w = dict_selected_pill_word(st.dict)
             if w.len() > 0 {
-                host_write_clipboard(host, w)
-                app_set_toast(mut st, "Copied '$w'", now_ns)
+                app_copy_to_clipboard(mut st, host, w, "Copied '$w'", now_ns)
             }
         }
         RowActionKind.DictCopyDefinition => {
             let d = dict_primary_def(st.dict.entry)
             if d.len() > 0 {
                 let txt = "${st.dict.entry.headword}: $d"
-                host_write_clipboard(host, txt)
-                app_set_toast(mut st, "Copied definition", now_ns)
+                app_copy_to_clipboard(mut st, host, txt, "Copied definition", now_ns)
             }
         }
         RowActionKind.DictCopyEtymology => {
             if st.dict.entry.etym_text.len() > 0 {
                 let txt = "${st.dict.entry.headword} — ${st.dict.entry.etym_text}"
-                host_write_clipboard(host, txt)
-                app_set_toast(mut st, "Copied etymology", now_ns)
+                app_copy_to_clipboard(mut st, host, txt, "Copied etymology", now_ns)
             }
         }
         RowActionKind.DictCopyWord => {
             if st.dict.entry.headword.len() > 0 {
                 let hw = st.dict.entry.headword.clone()
-                host_write_clipboard(host, hw)
-                app_set_toast(mut st, "Copied '$hw'", now_ns)
+                app_copy_to_clipboard(mut st, host, hw, "Copied '$hw'", now_ns)
             }
         }
         RowActionKind.DictOpenInApp => {

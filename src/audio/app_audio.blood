@@ -288,13 +288,13 @@ priv fn app_finish_screen_ocr(mut st: LauncherState, mut vs: LauncherViewState, 
             app_set_toast(mut st, "No text found in selection", now_ns)
         }
         ScreenOcrResult.Copied { text } => {
-            host_write_clipboard(host, text)
-            if st.clipboard.recording {
+            let copied = host_write_clipboard(host, text)
+            if copied && st.clipboard.recording {
                 let keep = app_selected_clip_id(st)
                 if ClipboardHistory.record(mut st.clipboard, text, now_epoch_s()) { app_after_clip_recorded(mut st, keep) }
             }
             if !st.visible { app_summon(mut st, mut vs, host, now_ns) }
-            app_set_toast(mut st, screen_ocr_toast(text), now_ns)
+            app_set_toast(mut st, if copied { screen_ocr_toast(text) } else { "Couldn’t copy to clipboard" }, now_ns)
         }
     }
 }

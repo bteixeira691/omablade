@@ -486,9 +486,12 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                 } else if hit_test_chat_fence_copy(px, py, st.chat, now_ns) is .Some(fidx) {
                     let code: str = ChatState.fence_code(st.chat, fidx)
                     if code.len() > 0 {
-                        host_write_clipboard(host, code)
-                        st.chat.copied_fence_idx = Option<u32>.Some(fidx)
-                        app_set_toast(mut st, "Copied code", now_ns)
+                        if host_write_clipboard(host, code) {
+                            st.chat.copied_fence_idx = Option<u32>.Some(fidx)
+                            app_set_toast(mut st, "Copied code", now_ns)
+                        } else {
+                            app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+                        }
                     }
                 } else if hit_test_footer_actions(px, py) {
                     app_open_actions(mut st, host)
@@ -595,8 +598,8 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         }
         HostMenuEvent.GlassCopy => {
             st.panel.glass = host_read_glass(host, st.panel.glass)
-            host_write_clipboard(host, GlassConfig.copy_summary(st.panel.glass))
-            app_set_toast(mut st, "Copied glass values", now_ns)
+            let summary = GlassConfig.copy_summary(st.panel.glass)
+            app_copy_to_clipboard(mut st, host, summary, "Copied glass values", now_ns)
         }
         HostMenuEvent.GlassPreset => {
             let pid = ev.b.to_u64()
@@ -643,7 +646,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             let g = ((packed >> 8) & 255).to_u8()
             let b = (packed & 255).to_u8()
             let col = color_from_rgba(r, g, b, 255)
-            host_write_clipboard(host, col.hex)
+            let copied = host_write_clipboard(host, col.hex)
             st.visible = true
             app_show_panel(mut st, host)
             app_ai_dismiss_result(mut st, host, AiRunEnd.Dismissed)
@@ -654,7 +657,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             app_set_query_plain(mut st, col.hex)
             LauncherViewState.snap_selection(mut vs)
             app_refresh_results(mut st, mut vs, host)
-            app_set_toast(mut st, "Picked & copied ${col.hex}", now_ns)
+            app_set_toast(mut st, if copied { "Picked & copied ${col.hex}" } else { "Couldn’t copy to clipboard" }, now_ns)
         }
         HostMenuEvent.ColorCancelled => {
             st.visible = true

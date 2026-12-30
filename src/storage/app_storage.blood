@@ -356,8 +356,7 @@ priv fn app_storage_activate(mut st: LauncherState, mut vs: LauncherViewState, h
     }
     let path = storage_target_path(st.storage.page, target)
     if action is RowActionKind.CopyPath {
-        host_write_clipboard(host, path)
-        app_set_toast(mut st, "Path copied", now_ns)
+        app_copy_to_clipboard(mut st, host, path, "Path copied", now_ns)
     } else if !st.is_live() {
         app_set_toast(mut st, "Reveal in Finder", now_ns)
     } else if open_path_ok(path, true) {

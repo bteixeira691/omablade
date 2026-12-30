@@ -142,13 +142,11 @@ priv fn app_snip_editor_key(mut st: LauncherState, host: HostHandle, key: u32, m
     } else if m.only_cmd() && key == 'x' {
         let txt = SnippetEditorState.cut_selection(mut st.overlay.snip_ed)
         if txt.len() > 0 {
-            host_write_clipboard(host, txt)
-            app_set_toast(mut st, "Cut", now_ns)
+            app_copy_to_clipboard(mut st, host, txt, "Cut", now_ns)
         }
     } else if m.cmd && key == 'c' {
         let txt = SnippetEditorState.selected_text(st.overlay.snip_ed)
-        if txt.len() > 0 { host_write_clipboard(host, txt) }
-        app_set_toast(mut st, "Copied", now_ns)
+        if txt.len() > 0 { app_copy_to_clipboard(mut st, host, txt, "Copied", now_ns) }
     } else if m.cmd && key == 'v' {
         let pasted = host_read_paste_text(host)
         if pasted.len() > 0 { SnippetEditorState.insert_text(mut st.overlay.snip_ed, pasted) }

@@ -99,13 +99,12 @@ priv fn app_exec_clip_action(mut st: LauncherState, host: HostHandle, action: Ro
                 host_write_clipboard_image(host, ipath)
             } else {
                 app_copy_clip_text(st, host, ci)
-                true
             }
             if ok {
                 host_haptic(host, HapticKind.Alignment)
                 app_after_clip_used(mut st, cid, if is_img { "Copied image" } else { "Copied clip" }, now_ns)
             } else {
-                app_set_toast(mut st, "Image file missing", now_ns)
+                app_set_toast(mut st, if is_img { "Image file missing" } else { "Couldn’t copy to clipboard" }, now_ns)
             }
         }
         RowActionKind.QuickLook => {
@@ -423,8 +422,10 @@ priv fn app_camera_copy_scan(mut st: LauncherState, host: HostHandle, now_ns: u6
     if !CameraState.has_scan(st.live.cam) { return () }
     let payload = st.live.cam.scan_payload.clone()
     let kind = if st.live.cam.scan_kind.len() > 0 { st.live.cam.scan_kind.clone() } else { "Code" }
+    if !host_write_clipboard(host, payload) {
+        return app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+    }
     st.live.cam.scan_last_copied = payload.clone()
-    host_write_clipboard(host, payload)
     host_haptic(host, HapticKind.Generic)
     app_set_toast(mut st, "Copied $kind", now_ns)
     st.dirty = true

@@ -80,8 +80,7 @@ priv fn app_paste_back_text(mut st: LauncherState, host: HostHandle, text: str, 
     } else if host_ax_paste_back(host, text) {
         app_hide(mut st, host)
     } else {
-        host_write_clipboard(host, text)
-        app_set_toast(mut st, "Copied $label", now_ns)
+        app_copy_to_clipboard(mut st, host, text, "Copied $label", now_ns)
     }
 }
 

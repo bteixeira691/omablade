@@ -459,16 +459,14 @@ priv fn app_quicklinks_editor_key(mut st: LauncherState, mut vs: LauncherViewSta
     } else if mods.only_cmd() && key == 'x' {
         let txt = QuicklinkEditorState.cut_selection(mut st.overlay.ql_editor)
         if txt.len() > 0 {
-            host_write_clipboard(host, txt)
             if ql_picker_open(st) { app_ql_picker_refilter(mut st, mut vs) }
-            app_set_toast(mut st, "Cut", now_ns)
+            app_copy_to_clipboard(mut st, host, txt, "Cut", now_ns)
             st.dirty = true
         }
         true
     } else if mods.cmd && key == 'c' {
         let txt = QuicklinkEditorState.selected_text(st.overlay.ql_editor)
-        if txt.len() > 0 { host_write_clipboard(host, txt) }
-        app_set_toast(mut st, "Copied", now_ns)
+        if txt.len() > 0 { app_copy_to_clipboard(mut st, host, txt, "Copied", now_ns) }
         true
     } else if mods.cmd && key == 'v' && !st.demo {
         let pasted = host_read_paste_line(host)

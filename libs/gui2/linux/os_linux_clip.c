@@ -74,86 +74,10 @@ static ClipTypesSnap linux_clipboard_inspect(ClipBackend be) {
     return snap;
 }
 
-// Spawn clipboard selection owner (wl-copy / xclip -i / xsel -ib) with stdout/stderr -> /dev/null
-// (eliminating the classic xclip stdout-open deadlock) and a bounded non-blocking stdin feed.
-// Single fork: all three tools fork their own background server and exit 0 in the parent only
-// after claiming the selection, so tracking `child` directly lets callers wait for ownership and
-// reap cleanly. When `out_pid` is non-NULL, ownership of waiting/reaping `child` transfers to the
-// caller (used by paste-back so the UI thread never blocks); otherwise this waits up to
-// OS_LIN_CLIP_WAIT_TIMEOUT_MS and returns true only on exit status 0.
 static bool linux_write_clipboard_argv(char *const argv[], const uint8_t *data, size_t len,
                                        int timeout_ms, pid_t *out_pid) {
-    if (out_pid) *out_pid = -1;
     g_clip_snap.until_ns = 0;
-    if (!argv || !argv[0]) return false;
-    int in_pfd[2];
-    if (pipe2(in_pfd, O_CLOEXEC) != 0) return false;
-
-    pid_t child = fork();
-    if (child < 0) {
-        close(in_pfd[0]);
-        close(in_pfd[1]);
-        return false;
-    }
-    if (child == 0) {
-        close(in_pfd[1]);
-        signal(SIGCHLD, SIG_DFL);
-        signal(SIGPIPE, SIG_DFL);
-        (void)setsid();
-        if (in_pfd[0] != STDIN_FILENO) {
-            if (dup2(in_pfd[0], STDIN_FILENO) < 0) _exit(127);
-            close(in_pfd[0]);
-        } else {
-            (void)fcntl(STDIN_FILENO, F_SETFD, 0);
-        }
-        int dn = open("/dev/null", O_WRONLY);
-        if (dn >= 0) {
-            (void)dup2(dn, STDOUT_FILENO);
-            (void)dup2(dn, STDERR_FILENO);
-            if (dn > STDERR_FILENO) close(dn);
-        }
-        unsetenv("ARGV0");
-        execvp(argv[0], argv);
-        _exit(127);
-    }
-
-    close(in_pfd[0]);
-    (void)fcntl(in_pfd[1], F_SETFL, O_NONBLOCK);
-    uint64_t deadline_ns = os_lin_mono_ns() + (uint64_t)timeout_ms * 1000000uLL;
-    size_t off = 0;
-    bool ok = true;
-    while (data && off < len) {
-        size_t step = (len - off > 16384u) ? 16384u : (len - off);
-        ssize_t w = write(in_pfd[1], data + off, step);
-        if (w > 0) {
-            off += (size_t)w;
-            continue;
-        }
-        if (w < 0 && errno == EINTR) continue;
-        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            uint64_t now = os_lin_mono_ns();
-            if (now >= deadline_ns) { ok = false; break; }
-            int rem_ms = (int)((deadline_ns - now + 999999uLL) / 1000000uLL);
-            struct pollfd pfd = { .fd = in_pfd[1], .events = POLLOUT };
-            int r = poll(&pfd, 1, rem_ms);
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) { ok = false; break; }
-            continue;
-        }
-        ok = false;
-        break;
-    }
-    close(in_pfd[1]);
-    if (!ok) {
-        os_lin_kill_reap_child(child);
-        return false;
-    }
-    if (out_pid) {
-        *out_pid = child;
-        return true;
-    }
-    uint64_t wait_deadline = os_lin_mono_ns() + (uint64_t)OS_LIN_CLIP_WAIT_TIMEOUT_MS * 1000000uLL;
-    return os_lin_wait_clip_writer_until(child, wait_deadline);
+    return os_lin_write_clip_argv(argv, data, len, timeout_ms, 0uLL, out_pid);
 }
 
 // Convert ISO-8859-1 (ICCCM X11 STRING) bytes to UTF-8 into dst[0..max_out], never splitting a
@@ -702,7 +626,7 @@ uint64_t switchblade_mac_ax_paste_back(uint64_t h, const uint8_t *b, uint64_t l,
     if (tool == PASTE_TOOL_NONE) return 0;
     pid_t writer_pid = -1;
     if (!linux_write_clipboard_text(b, l, &writer_pid)) return 0;
-    return spawn_delayed_ctrl_v(h, tool, cursor_back, writer_pid);
+    return spawn_delayed_paste(h, tool, cursor_back, writer_pid, b, (size_t)l);
 }
 
 static bool linux_write_clipboard_secret(const uint8_t *text, uint64_t text_len, pid_t *out_pid) {

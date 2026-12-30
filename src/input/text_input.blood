@@ -262,7 +262,10 @@ priv fn ti_field_key(
     if mods.only_cmd() && (key == 'c' || key == 'x') {
         if !has_sel { return .Handled }
         let picked = ti_selected_text(s, c, a)
-        if picked.len() > 0 { host_write_clipboard(host, picked) }
+        if picked.len() > 0 && !host_write_clipboard(host, picked) {
+            app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+            return .Handled
+        }
         if key == 'x' {
             let (ns, nc, na) = ti_replace_sel(s, c, a, "")
             app_set_toast(mut st, "Cut", now_ns)
@@ -566,7 +569,10 @@ priv fn app_try_query_edit_key(
 
     if mods.only_cmd() && has_sel && (key == 'x' || key == 'c') {
         let picked = ti_selected_text(st.query, st.input.query_cursor, st.input.query_anchor)
-        if picked.len() > 0 { host_write_clipboard(host, picked) }
+        if picked.len() > 0 && !host_write_clipboard(host, picked) {
+            app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+            return true
+        }
         if key == 'x' && !(st.mode is ViewMode.Scratchpad && st.live.scratchpad.read_failed) {
             app_commit_query_edit(mut st, mut vs, host, ti_replace_sel(st.query, st.input.query_cursor, st.input.query_anchor, ""))
             app_set_toast(mut st, "Cut", now_ns)

@@ -173,8 +173,8 @@ priv fn app_handle_actions_key(mut st: LauncherState, mut vs: LauncherViewState,
             app_set_actions_query(mut st, host, nq)
         }
     } else if mods.only_cmd() && key == 'c' && st.overlay.actions.query_sel_all && st.overlay.actions.query.len() > 0 {
-        host_write_clipboard(host, st.overlay.actions.query)
-        app_set_toast(mut st, "Copied query", now_ns)
+        let q = st.overlay.actions.query.clone()
+        app_copy_to_clipboard(mut st, host, q, "Copied query", now_ns)
     } else if mods.cmd && !mods.alt && !mods.ctrl && key == 'c' && app_copy_shortcut_action(st, mods.shift) is .Some(copy_act) {
         actions_close_dispatch(mut st, mut vs, host, copy_act, 0, now_ns)
     } else if !(win && mods.ctrl) && !st.overlay.paste_deck.open && (!(st.mode is ViewMode.Root) || (sel_kind is .Some)) && root_chord_action(key, mods, st.mode, sel_kind) is .Some(chord_act) {

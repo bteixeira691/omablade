@@ -341,10 +341,13 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 host_haptic(host, HapticKind.Alignment)
                 app_paste_back_text(mut st, host, rcopy, rcopy, true, now_ns)
             } else if root_copy_result_dismisses(rkind) {
-                host_write_clipboard(host, rcopy)
-                host_haptic(host, HapticKind.Alignment)
-                st.panel.reset_to_root_on_show = true
-                app_hide(mut st, host)
+                if host_write_clipboard(host, rcopy) {
+                    host_haptic(host, HapticKind.Alignment)
+                    st.panel.reset_to_root_on_show = true
+                    app_hide(mut st, host)
+                } else {
+                    app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+                }
             } else if rkind is DisplayRowKind.Transform {
                 root_copy_haptic(mut st, host, rcopy, "Copied ${sel_preview_single_line(rcopy, 36)}", now_ns)
             } else if st.rows[row_idx].sensitive {

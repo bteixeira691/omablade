@@ -286,8 +286,11 @@ priv fn oc_open_session(sid: str) -> bool needs { Shell } {
 
 priv fn app_oc_report_open_failed(mut st: LauncherState, host: HostHandle, sid: str, now_ns: u64) needs { Clipboard } {
     let cmd = "opencode --session $sid"
-    host_write_clipboard(host, cmd)
-    app_set_toast(mut st, "No opencode:// handler found; copied '$cmd'", now_ns)
+    if host_write_clipboard(host, cmd) {
+        app_set_toast(mut st, "No opencode:// handler found; copied '$cmd'", now_ns)
+    } else {
+        app_set_toast(mut st, "No opencode:// handler found; run '$cmd'", now_ns)
+    }
 }
 
 /// Drain queued `LaunchOpenCode` requests now, copying the CLI command and showing a toast on failure.

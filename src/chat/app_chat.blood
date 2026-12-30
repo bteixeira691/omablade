@@ -385,8 +385,7 @@ priv fn app_chat_copy_or_attach(mut st: LauncherState, host: HostHandle, now_ns:
     } else {
         let txt: str = ChatState.last_assistant_text(st.chat)
         if txt.len() > 0 {
-            host_write_clipboard(host, txt)
-            app_set_toast(mut st, "Copied answer", now_ns)
+            app_copy_to_clipboard(mut st, host, txt, "Copied answer", now_ns)
         } else {
             app_set_toast(mut st, "No answer to copy", now_ns)
         }
@@ -678,8 +677,7 @@ priv fn app_exec_chat_action(mut st: LauncherState, host: HostHandle, act_kind: 
         }
         RowActionKind.OcCopySessionId => {
             let sid = ChatState.session_id(st.chat)
-            host_write_clipboard(host, sid)
-            app_set_toast(mut st, "Copied $sid", now_ns)
+            app_copy_to_clipboard(mut st, host, sid, "Copied $sid", now_ns)
         }
         _ => ()
     }

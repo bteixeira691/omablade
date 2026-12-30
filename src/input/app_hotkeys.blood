@@ -630,7 +630,7 @@ priv fn app_ax_primer_if_untrusted(mut st: LauncherState, host: HostHandle, text
     if host_ax_is_trusted() {
         false
     } else {
-        host_write_clipboard(host, text)
+        let _ = host_write_clipboard(host, text)
         st.overlay.card = PanelCard.AxPrimer { copied: if emoji { text.clone() } else { "it" }, emoji, window_mgmt: false }
         st.dirty = true
         true
