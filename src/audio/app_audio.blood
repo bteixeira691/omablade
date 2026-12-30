@@ -4,7 +4,7 @@
 namespace switchblade
 
 /// The Audio view's ⌘K actions; Set as Default appears while a device row is selected.
-priv fn build_audio_actions(a: AudioState, overrides: OverrideStore, sel: u64) -> Vec<RowAction> {
+priv fn build_audio_actions(a: AudioState, overrides: OverrideStore, sel: u64, query: str) -> Vec<RowAction> {
     let out: Vec<RowAction> = []
     if sel < a.filtered.len() {
         let di = a.filtered[sel]
@@ -19,8 +19,9 @@ priv fn build_audio_actions(a: AudioState, overrides: OverrideStore, sel: u64) -
     }
     let g_vol = out.len()
     out.push(act_make(RowActionKind.AudioToggleMute, if a.muted { "Unmute" } else { "Mute" }, if a.muted { "speaker.wave.2" } else { "speaker.slash" }, "⌘M"))
-    out.push(act_make(RowActionKind.AudioVolumeUp, "Volume Up", "speaker.plus", "→"))
-    out.push(act_make(RowActionKind.AudioVolumeDown, "Volume Down", "speaker.minus", "←"))
+    let has_filter = query.len() > 0
+    out.push(act_make(RowActionKind.AudioVolumeUp, "Volume Up", "speaker.plus", if has_filter { "⌘→" } else { "→" }))
+    out.push(act_make(RowActionKind.AudioVolumeDown, "Volume Down", "speaker.minus", if has_filter { "⌘←" } else { "←" }))
     act_mark_group(mut out, g_vol)
     let g_bt = out.len()
     out.push(act_make(RowActionKind.AudioOpenBluetooth, "Bluetooth Devices", "dot.radiowaves.left.and.right", "⌘B"))

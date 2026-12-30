@@ -356,6 +356,7 @@ pub struct SettingsSnapshot {
     pub screen_share_private: bool
     pub auto_updates: bool = true
     pub update_pill: str = ""
+    pub update_off_reason: str = ""
     pub update_ready: bool = false
     pub ax_trusted: bool
     pub cam_perm: PermState = PermState.NotAsked
@@ -449,8 +450,9 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         opencode_password_set: st.panel.oc_password_set,
         ai_model_label: ai_model_display_label_for(st.overrides.ai_model, st.live.http.oc.status),
         screen_share_private: st.overrides.screen_share_private,
-        auto_updates: st.rt.updater.automatic,
-        update_pill: st.rt.updater.status.pill_label(st.rt.updater.version),
+        auto_updates: st.rt.updater.automatic && st.rt.updater.off_reason.len() == 0,
+        update_pill: st.rt.updater.pill_label(),
+        update_off_reason: st.rt.updater.off_reason.clone(),
         update_ready: st.rt.updater.status.installable() is Option.Some,
         ax_trusted: st.panel.ax_trusted,
         cam_perm: perm_state_from_bits(st.panel.perm_bits, 2),
@@ -564,28 +566,30 @@ priv fn app_settings_step_appearance(mut st: LauncherState, host: HostHandle, fo
 }
 
 priv fn app_settings_step_glass(mut st: LauncherState, host: HostHandle, forward: bool) needs { AppServices } {
-    st.panel.glass = GlassSlots.step(st.panel.glass_slots, st.panel.glass, forward)
-    let _ = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
-    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    let next_g = GlassSlots.step(st.panel.glass_slots, st.panel.glass, forward)
+    app_apply_glass_preset(mut st, host, next_g)
     host_haptic(host, HapticKind.Alignment)
-    app_clear_toast(mut st)
-    st.dirty = true
 }
 
-/// Step a clipboard policy row, persist it, and apply the new limits to the live history.
+/// Step a clipboard policy row and persist it; tighter limits that would drop clips wait until
+/// leaving Settings so cycling past a smaller value does not delete history.
 priv fn app_settings_step_clip(mut st: LauncherState, host: HostHandle, row: SettingRow, forward: bool, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
-    if row == SettingRow.ClipRetention {
-        st.overrides.clip_retention = st.overrides.clip_retention.step(forward)
-    } else if row == SettingRow.ClipMaxItems {
-        st.overrides.clip_max_items = st.overrides.clip_max_items.step(forward)
-    } else if row == SettingRow.ClipMaxBytes {
-        st.overrides.clip_max_bytes = st.overrides.clip_max_bytes.step(forward)
-    } else if row == SettingRow.ClipEnterAction {
+    let msg = if row == SettingRow.ClipEnterAction {
         st.overrides.clip_enter_action = st.overrides.clip_enter_action.step(forward)
+        st.clipboard.enter_action = st.overrides.clip_enter_action
+        ""
+    } else {
+        if row == SettingRow.ClipRetention {
+            st.overrides.clip_retention = st.overrides.clip_retention.step(forward)
+        } else if row == SettingRow.ClipMaxItems {
+            st.overrides.clip_max_items = st.overrides.clip_max_items.step(forward)
+        } else if row == SettingRow.ClipMaxBytes {
+            st.overrides.clip_max_bytes = st.overrides.clip_max_bytes.step(forward)
+        }
+        app_settings_stage_clip_limits(mut st, now_epoch_s())
     }
-    app_clip_apply_limits(mut st, host, now_epoch_s())
     host_haptic(host, HapticKind.Alignment)
-    app_save_overrides_toast(mut st, "", now_ns)
+    app_save_overrides_toast(mut st, msg, now_ns)
     st.dirty = true
 }
 
@@ -678,7 +682,7 @@ priv fn app_settings_step(mut st: LauncherState, host: HostHandle, forward: bool
     if row == SettingRow.Appearance {
         app_settings_step_appearance(mut st, host, forward, now_ns)
     } else if row == SettingRow.Accent {
-        app_settings_set_accent(mut st, host, accent_step(st.overrides.accent, forward))
+        app_settings_set_accent(mut st, host, accent_step(st.overrides.accent, forward), now_ns)
     } else if row == SettingRow.UiScale {
         app_step_ui_scale(mut st, host, forward, now_ns)
     } else if row == SettingRow.LabsFocusedSearch {

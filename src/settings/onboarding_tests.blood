@@ -700,7 +700,7 @@ pub layer OnbIconSpy: System needs { OnbIconSpyControl } {
     fn sysmon_read(host: HostHandle) -> str { let _ = host; "" }
     fn list_processes_raw(host: HostHandle) -> str { let _ = host; "" }
     fn kill_process(host: HostHandle, pid: u32, force: bool) -> bool { let _ = host; let _ = pid; let _ = force; true }
-    fn storage_scan(host: HostHandle, path: str) -> u64 { let _ = host; let _ = path; 0 }
+    fn storage_scan(host: HostHandle, path: str, refresh: bool) -> u64 { let _ = host; let _ = path; let _ = refresh; 0 }
     fn storage_read(host: HostHandle) -> str { let _ = host; "" }
     fn storage_trash(host: HostHandle, records: str) -> u64 { let _ = host; let _ = records; 0 }
     fn uninstall_scan(host: HostHandle, app_path: str) -> u64 { let _ = host; let _ = app_path; 0 }
@@ -731,6 +731,53 @@ test "app_settings_set_app_icon skips host apply when normalized icon is unchang
 
             app_toggle_app_icon_blood(mut st, host, 500)
             assert OnbIconSpyControl.applied() == ["velvet", "velvet-blood"]
+        }
+    }
+}
+
+test "background first run opens onboarding on first summon and starts watcher on any exit (#1450)" {
+    let t0: u64 = 100_000_000_000
+    assert summon_resume_mode(ViewMode.Onboarding, false, 0, t0) is ViewMode.Onboarding
+    assert summon_resume_mode(ViewMode.Onboarding, true, 0, t0) is ViewMode.Root
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 + SUMMON_GRACE_ONBOARDING_NS) is ViewMode.Onboarding
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 + SUMMON_GRACE_ONBOARDING_NS + 1) is ViewMode.Root
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 - 1) is ViewMode.Root
+
+    provide { std.sys.Host, AppTest } {
+        provide { OnbWatchApps, std.sim.SimClockStore, std.sim.SimClock } {
+            let host = HostHandle { raw: 0 }
+            std.sim.ClockCtrl.set_mono(t0)
+
+            // Started with --background: never hidden yet (last_hidden_ns == 0).
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Onboarding, false)
+            st.demo = false
+            st.headless = false
+            st.visible = false
+            st.rt.idx_stale = true
+            assert st.panel.last_hidden_ns == 0 && !st.rt.watching
+            app_summon(mut st, mut vs, host, std.sys.Clock.now())
+            assert st.visible && st.mode is ViewMode.Onboarding && !st.rt.watching && !app_file_scan_due(st)
+
+            // Leaving onboarding via an expired grace window still starts the deferred watcher.
+            app_hide(mut st, host)
+            std.sim.ClockCtrl.advance(SUMMON_GRACE_ONBOARDING_NS + 1)
+            app_summon(mut st, mut vs, host, std.sys.Clock.now())
+            assert st.mode is ViewMode.Root && st.rt.watching
+
+            // Leaving onboarding directly to another mode also starts the watcher (live only).
+            let skip_vs = LauncherViewState.new()
+            let skip = test_launcher(ViewMode.Onboarding, false)
+            skip.demo = false
+            skip.headless = false
+            app_enter_mode(mut skip, mut skip_vs, host, ViewMode.Settings)
+            assert skip.mode is ViewMode.Settings && skip.rt.watching
+
+            let demo_vs = LauncherViewState.new()
+            let demo = test_launcher(ViewMode.Onboarding, true)
+            demo.demo = true
+            app_enter_mode(mut demo, mut demo_vs, host, ViewMode.Root)
+            assert !demo.rt.watching
         }
     }
 }

@@ -570,7 +570,7 @@ test "Storage Limit cycles through 512 MB, 2 GB, 5 GB and Unlimited and applies 
         app_settings_step(mut st, host, true, 120)
         assert st.overrides.clip_max_bytes == ClipMaxBytes.Unlimited && settings_snapshot(st).clip_max_bytes == "Unlimited"
 
-        // Record >512 MB while Unlimited, then wrap forward to 512 MB and confirm eviction runs.
+        // Record >512 MB while Unlimited, then wrap forward to 512 MB: eviction waits until leaving Settings.
         let now_s = now_epoch_s()
         st.clipboard.items = []
         ClipboardHistory.set_recording(mut st.clipboard, true)
@@ -579,14 +579,22 @@ test "Storage Limit cycles through 512 MB, 2 GB, 5 GB and Unlimited and applies 
         assert st.clipboard.items.len() == 2
 
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 130)
-        assert st.overrides.clip_max_bytes == ClipMaxBytes.Mb512 && st.clipboard.max_bytes == ClipMaxBytes.Mb512
-        assert st.clipboard.items.len() == 1 && st.clipboard.items[0].image_path == "/fixture/s2.png"
+        assert st.overrides.clip_max_bytes == ClipMaxBytes.Mb512 && st.clipboard.items.len() == 2
+        assert st.overlay.toast == "Will remove 1 older clip when leaving Settings"
 
+        // Stepping back to Unlimited before leaving keeps both clips and clears the warning.
         app_settings_step(mut st, host, false, 140)
         assert st.overrides.clip_max_bytes == ClipMaxBytes.Unlimited && st.clipboard.max_bytes == ClipMaxBytes.Unlimited
+        assert st.clipboard.items.len() == 2 && st.overlay.toast == ""
         let snap = tabs_snapshot(mut vs, st)
         assert snap.audit_warnings.len() == 0
         assert snap.elements.any(|e: UiElement| -> bool { e.ref_id == "setting:clip_max_bytes" && e.label == "Storage Limit" && e.value == "Unlimited" })
+
+        // Settling on 512 MB and leaving Settings applies the limit and evicts the older image.
+        app_settings_step(mut st, host, true, 150)
+        app_enter_mode(mut st, mut vs, host, ViewMode.Root)
+        assert st.clipboard.max_bytes == ClipMaxBytes.Mb512
+        assert st.clipboard.items.len() == 1 && st.clipboard.items[0].image_path == "/fixture/s2.png"
     }
 }
 
@@ -680,6 +688,22 @@ test "Settings Updates tab shows the installed version in every update state wit
     let dev_snap = tabs_snapshot(mut vs, st)
     assert dev_snap.audit_warnings.len() == 0
     assert vt_find_run(vs, "v0.1.8-dev.12 · Install 0.1.8-dev.13") is .Some
+
+    // Package-managed Linux release shows Package manager, Off (not an active switch), and the reason note.
+    let pkg_msg = "Managed by your system package manager; update through it"
+    let lin = tabs_state(Platform.Linux)
+    lin.panel.settings.tab = SettingsSection.Updates
+    let deb_env = parse_update_env("linux\t/usr/bin/switchblade\t0\t0\t0\t$pkg_msg\t")
+    lin.rt.updater = update_init_state_with_build(deb_env, "/home/alex", true, "stable", "stable", 1, 1000, .Live)
+    lin.rt.updater.version = "0.1.21"
+    let ls = settings_snapshot(lin)
+    assert !ls.auto_updates && ls.update_pill == "v0.1.21 · Package manager" && ls.update_off_reason == pkg_msg
+    assert ui_setting_row_state(ls, SettingRow.AutoUpdates) == (UiRole.Row, "Off", Option<bool>.None)
+    let lin_snap = tabs_snapshot(mut vs, lin)
+    assert lin_snap.audit_warnings.len() == 0
+    assert vt_find_run(vs, "v0.1.21 · Package manager") is .Some
+    assert vt_find_run(vs, "v0.1.21 · Local") is .None
+    assert vt_find_run(vs, pkg_msg) is .Some
 }
 
 test "Toggle App Visibility setting lives in macOS Hotkeys, defaults off, and flips cleanly" {

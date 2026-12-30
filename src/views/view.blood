@@ -493,7 +493,7 @@ priv fn view_emit_root_body(
             }
             view_emit_empty_state(mut vs, es, full_clip)
         } else if root_uses_stock_card(rows, has_widgets) {
-            view_emit_stock_card(mut vs, glass, rows[0], stock_q, stock_range, full_clip)
+            view_emit_stock_card_in(mut vs, glass, rows[0], stock_q, stock_range, st.rt.locale, full_clip)
         } else if screenshots_is_grid(st) {
             view_emit_screenshots_grid(mut vs, st, rows, lv, selected, scroll_y, glass, actions.open, full_clip)
         } else {
@@ -635,7 +635,7 @@ priv fn render_launcher(
             st.live.cam.shutter_flash > 0.0
         }
         ViewMode.Weather => {
-            render_weather_view(mut vs, st.weather, st.scenery, st.suggest, t_s, st.query, st.input.query_w, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_weather_view(mut vs, st.weather, st.scenery, st.suggest, t_s, st.query, st.input.query_w, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Dictionary => {
@@ -643,7 +643,7 @@ priv fn render_launcher(
             false
         }
         ViewMode.Timers => {
-            render_timers_view(mut vs, st.panel.glass, st.live.timers, st.query, st.input.query_w, now_s, t_ns, st.rt.tz_offset_s, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_timers_view(mut vs, st.panel.glass, st.live.timers, st.query, st.input.query_w, now_s, t_ns, st.rt.tz_offset_s, sy, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Gif => {
@@ -671,7 +671,7 @@ priv fn render_launcher(
             false
         }
         ViewMode.Contacts => {
-            render_contacts_view(mut vs, st.panel.glass, st.live.contacts, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_contacts_view(mut vs, st.panel.glass, st.live.contacts, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Translate => {

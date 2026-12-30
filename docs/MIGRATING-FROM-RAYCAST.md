@@ -112,12 +112,16 @@ Do this yourself; it takes about a minute.
 5. **AI Commands** — no export either. Copy each prompt you use, with its title and whether it
    replaces the selection or shows a result.
 
-6. **Do not bother with the other exports.**
-   - **Export Settings & Data** writes an encrypted `.rayconfig` archive with an undocumented
-     internal schema, and it records script *directory paths*, not the script files. It cannot be
-     parsed into Switchblade config.
-   - The `ray` CLI is for developing TypeScript Store extensions (`build`, `develop`, `lint`,
-     `publish`, `migrate`). It does not export snippets, quicklinks, aliases, hotkeys, or scripts.
+6. **Clipboard history and full backups (optional).** Run Raycast's **Export Settings & Data** to
+   save a Raycast 2.x `.rayconfig` backup (plain or passphrase-encrypted, up to 8 MiB compressed /
+   16 MiB decompressed). Switchblade imports snippets, quicklinks, and clipboard history from it
+   (see above). It records script *directory paths*, not the script files, so still copy your
+   Script Command folders from item 3. Legacy encrypted Raycast 1.x `.rayconfig` backups are not
+   supported; export plain JSON instead.
+
+7. **Skip the `ray` CLI.** It is for developing TypeScript Store extensions (`build`, `develop`,
+   `lint`, `publish`, `migrate`). It does not export snippets, quicklinks, aliases, hotkeys, or
+   scripts.
 
 ## Step 1 — Hand an agent this prompt
 

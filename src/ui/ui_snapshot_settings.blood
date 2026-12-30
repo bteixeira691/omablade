@@ -52,7 +52,11 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.OpenCodeCliHint => (UiRole.Row, "switchblade ctl opencode-url <url>", Option<bool>.None),
         SettingRow.AiCommandsModel => (UiRole.Row, snap.ai_model_label.clone(), Option<bool>.None),
         SettingRow.ScreenShare => (UiRole.Switch, "", Option<bool>.Some(snap.screen_share_private)),
-        SettingRow.AutoUpdates => (UiRole.Switch, "", Option<bool>.Some(snap.auto_updates)),
+        SettingRow.AutoUpdates => if snap.update_off_reason.len() > 0 {
+            (UiRole.Row, "Off", Option<bool>.None)
+        } else {
+            (UiRole.Switch, "", Option<bool>.Some(snap.auto_updates))
+        },
         SettingRow.CheckUpdates => (UiRole.Row, snap.update_pill.clone(), Option<bool>.None),
         SettingRow.SendFeedback => (UiRole.Row, "GitHub", Option<bool>.None),
         SettingRow.Accessibility => (UiRole.Row, if snap.ax_trusted { "Granted" } else { "Required" }, Option<bool>.Some(snap.ax_trusted)),

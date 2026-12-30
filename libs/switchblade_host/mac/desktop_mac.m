@@ -120,6 +120,7 @@ void desktop_position_panel_on_active_screen(SwitchbladeDesktop *d) {
 
 uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_q4, uint64_t start_hidden) {
     if (host == 0) return 0;
+    (void)g2_dataless_enter(); // Never block the main thread materializing offloaded cloud files.
     SwitchbladeDesktop *prev = desktop_current();
     if (prev) (void)switchblade_mac_detach_panel(prev->host);
 

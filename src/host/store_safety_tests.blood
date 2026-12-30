@@ -102,13 +102,13 @@ test "private data stores fail closed on unreadable files and preserve bytes unt
             let tm = timers_load_from_disk(home, 100)
             assert tm.read_failed
             let _ = TimersState.start(mut tm, 60, "tea", 100)
-            timers_save_to_disk(home, tm)
+            assert !timers_save_to_disk(home, tm)
             assert std.sys.Fs.read(timers_path)? == bad
             std.sys.Fs.remove_tree(timers_path)?
             std.sys.Fs.make_dir_all(timers_path)?
             let tm_dir = timers_load_from_disk(home, 100)
             assert tm_dir.read_failed
-            timers_save_to_disk(home, tm_dir)
+            assert !timers_save_to_disk(home, tm_dir)
             assert std.sys.Fs.stat(timers_path)?.kind is std.sys.FileKind.Dir
             std.sys.Fs.remove_tree(timers_path)?
             assert !timers_load_from_disk(home, 100).read_failed

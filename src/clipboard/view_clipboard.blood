@@ -11,6 +11,12 @@ priv const CLIP_LIST_TOP: f32 = 86.0
 /// Compact width of the Paste Stack / Clipboard header pill.
 priv const CLIP_STACK_W: f32 = 88.0
 
+/// Size metadata label for a text clip in Clipboard History.
+priv fn clip_size_label(line_count: u64, char_count: u64) -> str {
+    let chars = if char_count == 1 { "1 char" } else { "$char_count chars" }
+    if line_count > 1 { "$line_count lines · $chars" } else { chars }
+}
+
 /// The Clipboard view Paste Stack pill on the right spine.
 priv fn clip_stack_pill_rect() -> ui.Rect {
     header_pill_rect(CLIP_STACK_W)
@@ -213,7 +219,7 @@ priv fn vm_emit_clip_preview_pane(mut vs: LauncherViewState, clip: ClipEntry, he
                 next_y = next_y + 20.0
             }
         } else {
-            let size_val = if clip.line_count > 1 { "${clip.line_count} lines · ${clip.char_count} chars" } else { "${clip.char_count} chars" }
+            let size_val = clip_size_label(clip.line_count, clip.char_count)
             vm_emit_clip_meta_row(mut vs, next_y, "Type", clip_type_label(clip), full_clip)
             next_y = next_y + 20.0
             vm_emit_clip_meta_row(mut vs, next_y, "Size", size_val, full_clip)

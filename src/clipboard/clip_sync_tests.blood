@@ -91,3 +91,85 @@ test "links with trailing whitespace or mixed-case HTTPS scheme fetch and attach
     }
     assert classify_clip_text("https://example.com and more") is ClipKind.Text
 }
+
+test "failed refresh preserves a saved Ready link preview and backs off before retrying" {
+    provide { std.sys.Host, HttpSimStore, AppTest } {
+        provide { Http.Sim } {
+            HttpSimControl.reset()
+            let st = test_launcher(ViewMode.Clipboard, false)
+            let vs = LauncherViewState.new()
+            let host = HostHandle { raw: 1 }
+            st.home = resolve_store_home("/Users/example", "/tmp/example-home")
+            st.visible = true
+            st.clipboard = ClipboardHistory.new()
+            st.clipboard.recording = true
+            let url = "https://example.com/post"
+            let thumb = "/tmp/example-home/thumb.png"
+            let now_s = now_epoch_s()
+            let old_s = now_s - 8 * 86_400
+            assert ClipboardHistory.record(mut st.clipboard, url, old_s)
+            assert ClipboardHistory.set_link_preview(mut st.clipboard, url, LinkPreview {
+                status: LinkPreviewStatus.Ready,
+                title: "Quarterly Roadmap",
+                thumb_path: thumb.clone(),
+                fetched_at_s: old_s,
+            })
+            app_refresh_clip_keep_at(mut st, .None, old_s)
+            assert ClipboardHistory.encode_tsv(st.clipboard).contains("Quarterly Roadmap")
+
+            // Selecting the stale link triggers a background refresh while keeping Ready on disk.
+            app_maybe_fetch_selected_link(mut st, host, 1_000_000_000, now_s)
+            app_maybe_fetch_selected_link(mut st, host, 2_000_000_000, now_s)
+            assert HttpSimControl.requests().len() == 1
+            assert st.clipboard.items[0].link_meta.status is LinkPreviewStatus.Ready
+            assert ClipboardHistory.encode_tsv(st.clipboard).contains("Quarterly Roadmap")
+            assert ClipboardHistory.encode_tsv(st.clipboard).contains(thumb)
+
+            // Offline failure keeps the saved title, picture, search blob, and original fetch time.
+            HttpSimControl.push_event(sim_http_err(HttpSimControl.requests()[0].req_id, "network_error"), false)
+            app_http_on_ready(mut st, mut vs, host, 3_000_000_000)
+            assert st.live.link_in_flight_url == ""
+            assert st.clipboard.items[0].link_meta.status is LinkPreviewStatus.Ready
+            assert st.clipboard.items[0].link_meta.title == "Quarterly Roadmap"
+            assert st.clipboard.items[0].link_meta.thumb_path == thumb
+            assert st.clipboard.items[0].link_meta.fetched_at_s == old_s
+            assert st.clipboard.items[0].lower.contains("roadmap")
+            assert ClipboardHistory.encode_tsv(st.clipboard).contains("Quarterly Roadmap")
+            assert ClipboardHistory.encode_tsv(st.clipboard).contains(thumb)
+
+            // Backoff prevents an immediate retry loop; retrying after LINK_NEG_TTL_S is allowed.
+            let failed_s = st.clipboard.items[0].link_meta.refresh_failed_at_s
+            assert failed_s > 0
+            app_maybe_fetch_selected_link(mut st, host, 4_000_000_000, failed_s + 10)
+            assert HttpSimControl.requests().len() == 1
+            app_maybe_fetch_selected_link(mut st, host, 5_000_000_000, failed_s + LINK_NEG_TTL_S + 1)
+            assert HttpSimControl.requests().len() == 2
+
+            // A successful refresh still replaces the old preview and clears the failure backoff.
+            let fresh_s = failed_s + LINK_NEG_TTL_S + 2
+            assert ClipboardHistory.set_link_preview(mut st.clipboard, url, LinkPreview {
+                status: LinkPreviewStatus.Ready,
+                title: "Updated Roadmap",
+                thumb_path: "/tmp/example-home/thumb2.png",
+                fetched_at_s: fresh_s,
+            })
+            assert st.clipboard.items[0].link_meta.title == "Updated Roadmap"
+            assert st.clipboard.items[0].link_meta.refresh_failed_at_s == 0
+            assert st.clipboard.items[0].lower.contains("updated")
+
+            // A link with no prior preview is still marked Failed when its first fetch fails.
+            HttpSimControl.reset()
+            let fresh_url = "https://example.com/never-seen"
+            assert ClipboardHistory.record(mut st.clipboard, fresh_url, fresh_s)
+            app_refresh_clip_keep_at(mut st, .None, fresh_s)
+            cs_select_text(mut st, fresh_url)
+            app_maybe_fetch_selected_link(mut st, host, 6_000_000_000, fresh_s)
+            app_maybe_fetch_selected_link(mut st, host, 7_000_000_000, fresh_s)
+            assert HttpSimControl.requests().len() == 1
+            assert st.clipboard.items[0].link_meta.status is LinkPreviewStatus.Pending
+            HttpSimControl.push_event(sim_http_err(HttpSimControl.requests()[0].req_id, "network_error"), false)
+            app_http_on_ready(mut st, mut vs, host, 8_000_000_000)
+            assert st.clipboard.items[0].link_meta.status is LinkPreviewStatus.Failed
+        }
+    }
+}

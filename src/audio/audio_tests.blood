@@ -299,3 +299,60 @@ test "live app_audio_reload and app_audio_on_ready ignore an empty not-yet-ready
         }
     }
 }
+
+test "Audio modifier+arrow volume keys work with a filter typed on every platform" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            for platform in [Platform.MacOS, Platform.Linux, Platform.Windows] {
+                let vs = LauncherViewState.new()
+                let st = test_launcher(ViewMode.Root, true)
+                st.platform = platform
+                st.visible = true
+                app_enter_mode(mut st, mut vs, host, ViewMode.Audio)
+                app_handle_text(mut st, mut vs, host, 'a', 5)
+                let before = st.live.audio.volume_pct
+                app_handle_key(mut st, mut vs, host, KEY_RIGHT, MOD_CMD, 20)
+                assert st.live.audio.volume_pct > before
+                let raised = st.live.audio.volume_pct
+                app_handle_key(mut st, mut vs, host, KEY_LEFT, MOD_CMD, 30)
+                assert st.live.audio.volume_pct < raised
+            }
+        }
+    }
+}
+
+test "Audio Actions menu prints and executes the active Volume Up and Volume Down shortcuts" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            for (filtered, want_up, want_down, mods) in [
+                (false, "→", "←", 0u32),
+                (true, "⌘→", "⌘←", MOD_CMD),
+            ] {
+                for menu in [false, true] {
+                    let vs = LauncherViewState.new()
+                    let st = test_launcher(ViewMode.Root, true)
+                    st.platform = Platform.MacOS
+                    st.visible = true
+                    app_enter_mode(mut st, mut vs, host, ViewMode.Audio)
+                    if filtered { app_handle_text(mut st, mut vs, host, 'a', 5) }
+                    app_handle_key(mut st, mut vs, host, 'k', MOD_CMD, 10)
+                    let up_sc = for a in st.overlay.actions.filtered { if a.kind is RowActionKind.AudioVolumeUp { break a.shortcut.clone() } } else { "" }
+                    let down_sc = for a in st.overlay.actions.filtered { if a.kind is RowActionKind.AudioVolumeDown { break a.shortcut.clone() } } else { "" }
+                    assert up_sc == want_up && down_sc == want_down
+                    if !menu { app_handle_key(mut st, mut vs, host, KEY_ESCAPE, 0, 15) }
+                    let before = st.live.audio.volume_pct
+                    app_handle_key(mut st, mut vs, host, KEY_RIGHT, mods, 20)
+                    assert st.live.audio.volume_pct > before
+                    assert !st.overlay.actions.open
+                    if menu { app_handle_key(mut st, mut vs, host, 'k', MOD_CMD, 25) }
+                    let raised = st.live.audio.volume_pct
+                    app_handle_key(mut st, mut vs, host, KEY_LEFT, mods, 30)
+                    assert st.live.audio.volume_pct < raised
+                    assert !st.overlay.actions.open
+                }
+            }
+        }
+    }
+}

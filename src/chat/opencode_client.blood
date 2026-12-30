@@ -55,6 +55,14 @@ pub struct OcAskSpec {
     pub can_retry_404: bool = false
 }
 
+/// Parameters for replying to a pending OpenCode permission prompt.
+pub struct OcPermReply {
+    pub sid: str = ""
+    pub req_id: str = ""
+    pub decision: str = ""
+    pub label: str = ""
+}
+
 pub enum OcOpKind {
     Sse,
     ProbeInfo,
@@ -67,14 +75,14 @@ pub enum OcOpKind {
     CreateSession { ask: OcAskSpec, is_retry_404: bool },
     Prompt { ask: OcAskSpec },
     GenerateText { seq: u64, legacy: bool, retried_ep: bool },
-    Interrupt { sid: str },
+    Interrupt { sid: str, notify: bool = false, label: str = "" },
     Delete { sid: str },
     Unrestrict,
     GradInterrupt { sid: str, title: str, dir: str },
     GradPatch { sid: str, title: str, dir: str },
     GradMove { sid: str, title: str, dir_base: str },
-    PermLookup { sid: str, decision: str },
-    PermReply { sid: str },
+    PermLookup { sid: str, decision: str, label: str = "" },
+    PermReply { sid: str, perm_id: str, approve: bool = true, label: str = "" },
 }
 
 pub enum OcDeferredOp {
@@ -521,7 +529,7 @@ priv fn occ_send_prompt(mut s: OcNetState, ask: OcAskSpec, env: OcEnv, mut out: 
 priv fn occ_interrupt_inflight(s: OcNetState, sid: str) -> bool {
     if sid.len() == 0 { return false }
     for i in 0..s.inflight.len() {
-        if s.inflight[i].kind is OcOpKind.Interrupt { sid: isid } && isid == sid { return true }
+        if s.inflight[i].kind is OcOpKind.Interrupt { sid: isid, .. } && isid == sid { return true }
     }
     false
 }

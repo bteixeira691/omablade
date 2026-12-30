@@ -681,10 +681,10 @@ priv fn app_oc_graduate(mut st: LauncherState, host: HostHandle, sid: str, title
     effs.len() > 0 && app_oc_run_effects(mut st.live.http, host, move effs)
 }
 
-priv fn app_oc_reply_permission(mut st: LauncherState, host: HostHandle, sid: str, req_id: str, decision: str) -> bool needs { Http } {
-    if host.raw == 0 || sid.len() == 0 || decision.len() == 0 { return false }
+priv fn app_oc_reply_permission(mut st: LauncherState, host: HostHandle, req: OcPermReply) -> bool needs { Http } {
+    if host.raw == 0 || req.sid.len() == 0 || req.decision.len() == 0 { return false }
     let env = app_oc_env_for(st)
-    let effs = oc_net_reply_permission(mut st.live.http.oc, sid, req_id, decision, env)
+    let effs = oc_net_reply_permission(mut st.live.http.oc, req, env)
     effs.len() > 0 && app_oc_run_effects(mut st.live.http, host, move effs)
 }
 

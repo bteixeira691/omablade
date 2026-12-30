@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 #include "../libs/switchblade_host/win/gui2_linux.h"
 #include "../libs/switchblade_host/win/icons_win_dwrite.h"
@@ -51,6 +52,13 @@ bool sbw_test_hbitmap_to_rgba(HBITMAP hbm, uint8_t **out, uint32_t *ow, uint32_t
 uint32_t sbw_test_icon_source_dim(uint32_t dim);
 void sbw_test_blit_app_icon(const uint8_t *src, uint32_t sw, uint32_t sh,
                             uint8_t *dst, uint32_t dw, uint32_t dh);
+void sbw_test_thumb_mark_failed(uint64_t kind, uint32_t pw, uint32_t ph, uint32_t rad,
+                                const uint8_t *path, uint64_t len);
+bool sbw_test_thumb_is_failed(uint64_t kind, uint32_t pw, uint32_t ph, uint32_t rad,
+                              const uint8_t *path, uint64_t len);
+uint64_t switchblade_mac_evict_thumb(uint64_t host, const uint8_t *path, uint64_t path_len);
+bool sbw_test_materialize_embedded_icon(const wchar_t *icons_dir, const wchar_t *stem,
+                                        uint8_t *out, uint64_t out_cap);
 
 typedef struct UiWinIconAtlas UiWinIconAtlas;
 typedef struct UiWinIconTile {
@@ -546,6 +554,76 @@ int main(void) {
         }
         assert(semi > 0u && full > 400u);
         printf("  icon source dim & 256->30 area blit ok (full=%zu semi=%zu)\n", full, semi);
+    }
+
+    // 14. Embedded app icon PNGs materialize on demand (for single-exe in-app updates),
+    // replace truncated stale files, and decode cleanly via WIC.
+    {
+        wchar_t tmp_base[MAX_PATH];
+        DWORD tn = GetTempPathW(MAX_PATH, tmp_base);
+        assert(tn > 0u && tn < MAX_PATH);
+        wchar_t dir[MAX_PATH + 64];
+        int dw = swprintf(dir, sizeof(dir) / sizeof(dir[0]), L"%lssb-embed-icons-%lu",
+                          tmp_base, (unsigned long)GetCurrentProcessId());
+        assert(dw > 0 && (size_t)dw < sizeof(dir) / sizeof(dir[0]));
+        static const wchar_t *const stems[] = {
+            L"vamp", L"vamp-blood", L"velvet", L"velvet-blood",
+            L"comb", L"spork", L"bubble-wand", L"tulip",
+        };
+        uint8_t out[1024];
+        assert(!sbw_test_materialize_embedded_icon(dir, L"nonexistent", out, sizeof(out)));
+        for (size_t i = 0u; i < sizeof(stems) / sizeof(stems[0]); i++) {
+            out[0] = 0u;
+            assert(sbw_test_materialize_embedded_icon(dir, stems[i], out, sizeof(out)));
+            uint8_t *rgba = NULL;
+            uint32_t w = 0u, h = 0u;
+            assert(switchblade_win_icon_extract_rgba(out, (uint64_t)strlen((const char *)out),
+                                                     64u, 64u, false, &rgba, &w, &h));
+            assert(w == 64u && h == 64u && count_visible(rgba, w, h) > 0u);
+            switchblade_win_icon_free(rgba);
+        }
+        // Truncate tulip.png and confirm materialization restores a valid PNG.
+        wchar_t tulip[MAX_PATH + 96];
+        int tw = swprintf(tulip, sizeof(tulip) / sizeof(tulip[0]), L"%ls\\tulip.png", dir);
+        assert(tw > 0);
+        HANDLE hf = CreateFileW(tulip, GENERIC_WRITE, 0u, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        assert(hf != INVALID_HANDLE_VALUE);
+        DWORD wrote = 0u;
+        assert(WriteFile(hf, "bad", 3u, &wrote, NULL) && wrote == 3u);
+        CloseHandle(hf);
+        assert(sbw_test_materialize_embedded_icon(dir, L"tulip", out, sizeof(out)));
+        WIN32_FILE_ATTRIBUTE_DATA fad;
+        assert(GetFileAttributesExW(tulip, GetFileExInfoStandard, &fad));
+        assert(fad.nFileSizeLow > 1024u);
+        for (size_t i = 0u; i < sizeof(stems) / sizeof(stems[0]); i++) {
+            wchar_t p[MAX_PATH + 96];
+            (void)swprintf(p, sizeof(p) / sizeof(p[0]), L"%ls\\%ls.png", dir, stems[i]);
+            (void)DeleteFileW(p);
+        }
+        (void)RemoveDirectoryW(dir);
+        printf("  embedded app icons materialize ok: 8/8\n");
+    }
+
+    // 15. #1344: Per-path thumbnail eviction forgets prior failures for that path only.
+    {
+        const char *pa = "C:\\synthetic\\shot.bmp";
+        const char *pa_alt = "c:/SYNTHETIC/SHOT.BMP";
+        const char *pb = "C:\\synthetic\\other.bmp";
+        sbw_test_thumb_mark_failed(3u, 120u, 80u, 128u, (const uint8_t *)pa, strlen(pa));
+        sbw_test_thumb_mark_failed(1u, 64u, 64u, 0u, (const uint8_t *)pa, strlen(pa));
+        sbw_test_thumb_mark_failed(3u, 120u, 80u, 128u, (const uint8_t *)pb, strlen(pb));
+        assert(sbw_test_thumb_is_failed(3u, 120u, 80u, 128u, (const uint8_t *)pa, strlen(pa)));
+        assert(sbw_test_thumb_is_failed(1u, 64u, 64u, 0u, (const uint8_t *)pa, strlen(pa)));
+        assert(sbw_test_thumb_is_failed(3u, 120u, 80u, 128u, (const uint8_t *)pb, strlen(pb)));
+
+        (void)switchblade_mac_evict_thumb(1u, (const uint8_t *)pa_alt, strlen(pa_alt));
+        assert(!sbw_test_thumb_is_failed(3u, 120u, 80u, 128u, (const uint8_t *)pa, strlen(pa)));
+        assert(!sbw_test_thumb_is_failed(1u, 64u, 64u, 0u, (const uint8_t *)pa, strlen(pa)));
+        assert(sbw_test_thumb_is_failed(3u, 120u, 80u, 128u, (const uint8_t *)pb, strlen(pb)));
+
+        (void)switchblade_mac_evict_thumb(1u, NULL, 0u);
+        assert(!sbw_test_thumb_is_failed(3u, 120u, 80u, 128u, (const uint8_t *)pb, strlen(pb)));
+        printf("  failed thumbnail per-path eviction ok\n");
     }
 
     switchblade_win_icons_shutdown();

@@ -19,9 +19,14 @@ pub fn ctl_err_json(msg: str) -> str {
     "{\"ok\":false,\"error\":${jstr(msg)}}"
 }
 
-/// True when `resp` carries a top-level `{"ok":true,...}` control envelope.
+/// True when `resp` carries a complete top-level `{"ok":true,...}` control envelope.
 priv fn ctl_response_is_ok(resp: str) -> bool {
-    std.text.starts_with(std.text.trim(resp), "{\"ok\":true")
+    let t = std.text.trim(resp)
+    if !std.text.starts_with(t, "{\"ok\":true") || !std.text.ends_with(t, "}") { return false }
+    match json_parse(t) {
+        .Some(v) => json_bool(v, "ok", false)
+        .None => false
+    }
 }
 
 /// Actual pixel dimensions `(w, h)` from a PNG's IHDR chunk, or None when not a valid PNG header.
@@ -562,7 +567,10 @@ priv fn ctl_dispatch_live(
         ControlOp.SnippetsAdd | ControlOp.SnippetsRemove => {
             let m = ctl_mutate_snippets(st.catalog.snippets.clone(), parsed_op, req, st.home, st.is_live())
             if m.ok {
+                let before_hk = active_snippet_hotkeys(st)
                 st.catalog.snippets = m.next
+                if m.removed_key.len() > 0 { app_remove_snippet_bindings(mut st, host, m.removed_key) }
+                else if !st.overlay.actions.recording() && before_hk != active_snippet_hotkeys(st) { let _ = app_sync_custom_hotkeys(st, host) }
                 app_refresh_catalog_targets(mut st, host, now_ns)
                 app_sync_snippet_expander(st, host)
                 if st.mode is ViewMode.Snippets { app_refilter_snippets(mut st, m.select_id) }
@@ -626,6 +634,7 @@ priv fn ctl_offline_search_rows(home: str, req: std.json.Value, platform: Platfo
         now_s,
         tz_offset_s,
         dt_target_tz_offset_s: dt_query_target_offset_s(q, now_s, tz_offset_s),
+        timer_target_tz_offset_s: timer_query_target_offset_s(q, now_s, tz_offset_s),
         cal_end_dst_shift_min: if platform is Platform.MacOS { calendar_query_end_dst_shift_min(q, now_s, tz_offset_s) } else { 0 },
         locale,
         platform,
@@ -708,7 +717,9 @@ priv fn ctl_offline_mutate_snippets(home: str, op: ControlOp, req: std.json.Valu
     defer std.sys.Fs.close_quiet(move lock_fd)
     let snips = load_snippet_store(home)
     if snips.read_failed { return ctl_err_json("Could not read snippets") }
-    ctl_mutate_snippets(move snips, op, req, home, true).reply
+    let m = ctl_mutate_snippets(move snips, op, req, home, true)
+    if m.ok && m.removed_key.len() > 0 { ctl_remove_snippet_bindings_offline(home, m.removed_key) }
+    m.reply
 }
 
 /// Offline control fallback when Switchblade.app is not running: config-backed quicklinks/snippets, OpenCode URL/password, active browser tab, and status.

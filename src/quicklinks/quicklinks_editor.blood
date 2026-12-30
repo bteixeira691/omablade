@@ -150,36 +150,35 @@ pub fn QuicklinkEditorState.insert_text(mut ed: QuicklinkEditorState, ins: str) 
     QuicklinkEditorState.set_active(mut ed, ti_replace_sel(s, c, a, ins))
 }
 
-pub fn QuicklinkEditorState.backspace(mut ed: QuicklinkEditorState, mods: KeyMods) {
+pub fn QuicklinkEditorState.backspace(mut ed: QuicklinkEditorState, mods: KeyMods, platform: Platform) {
     let (s, c, a) = QuicklinkEditorState.field_state(ed, ed.active_field)
-    let next = if ti_has_sel(s, c, a) {
-        ti_replace_sel(s, c, a, "")
-    } else if mods.cmd {
-        ti_delete_range(s, 0, c)
-    } else if mods.alt {
-        ti_delete_range(s, ti_prev_word(s, c), c)
-    } else {
-        ti_delete_range(s, ti_prev_char(s, c), c)
-    }
-    QuicklinkEditorState.set_active(mut ed, next)
+    QuicklinkEditorState.set_active(mut ed, ti_backspace_at(s, c, a, 0, mods, platform.is_windows()))
 }
 
-pub fn QuicklinkEditorState.move_cursor(mut ed: QuicklinkEditorState, right: bool, mods: KeyMods) {
+pub fn QuicklinkEditorState.delete_forward(mut ed: QuicklinkEditorState, mods: KeyMods, platform: Platform) {
     let (s, c, a) = QuicklinkEditorState.field_state(ed, ed.active_field)
-    let target: u64 = if mods.cmd {
-        if right { s.len() } else { 0 }
-    } else if mods.alt {
-        if right { ti_next_word(s, c) } else { ti_prev_word(s, c) }
-    } else if !mods.shift && ti_has_sel(s, c, a) {
-        let (lo, hi) = ti_sel_range(s, c, a)
-        if right { hi } else { lo }
-    } else if right {
-        ti_next_char(s, c)
-    } else {
-        ti_prev_char(s, c)
-    }
-    let (nc, na) = ti_move(s, c, a, target, mods.shift)
+    QuicklinkEditorState.set_active(mut ed, ti_delete_forward_at(s, c, a, mods, platform.is_windows()))
+}
+
+pub fn QuicklinkEditorState.move_cursor(mut ed: QuicklinkEditorState, right: bool, mods: KeyMods, platform: Platform) {
+    let (s, c, a) = QuicklinkEditorState.field_state(ed, ed.active_field)
+    let (nc, na) = ti_move_horiz(s, c, a, 0, s.len(), right, mods, platform.is_windows())
     QuicklinkEditorState.set_active(mut ed, (s, nc, na))
+}
+
+pub fn QuicklinkEditorState.move_line_edge(mut ed: QuicklinkEditorState, end_edge: bool, mods: KeyMods) {
+    let (s, c, a) = QuicklinkEditorState.field_state(ed, ed.active_field)
+    let (nc, na) = ti_move(s, c, a, if end_edge { s.len() } else { 0 }, mods.shift)
+    QuicklinkEditorState.set_active(mut ed, (s, nc, na))
+}
+
+/// Remove and return the active field's selection, or `""` when nothing is selected.
+pub fn QuicklinkEditorState.cut_selection(mut ed: QuicklinkEditorState) -> str {
+    let (s, c, a) = QuicklinkEditorState.field_state(ed, ed.active_field)
+    if !ti_has_sel(s, c, a) { return "" }
+    let picked = ti_selected_text(s, c, a)
+    QuicklinkEditorState.set_active(mut ed, ti_replace_sel(s, c, a, ""))
+    picked
 }
 
 pub fn QuicklinkEditorState.select_all(mut ed: QuicklinkEditorState) {

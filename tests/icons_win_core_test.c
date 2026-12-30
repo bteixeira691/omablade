@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "../libs/switchblade_host/win/icons_win_core.h"
+#include "../libs/switchblade_host/win/app_icons_embed_win.h"
 
 static void test_dirty_rect_basic_and_union(void) {
     const uint32_t dim = 2048u;
@@ -259,12 +260,60 @@ static void test_row_image_thumb_policy(void) {
     assert(sbw_image_thumb_policy(true, normal, UINT64_MAX) == SBW_THUMB_CACHE_ONLY);
 }
 
+static void test_embedded_app_icons(void) {
+    static const char *const stems[] = {
+        "vamp", "vamp-blood", "velvet", "velvet-blood",
+        "comb", "spork", "bubble-wand", "tulip",
+    };
+    static const uint8_t png_sig[8] = { 0x89u, 'P', 'N', 'G', 0x0du, 0x0au, 0x1au, 0x0au };
+    for (size_t i = 0u; i < sizeof(stems) / sizeof(stems[0]); i++) {
+        const SbwEmbeddedAppIcon *ic = sbw_lookup_embedded_app_icon(stems[i]);
+        assert(ic != NULL && ic->data != NULL && ic->len > 1024u);
+        assert(memcmp(ic->data, png_sig, sizeof(png_sig)) == 0);
+    }
+    assert(sbw_lookup_embedded_app_icon("TULIP") == sbw_lookup_embedded_app_icon("tulip"));
+    assert(sbw_lookup_embedded_app_icon("nonexistent") == NULL);
+    assert(sbw_lookup_embedded_app_icon("") == NULL);
+    assert(sbw_lookup_embedded_app_icon(NULL) == NULL);
+}
+
+static void test_failed_set_single_path_evict_multi_size(void) {
+    // #1344: Evicting one path_hash clears every cached failure variant (size/kind) for that path
+    // while keeping unrelated paths marked failed, including after ring wraparound.
+    SbwIconFailedSet fs = {0};
+    for (uint32_t i = 0u; i < SBW_ICON_FAILED_CAP + 8u; i++) {
+        sbw_icon_failed_add(&fs, 1000u + i, 5000u + i);
+    }
+    const uint64_t target_hash = 0xCAFEu;
+    const uint64_t other_hash = 0xBEEFu;
+    sbw_icon_failed_add(&fs, 11u, target_hash);
+    sbw_icon_failed_add(&fs, 12u, target_hash);
+    sbw_icon_failed_add(&fs, 21u, other_hash);
+    assert(sbw_icon_failed_contains(&fs, 11u));
+    assert(sbw_icon_failed_contains(&fs, 12u));
+    assert(sbw_icon_failed_contains(&fs, 21u));
+
+    sbw_icon_failed_evict_hash(&fs, target_hash, target_hash);
+    assert(!sbw_icon_failed_contains(&fs, 11u));
+    assert(!sbw_icon_failed_contains(&fs, 12u));
+    assert(sbw_icon_failed_contains(&fs, 21u));
+
+    // A still-broken file can be recorded as failed again after eviction.
+    sbw_icon_failed_add(&fs, 11u, target_hash);
+    assert(sbw_icon_failed_contains(&fs, 11u));
+    sbw_icon_failed_clear(&fs);
+    assert(!sbw_icon_failed_contains(&fs, 11u));
+    assert(!sbw_icon_failed_contains(&fs, 21u));
+}
+
 int main(void) {
     test_dirty_rect_basic_and_union();
     test_queue_lifo_dedup_and_promote();
     test_queue_bounded_evicts_oldest_and_wraps();
     test_queue_evict_hash_and_failed_set();
+    test_failed_set_single_path_evict_multi_size();
     test_row_image_thumb_policy();
+    test_embedded_app_icons();
     printf("icons_win_core_test: ok\n");
     return 0;
 }

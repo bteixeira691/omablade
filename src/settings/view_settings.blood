@@ -333,7 +333,7 @@ priv fn view_emit_settings_row(mut vs: LauncherViewState, s: SettingsSnapshot, r
         SettingRow.OpenCodeCliHint => view_emit_settings_value(mut vs, cy, "switchblade ctl opencode-url <url>", is_sel, clip)
         SettingRow.AiCommandsModel => view_emit_settings_drill(mut vs, cy, view_fit_text(s.ai_model_label, 280.0, TYPE_LABEL, 0), is_sel, clip)
         SettingRow.ScreenShare => view_emit_widget_switch(mut vs, cy, s.screen_share_private, clip)
-        SettingRow.AutoUpdates => view_emit_widget_switch(mut vs, cy, s.auto_updates, clip)
+        SettingRow.AutoUpdates => if s.update_off_reason.len() > 0 { view_emit_settings_value(mut vs, cy, "Off", is_sel, clip) } else { view_emit_widget_switch(mut vs, cy, s.auto_updates, clip) }
         SettingRow.CheckUpdates => {
             let lbl = if s.update_pill.len() > 0 { s.update_pill.clone() } else { "v$SWITCHBLADE_VERSION · Local" }
             if s.update_ready {
@@ -437,13 +437,18 @@ priv fn render_settings_view(
                 }
             }
         }
+        if !s.filtering && s.tab == SettingsSection.Updates && s.update_off_reason.len() > 0 {
+            let note_y = lv.row_y(scroll_y, lv.count)
+            let r = ui.Rect { x: ROW_TEXT_X, y: note_y + (ROW_H - 18.0) * 0.5, w: PANEL_W - SPINE_X - ROW_TEXT_X, h: 18.0 }
+            view_text(mut vs, r, list_clip, s.update_off_reason, size: TYPE_UI, ink: Ink.Faint)
+        }
         view_emit_list_scrollbar(mut vs, lv, mode_scrollbar_x(ViewMode.Settings), scroll_y, vs.sb_alpha, full_clip)
     }
     let sel_row = if selected < fixed { s.rows[selected] } else { SettingRow.Accent }
     let hints: Vec<FooterHint> = [FooterHint { label: "Section", keys: ["⇥"] }]
     if selected < fixed && sel_row.cycles_for(s.platform) { hints.push(FooterHint { label: "Change", keys: ["←", "→"] }) }
     if selected < fixed {
-        let enter = if sel_row is SettingRow.GlassKnobs && s.glass_backdrop.len() > 0 { "Next" } else if sel_row is SettingRow.Contacts && s.platform.is_macos() {
+        let enter = if sel_row is SettingRow.GlassKnobs && s.glass_backdrop.len() > 0 { "Next" } else if sel_row is SettingRow.AutoUpdates && s.update_off_reason.len() > 0 { "Why Off?" } else if sel_row is SettingRow.Contacts && s.platform.is_macos() {
             match s.contacts_perm {
                 PermState.NotAsked => "Allow Contacts"
                 PermState.Restricted => "Why Restricted?"

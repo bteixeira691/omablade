@@ -134,6 +134,7 @@ pub struct SettingsNavState {
     pub tab: SettingsSection = SettingsSection.General
     pub page: SettingsPage = SettingsPage.None
     pub return_row: Option<SettingRow> = Option<SettingRow>.None
+    pub pending_clip_prune: bool = false
 }
 
 /// True while a full-panel Settings sub-view replaces the list.

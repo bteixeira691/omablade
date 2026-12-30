@@ -33,7 +33,12 @@ static uint64_t g_active_host = 0u;
 // activate over. NULL means the panel was launched visible (its summon target is unknown).
 static HWND g_show_foreground = NULL;
 static ULONGLONG g_show_tick_ms = 0u;
+static ULONGLONG g_last_unsuppressed_blur_ms = 0u;
 static volatile LONG g_suppress_focus_restore = 0;
+
+uint64_t switchblade_win_active_host(void) {
+    return g_active_host;
+}
 static bool g_aumid_set = false;
 static HWND g_panel_hwnd = NULL;
 static WNDPROC g_prev_wndproc = NULL;
@@ -303,6 +308,7 @@ static void panel_attach_wndproc(HWND hwnd) {
 
 extern void switchblade_confetti_shutdown(uint64_t host);
 extern void switchblade_win_tray_shutdown(void);
+extern void switchblade_win_tray_note_panel_visible(bool visible, bool from_blur);
 extern void switchblade_win_keys_shutdown(void);
 
 // Feed Switchblade's requested capture instead of the generic UI shell's test keystrokes.
@@ -383,7 +389,10 @@ uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_q4, 
         // on_set_visible (the Windows show_after_attach path opens the shell hidden first).
         HWND hwnd = ui_win_hwnd_for_host(host);
         panel_attach_wndproc(hwnd);
-        if ((start_hidden & 1u) == 0u && hwnd && IsWindowVisible(hwnd)) schedule_focus_check(host);
+        if ((start_hidden & 1u) == 0u && hwnd && IsWindowVisible(hwnd)) {
+            switchblade_win_tray_note_panel_visible(true, false);
+            schedule_focus_check(host);
+        }
         switchblade_win_preview_set_panel(hwnd);
     }
     return 1u;
@@ -407,6 +416,8 @@ uint64_t switchblade_mac_on_set_visible(uint64_t host, uint64_t visible) {
                     g_show_foreground = NULL;
                 }
                 g_show_tick_ms = GetTickCount64();
+                g_last_unsuppressed_blur_ms = 0u;
+                switchblade_win_tray_note_panel_visible(true, false);
                 switchblade_win_capture_target(hwnd);
                 schedule_focus_check(host);
             }
@@ -414,8 +425,14 @@ uint64_t switchblade_mac_on_set_visible(uint64_t host, uint64_t visible) {
             LONG suppressed = InterlockedExchange(&g_suppress_focus_restore, 0);
             HWND prev = g_show_foreground;
             HWND hwnd = ui_win_hwnd_for_host(host);
+            ULONGLONG now = GetTickCount64();
+            bool from_blur = g_last_unsuppressed_blur_ms != 0u &&
+                             now >= g_last_unsuppressed_blur_ms &&
+                             (now - g_last_unsuppressed_blur_ms) <= 1000u;
+            g_last_unsuppressed_blur_ms = 0u;
             g_show_foreground = NULL;
             g_show_tick_ms = 0u;
+            switchblade_win_tray_note_panel_visible(false, from_blur);
             switchblade_win_preview_close();
             switchblade_win_camera_shutdown(host);
             HWND cur_fg = GetForegroundWindow();
@@ -461,9 +478,12 @@ uint64_t switchblade_mac_should_suppress_blur(uint64_t host) {
     if (host == 0u || host != g_active_host) return 0u;
     HWND fg = GetForegroundWindow();
     if (fg && (window_is_ours(fg) || is_ime_window(fg))) return 1u;
-    if (g_show_tick_ms == 0u) return 0u;
     ULONGLONG now = GetTickCount64();
-    return (now >= g_show_tick_ms && (now - g_show_tick_ms) < 180u) ? 1u : 0u;
+    if (g_show_tick_ms != 0u && now >= g_show_tick_ms && (now - g_show_tick_ms) < 180u) {
+        return 1u;
+    }
+    g_last_unsuppressed_blur_ms = now;
+    return 0u;
 }
 
 static HWND panel_thread_focus(HWND hwnd, DWORD owner_tid, DWORD self_tid) {

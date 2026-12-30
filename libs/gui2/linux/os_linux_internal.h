@@ -55,6 +55,8 @@ size_t   os_lin_sysmon_net_from(const char *proc_net_dev, const char *sys_net_ro
 uint32_t os_lin_proc_cpu_x10_from(const char *proc_root, uint64_t pid, uint64_t now_ns);
 uint32_t os_lin_proc_cpu_x10(uint64_t pid, uint64_t now_ns);
 bool     os_lin_active_app(char *id_out, size_t id_sz, char *name_out, size_t name_sz);
+int      os_lin_clip_watch_prepare(int *io_timeout_ms);
+bool     os_lin_clip_watch_finish(short revents);
 void     switchblade_http_shutdown(uint64_t host);
 
 // Shared .desktop Exec= parsing and /proc running-app + listening-port helpers (os_linux_apps.c / os_linux_procs.c).
@@ -108,6 +110,9 @@ uint64_t os_lin_running_apps_from(const char *proc_root, const Gui2LinuxAppDir *
                                   uid_t uid, pid_t self_pid, uint8_t *buf, uint64_t cap);
 size_t   os_lin_parse_proc_net_tcp(const char *path, OsLinListenSock *out, size_t count, size_t cap);
 void     os_lin_sort_listen_socks(OsLinListenSock *socks, size_t count);
+size_t   os_lin_find_pid_listen_ports(const char *proc_root, uint64_t pid, const char *comm,
+                                      const OsLinListenSock *socks, size_t nsocks,
+                                      uint16_t *out, size_t out_cap);
 uint16_t os_lin_find_pid_listen_port(const char *proc_root, uint64_t pid, const char *comm,
                                      const OsLinListenSock *socks, size_t nsocks);
 
