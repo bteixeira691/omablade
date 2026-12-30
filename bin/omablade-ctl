@@ -1418,8 +1418,14 @@ cmd_doctor() {
   check "omablade daemon is running" installed_daemon_running
   if managed; then
     printf '  ok    plugin is installed in %s\n' "$repo"
+  elif [[ -n $(current_link) ]]; then
+    printf '  ok    plugin is linked into %s\n' "$plugins_dir"
+  elif [[ -f $plugin_link/manifest.json ]] \
+      && grep -q "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\"" "$plugin_link/manifest.json" 2>/dev/null; then
+    printf '  ok    plugin is installed in %s\n' "$plugin_link"
   else
-    check "plugin is linked into $plugins_dir" test -n "$(current_link)"
+    printf '  FAIL  plugin is not installed in %s\n' "$plugins_dir"
+    bad=1
   fi
   check "omarchy CLI is installed" command -v omarchy
   check "plugin is enabled" plugin_enabled
