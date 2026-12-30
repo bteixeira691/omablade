@@ -1029,9 +1029,9 @@ test_symlinks() {
   echo "  ok"
 }
 
-# 10. Development submenu uses Omarchy menu glyph icons with a catalog fallback.
+# 10. Omarchy menu entries use Omarchy glyph icons with a catalog fallback.
 test_development_icons() {
-  echo "== test 10: development language icons"
+  echo "== test 10: Omarchy menu glyph icons"
   new_case test10
   local h ext state m py
   py="py""thon"
@@ -1045,6 +1045,10 @@ test_development_icons() {
   cat > "$CASE_OMARCHY/default/omarchy/omarchy-menu.jsonc" <<JSON
 [
   {"id":"install","label":"Install","kind":"menu"},
+  {"id":"system","label":"System","kind":"menu","icon":""},
+  {"id":"system.reboot","label":"Reboot","parent":"system","icon":"󰜉"},
+  {"id":"appearance","label":"Appearance","kind":"menu","icon":"󰏘"},
+  {"id":"appearance.theme","label":"Theme","parent":"appearance","icon":"󰸌"},
   {"id":"install.development","label":"Development","kind":"menu","parent":"install","icon":"󰵮"},
   {"id":"install.development.$py","label":"Python","parent":"install.development","icon":""},
   {"id":"install.development.rust","label":"Rust","parent":"install.development","icon":""},
@@ -1068,6 +1072,10 @@ JSON
     ' "$m"
   }
   assert_eq 'icon = "󰵮"' "$(dev_icon install-development)" "development root icon"
+  assert_eq 'icon = ""' "$(awk 'NR==1 { f=1 } f && /^icon = / { print; exit }' "$m")" "manifest root icon"
+  assert_eq 'icon = ""' "$(dev_icon system)" "system icon"
+  assert_eq 'icon = "󰜉"' "$(dev_icon system-reboot)" "system reboot icon"
+  assert_eq 'icon = "󰸌"' "$(dev_icon appearance-theme)" "appearance theme icon"
   assert_eq 'icon = ""' "$(dev_icon "install-development-$py")" "$py icon"
   assert_eq 'icon = ""' "$(dev_icon install-development-rust)" "rust icon"
   assert_eq 'icon = ""' \

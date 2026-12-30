@@ -13,7 +13,7 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
 - **Alt+Space launcher, Omarchy menu on Super+Space.** The two shortcuts coexist. Omablade defaults to Alt+Space; Super+Space stays Omarchy's own menu.
 - **Bar widget + Super+Space entry.** The Omarchy plugin adds a bar button that toggles Omablade, starts its background daemon at shell startup, and registers a managed Omablade entry so you can also find it from Super+Space.
 - **Everything from Switchblade.** App and file search, clipboard history, snippets, quicklinks, emoji, windows, calculations/unit conversions, and a fully themeable interface.
-- **Omarchy icons.** Development menu entries keep Omarchy's own Nerd Font glyph icons (`install.development*` / `remove.development*`), so a Nerd Font (installed with Omarchy) renders them; other entries use Switchblade's built-in icon catalog.
+- **Omarchy icons.** Omarchy menu entries keep Omarchy's own Nerd Font glyph icons (including Development languages and provider rows), so a Nerd Font (installed with Omarchy) renders them; entries without a glyph fall back to Switchblade's built-in icon catalog.
 
 ## Requirements
 

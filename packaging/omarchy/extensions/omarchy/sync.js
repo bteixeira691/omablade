@@ -32,6 +32,7 @@ const LOCK_TIMEOUT_MS = 5000;
 const LOCK_STALE_MS = 30000;
 // Switchblade's Linux extension loader rejects manifests above 256 KiB.
 const MAX_MANIFEST_BYTES = 240 * 1024;
+const MANIFEST_ICON = '\ue900';
 
 function readText(p) {
   try { return fs.readFileSync(p, 'utf8'); } catch (e) { return null; }
@@ -45,23 +46,28 @@ function shellQuote(s) {
 const PROVIDERS = {
   fonts: {
     script: "current=$(omarchy-font-current 2>/dev/null); omarchy-font-list 2>/dev/null | while read -r f; do [[ -z $f ]] && continue; printf '%s\\t%s\\t%s\\n' \"$f\" \"$f\" \"$current\"; done",
+    icon: '\ue659',
     actionFor: (value) => 'omarchy-font-set ' + shellQuote(value),
   },
   'power-profiles': {
     script: "current=$(powerprofilesctl get 2>/dev/null); omarchy-powerprofiles-list 2>/dev/null | while read -r p; do [[ -z $p ]] && continue; printf '%s\\t%s\\t%s\\n' \"$p\" \"$p\" \"$current\"; done",
+    icon: '\uf040b',
     labelFor: (value) => ({ 'power-saver': 'Power Saver', balanced: 'Balanced', performance: 'Performance' }[value] || value),
     actionFor: (value) => 'omarchy-powerprofiles-set autodetect ' + shellQuote(value),
   },
   kernels: {
     script: "current=$(omarchy-kernel get 2>/dev/null); omarchy-kernel list 2>/dev/null | while read -r k; do [[ -z $k ]] && continue; printf '%s\\t%s\\t%s\\n' \"$k\" \"$k\" \"$current\"; done",
+    icon: '\uf17c',
     actionFor: (value) => 'omarchy-kernel set ' + shellQuote(value),
   },
   snapshots: {
     script: "[[ $(omarchy-boot-backend) == systemd-boot ]] || exit 0; omarchy-snapshot list 2>/dev/null | while IFS=$'\\t' read -r n title; do [[ -z $n ]] && continue; printf '%s\\t%s\\t\\n' \"$title\" \"$n\"; done",
+    icon: '\uf006f',
     actionFor: (value) => 'omarchy-launch-floating-terminal-with-presentation omarchy-snapshot boot ' + shellQuote(value),
   },
   languages: {
     script: "current=$(omarchy-language 2>/dev/null); omarchy-language list 2>/dev/null | while IFS=$'\\t' read -r name code english; do [[ -z $code ]] && continue; printf '%s\\t%s\\t%s\\t%s\\n' \"$name\" \"$code\" \"$current\" \"$english\"; done",
+    icon: '\uf1ab',
     actionFor: (value) => 'omarchy-language ' + shellQuote(value),
   },
 };
@@ -139,7 +145,7 @@ function providerRows(menuId, providerName, output) {
       parent: menuId,
       kind: 'action',
       fromProvider: true,
-      icon: '',
+      icon: value === current ? '✓' : (spec.icon || ''),
       label,
       title: '',
       target: '',
@@ -157,13 +163,18 @@ function providerRows(menuId, providerName, output) {
   return rows;
 }
 
-// Icons from Switchblade's built-in catalog (Linux draws the ones listed in docs/EXTENSIONS.md).
-function iconFor(id, entry) {
+// Use Omarchy's own menu glyph when present; fall back to Switchblade's catalog.
+ function iconFor(id, entry) {
+   const menuIcon = entry && typeof entry.icon === 'string' ? entry.icon.trim() : '';
+   if (menuIcon) {
+     const scalars = Array.from(menuIcon);
+     if (scalars.length === 1) return menuIcon;
+     if (scalars.every((ch) => {
+       const cp = ch.codePointAt(0);
+       return cp >= 0x1f1e6 && cp <= 0x1f1ff;
+     })) return '\uf024';
+   }
   const s = String(id || '');
-  if (/^(install|remove)\.development(\.|$)/.test(s)) {
-    const menuIcon = entry && typeof entry.icon === 'string' ? entry.icon.trim() : '';
-    if (menuIcon) return menuIcon;
-  }
   if (s === 'install') return 'plus.circle';
   if (s === 'remove') return 'trash';
   if (s === 'update') return 'arrow.2.squarepath';
@@ -653,7 +664,7 @@ function render(cmds) {
   lines.push('slug = "omarchy"');
   lines.push('title = "Omarchy"');
   lines.push('subtitle = "Change themes, backgrounds, bars and system settings"');
-  lines.push('icon = "slider.horizontal.3"');
+  lines.push('icon = ' + tomlStr(MANIFEST_ICON));
   lines.push('tint = "accent"');
   lines.push('');
   lines.push('[capabilities]');

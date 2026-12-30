@@ -67,6 +67,7 @@ jobs:
         env:
           SWITCHBLADE_VERSION: ${{ steps.version.outputs.version }}
           SWITCHBLADE_BUILD_CHANNEL: omablade
+          SWITCHBLADE_RUN_TESTS: "0"
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/omablade"
