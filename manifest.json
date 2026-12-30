@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "bteixeira691",
   "license": "MIT",
-  "description": "Omarchy-first launcher: apps, files, clipboard, Omarchy menu actions and live Omarchy theme colours.",
+  "description": "Omarchy-first search launcher: apps, files, clipboard, calculations and Omarchy menu actions, themed live from your active Omarchy colours. Self-installs on Omarchy 4; Alt+Space binding optional.",
   "homepage": "https://github.com/bteixeira691/omablade",
   "kinds": [
     "bar-widget",
@@ -20,7 +20,7 @@
   },
   "barWidget": {
     "displayName": "Omablade",
-    "description": "Open Omablade from the bar. Follows the active Omarchy theme and starts the daemon at login.",
+    "description": "Open Omablade from the bar. Follows the active Omarchy theme and self-installs the launcher and menu pack on first load.",
     "category": "Productivity",
     "allowMultiple": false,
     "defaultSection": "right"

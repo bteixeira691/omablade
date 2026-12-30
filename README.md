@@ -2,7 +2,7 @@
 
 ![Omablade — the Omarchy launcher](preview.png)
 
-Omablade is an **Omarchy-first launcher** for Linux: a fork of [Switchblade](https://github.com/anomalyco/switchblade) that looks and feels like part of Omarchy. It follows the active Omarchy theme, surfaces the Omarchy menu inside a fast search palette, and integrates with Omarchy's bar, Super+Space menu and Hyprland keybindings.
+**Omablade** is an Omarchy-first search launcher for Omarchy 4: apps, files, clipboard history, quick calculations and every Omarchy menu action in one keyboard-first palette, themed live from your active Omarchy theme. It is a fork of [Switchblade](https://github.com/anomalyco/switchblade), packaged as an Omarchy plugin whose service installs the verified prebuilt launcher and menu pack automatically on first load.
 
 Press **Alt+Space** (or the chord `omablade-ctl setup hyprland` installs, or click the Omablade bar icon) to open apps, search files, use clipboard history, run quick calculations, and trigger Omarchy actions without leaving the palette.
 
@@ -11,7 +11,7 @@ Press **Alt+Space** (or the chord `omablade-ctl setup hyprland` installs, or cli
 - **Matches your Omarchy theme.** With Appearance set to **System** (the default), Omablade reads `~/.config/switchblade/theme.toml` when present, otherwise the active Omarchy theme's `switchblade.toml` (preferred) or `colors.toml`, plus the `[menu]` section of `shell.toml` — the same tokens Omarchy's Super+Space menu uses. Background, text colour, selected-row text and accent, selection and panel opacity, and the glass/rim all follow the active theme. Run `omarchy theme set <name>` (or change the theme from the Omarchy menu) and the next time Omablade opens it matches the new theme.
 - **Omarchy menu actions, searchable.** The extension pack mirrors Omarchy's menu (`/usr/share/omarchy/default/omarchy/omarchy-menu.jsonc` plus `~/.config/omarchy/extensions/omarchy-menu.jsonc`) into Omablade: themes, backgrounds, fonts, bar and window controls, power profiles, snapshots, kernels, screen capture and more. Guards and checkmarks are evaluated live, and dynamic providers (fonts, power profiles, kernels, snapshots, languages) are enumerated during each sync; a watcher refreshes them when Omarchy state changes (plus a 60-second fallback), so submenus and checkmarks stay current. Type what you want — for example `theme`, `background`, `bar`, or `appearance`.
 - **Alt+Space launcher, Omarchy menu on Super+Space.** The two shortcuts coexist. Omablade prefers Alt+Space; Super+Space stays Omarchy's own menu. Stock Omarchy binds Alt+Space to dictation when a dictation backend is installed, so setup falls back to Alt+Shift+Space and then Super+Shift+Alt+Space when needed.
-- **Bar widget, panel wrapper + Super+Space entry.** The Omarchy plugin adds a bar button, a managed panel wrapper (`OmabladePanel.qml`, toggled with `omarchy-shell shell toggle io.github.bteixeira691.omablade`), starts its background daemon at shell startup, and registers a managed Omablade entry so you can also find it from Super+Space.
+- **Bar widget, panel wrapper and app entry.** The Omarchy plugin adds a bar button, a managed panel wrapper (`OmabladePanel.qml`, toggled with `omarchy-shell shell toggle io.github.bteixeira691.omablade`), and starts its background daemon and menu watcher at shell startup. It also installs a managed `omablade.desktop` app entry, so Omablade appears in application search; add a dedicated Super+Space menu item with the snippet under [Add Omablade to Omarchy's Super+Space menu](#add-omablade-to-omarchys-super-space-menu).
 - **Everything from Switchblade.** App and file search, clipboard history, snippets, quicklinks, emoji, windows, calculations/unit conversions, and a fully themeable interface.
 - **Omarchy icons.** Omarchy menu entries keep Omarchy's own Nerd Font glyph icons (including Development languages and provider rows), so a Nerd Font (installed with Omarchy) renders them; entries without a glyph fall back to Switchblade's built-in icon catalog.
 
@@ -27,19 +27,27 @@ Press **Alt+Space** (or the chord `omablade-ctl setup hyprland` installs, or cli
     vulkan-headers
   ```
 
-  Build tools are only needed for source builds; the marketplace plugin bootstrap and `omablade-ctl install` prefer the verified prebuilt release. Linux needs glibc 2.38 or newer. Source builds use the pinned Blood 0.0.27 compiler and standard library from `scripts/toolchain.sh`; run `./scripts/install-toolchain.sh` once before `./scripts/style-lint.sh` or `./scripts/build-linux.sh` (the `omablade-ctl install --build` path runs it automatically). The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml` and `.github/workflows/omablade-release.yml`.
+  Build tools are only needed for source builds; the marketplace plugin bootstrap and `omablade-ctl install` prefer the verified prebuilt release. Linux needs glibc 2.38 or newer. Source builds use the pinned Blood 0.0.28 compiler and standard library from `scripts/toolchain.sh`; run `./scripts/install-toolchain.sh` once before `./scripts/style-lint.sh` or `./scripts/build-linux.sh` (the `omablade-ctl install --build` path runs it automatically). The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml` and `.github/workflows/omablade-release.yml`.
 - **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `omablade-ctl install` (or a source-build fallback during plugin bootstrap) downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
 - **Node.js** (optional; needed for live menu refresh). Initial install does not require Node: when Node is absent and no verified managed manifest exists, `omablade-ctl install` and the plugin bootstrap install the bundled `fallback.toml` as `switchblade.toml`. Node is required to regenerate the live Omarchy menu pack with dynamic providers, guards and checkmarks; `jq` is optional. Install Node later (for example `omarchy pkg add nodejs` or `sudo pacman -S --needed nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the menu. `sync.js` only writes `switchblade.toml` when the extension receipt exists for that directory and the manifest is absent or matches its recorded SHA-256; a missing/mismatched receipt, unowned directory, or modified manifest makes it exit with an error instead of overwriting. Sync records its result in `~/.local/state/omablade/menu-sync.status`. It uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed. After installing Node, re-run `omablade-ctl install` (or log out and back in so the plugin bootstrap starts the menu watcher); running `sync.js` manually refreshes the menu once but does not start the 60-second watcher.
 
 ## Install on Omarchy
 
-Requires Omarchy 4 (Lua-configured Hyprland, `omarchy-shell`). Install and enable the plugin from GitHub or the Omarchy marketplace:
+Requires Omarchy 4 (Lua-configured Hyprland, `omarchy-shell`). One command installs and enables the plugin from GitHub (the Omarchy marketplace **Install** button runs the same command):
 
 ```sh
 omarchy plugin add https://github.com/bteixeira691/omablade.git --enable
 ```
 
-**No manual terminal setup is required.** When the plugin loads, `Service.qml` runs `omablade-ctl --bootstrap`, which automatically:
+**No manual terminal setup is required.** After the plugin loads, the launcher is usable in a few steps:
+
+1. Omarchy clones the plugin into `~/.config/omarchy/plugins/io.github.bteixeira691.omablade` and enables it; the Omablade bar button appears immediately.
+2. `Service.qml` runs `omablade-ctl --bootstrap` on first load, which installs the launcher, menu pack, CLI link, desktop entry and background daemon (details below).
+3. Click the Omablade bar icon (or press **Alt+Space** once bound) to open the launcher. Type `theme`, `background`, `bar` or `appearance` to search Omarchy menu actions.
+4. Optional: bind **Alt+Space** in Hyprland with `omablade-ctl setup hyprland` (asks before editing config; Super+Space stays Omarchy's menu).
+5. Verify the install with `omablade-ctl doctor`.
+
+**What the bootstrap installs.** `omablade-ctl --bootstrap` automatically:
 
 - installs the native launcher at `~/.local/bin/omablade` from the verified prebuilt release (reusing an executable `.build/switchblade`, or falling back to a source build only when the prebuilt is unavailable and the build prerequisites are present);
 - installs the Omarchy extension pack into `~/.config/switchblade/extensions/omarchy`, using the bundled `fallback.toml` manifest when Node.js is absent;
@@ -47,7 +55,7 @@ omarchy plugin add https://github.com/bteixeira691/omablade.git --enable
 
 The bootstrap is idempotent and safe: later shell starts skip downloads, builds and rewrites of up-to-date files; it never overwrites unmanaged or modified files, and preserves unrelated files in `~/.config/switchblade/extensions/omarchy`. A failed install is recorded in `~/.local/state/omablade/bootstrap.status` and paused for an hour (or until the plugin version changes) instead of retrying on every shell start.
 
-The bar widget, panel wrapper and Super+Space desktop entry work immediately after enabling the plugin. To also bind **Alt+Space** in Hyprland, optionally run `omablade-ctl setup hyprland` (it asks before changing Hyprland config); Super+Space stays Omarchy's menu. `omablade-ctl doctor` verifies the installed pieces.
+The bar widget, panel wrapper and `omablade.desktop` app entry work immediately after enabling the plugin. To also bind **Alt+Space** in Hyprland, optionally run `omablade-ctl setup hyprland` (it asks before changing Hyprland config); Super+Space stays Omarchy's menu. `omablade-ctl doctor` verifies the installed pieces.
 
 `omablade-ctl install` remains available for development checkouts and manual installs. It uses the same binary and extension ownership rules, preferring a verified prebuilt release: `omablade-<VERSION>-linux-x64.tar.gz` and its `.sha256` from the GitHub release tagged `omablade-v<VERSION>` (base URL `https://github.com/bteixeira691/omablade/releases/download`, overridden by `OMABLADE_RELEASE_BASE`). Selection order is: `--build` forces a source build; otherwise an executable local `.build/switchblade` is used; otherwise the verified prebuilt release; otherwise it falls back to a source build with the pinned Blood toolchain (first source build installs the toolchain and, when missing, the pinned wgpu-native SDK). The prebuilt archive checksum, contents and reported version are verified before use. `.github/workflows/omablade-release.yml` builds and publishes these assets on `omablade-v*` tags, and `scripts/package-omablade-linux.sh <executable> <output-dir>` creates the tarball and checksum locally. `install` installs `~/.local/bin/omablade`, records its release and SHA-256 in `~/.local/state/omablade/install.state`, links `omablade-ctl` into `~/.local/bin`, and enables the plugin; `--no-plugin` skips plugin linking and enablement. It refuses to overwrite an unmanaged or modified `~/.local/bin/omablade` and keeps the previous managed binary in `~/.local/state/omablade/previous-omablade` during upgrades; `uninstall` removes the binary only when it still matches that record.
 
@@ -59,7 +67,7 @@ The widget shows a Nerd Font magnifier glyph (`U+F002`) in the bar. Left-click t
 
 ### Add Omablade to Omarchy's Super+Space menu
 
-Omablade never edits Omarchy's own menu files. To add an Omablade entry to Omarchy's Super+Space menu, add one line to `~/.config/omarchy/extensions/omarchy-menu.jsonc` (Omarchy hot-reloads it on save):
+The bootstrap installs `omablade.desktop`, so Omablade is already searchable as an application. To pin a dedicated top-level Omablade entry in Omarchy's Super+Space menu, add one block to `~/.config/omarchy/extensions/omarchy-menu.jsonc` (Omarchy hot-reloads it on save). Omablade never edits Omarchy's own menu files:
 
 ```jsonc
 {
