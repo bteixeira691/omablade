@@ -149,3 +149,62 @@ test "browser search wins over port parsing and stays out of the Files scope" {
     let files = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox: niri config", SearchScope.Files, ctx)
     assert !files.any(|r: DisplayRow| -> bool { row_is_browser_search(r) })
 }
+
+test "Tab on a selected browser app completes `browser: ` into the search field" {
+    let cat = bs_real_catalog()
+    let fire_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "fire", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
+    assert fire_rows.len() > 0 && fire_rows[0].kind is DisplayRowKind.App && fire_rows[0].title == "Firefox"
+    let fire_row = fire_rows[0]
+    assert browser_app_completion(cat, fire_row, "fire") == .Some("firefox: ")
+    assert browser_app_completion(cat, fire_row, "FIRE") == .Some("firefox: ")
+    assert browser_app_completion(cat, fire_row, "firefox") == .Some("firefox: ")
+    assert browser_app_completion(cat, fire_row, "firefox:") is .None
+    assert browser_app_completion(cat, fire_row, "") is .None
+    assert browser_app_completion(cat, fire_row, "xyz") is .None
+    assert browser_completion_ghost("fire", "firefox: ") == "fox: "
+    assert match_browser_search(cat, "firefox:what") is .Some
+    let shim_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "Browser", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
+    assert shim_rows.len() > 0 && shim_rows[0].kind is DisplayRowKind.App
+    assert browser_app_completion(cat, shim_rows[0], "Browser") is .None
+    assert browser_app_completion(cat, shim_rows[0], "brow") is .None
+    assert browser_completion_ghost("FIRE", "firefox: ") == "fox: "
+    assert browser_completion_ghost("firefox: ", "firefox: ") == ""
+    assert browser_completion_ghost("zzz", "firefox: ") == ""
+
+    let chrome_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "goo", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
+    assert chrome_rows.len() > 0 && chrome_rows[0].kind is DisplayRowKind.App
+    assert browser_app_completion(cat, chrome_rows[0], "goo") == .Some("chrome: ")
+    assert browser_app_completion(cat, chrome_rows[0], "chr") == .Some("chrome: ")
+
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.catalog.cat = cat.clone()
+            st.catalog.quicklinks = builtin_quicklinks()
+            app_set_query_plain(mut st, "fire")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() > 0 && st.rows[0].title == "Firefox"
+            assert app_root_tab_target(st) == RootTabTarget.BrowserComplete
+            app_handle_key(mut st, mut vs, host, KEY_TAB, MOD_SHIFT, 100)
+            assert st.query == "fire"
+            app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 200)
+            assert st.query == "firefox: " && st.mode is ViewMode.Root
+            app_set_query_plain(mut st, "firefox: niri config")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() > 0 && row_is_browser_search(st.rows[0])
+            assert st.rows[0].title == "Search Firefox for \"niri config\""
+
+            // Non-browser rows and Files scope do not get browser completion.
+            app_set_query_plain(mut st, "o")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() > 0 && st.rows[0].kind is DisplayRowKind.App
+            assert app_root_tab_target(st) != RootTabTarget.BrowserComplete
+            app_set_query_plain(mut st, "fire")
+            st.scope = SearchScope.Files
+            app_refresh_results(mut st, mut vs, host)
+            assert app_root_tab_target(st) != RootTabTarget.BrowserComplete
+        }
+    }
+}

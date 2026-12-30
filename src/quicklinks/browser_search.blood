@@ -159,7 +159,7 @@ priv fn browser_is_primary_slot(raw: Vec<BrowserEntry>, i: u64) -> bool {
     for j: u64 in 0..raw.len() {
         if raw[j].family != fam { continue }
         if first == raw.len() { first = j }
-        if browser_is_primary(fam.clone(), raw[j].title_l.clone(), raw[j].bundle_l.clone()) { return i == j }
+        if browser_is_primary(fam, raw[j].title_l, raw[j].bundle_l) { return i == j }
     }
     i == first
 }
@@ -185,8 +185,8 @@ priv fn browser_family_alias(family: str, prefix: str) -> bool {
 priv fn browser_entry_matches_prefix(e: BrowserEntry, prefix: str) -> bool {
     if prefix.len() == 0 { return false }
     if prefix == e.keyword || prefix == e.bundle_l { return true }
-    if prefix == browser_slug(e.title_l.clone()) { return true }
-    if e.keyword == e.family && browser_family_alias(e.family.clone(), prefix.clone()) { return true }
+    if prefix == browser_slug(e.title_l) { return true }
+    if e.keyword == e.family && browser_family_alias(e.family, prefix) { return true }
     false
 }
 
@@ -196,7 +196,7 @@ pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
     for a in cat.apps {
         let title_l = a.title_lower.clone()
         let bundle_l = std.text.lower(a.bundle_id)
-        let fam = browser_family(title_l.clone(), bundle_l.clone())
+        let fam = browser_family(title_l, bundle_l)
         if fam.len() == 0 || a.path.len() == 0 { continue }
         let i: u64 = 0
         let dup = false
@@ -226,12 +226,12 @@ pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
         let kw = if browser_is_primary_slot(raw, i) {
             e.family.clone()
         } else {
-            let s = browser_slug(e.title_l.clone())
-            if s.len() > 0 && !browser_keyword_taken(out, s.clone()) {
+            let s = browser_slug(e.title_l)
+            if s.len() > 0 && !browser_keyword_taken(out, s) {
                 s
             } else {
-                let b = browser_slug(e.bundle_l.clone())
-                if b.len() > 0 && !browser_keyword_taken(out, b.clone()) { b } else { "" }
+                let b = browser_slug(e.bundle_l)
+                if b.len() > 0 && !browser_keyword_taken(out, b) { b } else { "" }
             }
         }
         if kw.len() == 0 { continue }
@@ -258,7 +258,7 @@ pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<Browser
     if arg.len() == 0 { return .None }
     let prefix = std.text.lower(q[0..colon])
     for e in browser_entries(cat) {
-        if browser_entry_matches_prefix(e, prefix.clone()) {
+        if browser_entry_matches_prefix(e, prefix) {
             return .Some(BrowserSearchHit { keyword: e.keyword.clone(), name: e.name.clone(), app: e.app.clone(), query: arg.clone() })
         }
     }
@@ -270,14 +270,14 @@ pub fn row_from_browser_search(hit: BrowserSearchHit) -> DisplayRow {
     let link = Quicklink {
         id: QuicklinkId { raw: 0 },
         keyword: hit.keyword.clone(),
-        keyword_lower: std.text.lower(hit.keyword.clone()),
+        keyword_lower: std.text.lower(hit.keyword),
         name: hit.name.clone(),
-        name_lower: std.text.lower(hit.name.clone()),
+        name_lower: std.text.lower(hit.name),
         url: BROWSER_SEARCH_URL,
         symbol: "globe",
         app: hit.app.clone(),
     }
-    let m = quicklink_match_query(link, hit.query.clone(), false)
+    let m = quicklink_match_query(link, hit.query, false)
     let row = row_from_quicklink_match(m, 7)
     DisplayRow {
         quicklink_browser: hit.app.clone(),
@@ -290,6 +290,59 @@ pub fn row_from_browser_search(hit: BrowserSearchHit) -> DisplayRow {
 /// True for a Root row produced by [[row_from_browser_search]].
 pub fn row_is_browser_search(row: DisplayRow) -> bool {
     row.kind is DisplayRowKind.Quicklink && row.quicklink_browser.len() > 0
+}
+
+/// Prefix test for Tab completion: ASCII case-insensitive `low_q` at the start of `target`.
+priv fn browser_completion_prefix(low_q: str, target: str) -> bool {
+    if low_q.len() == 0 || low_q.len() > target.len() { return false }
+    for i: u64 in 0..low_q.len() {
+        if low_q.byte(i) != std.text.ascii_lower(target.byte(i)) { return false }
+    }
+    true
+}
+
+/// `browser: ` completion for a selected browser App row when the query is still a prefix of the
+/// browser's keyword, title, or desktop id. Empty for every other row or query.
+pub fn browser_app_completion(cat: CatalogIndex, row: DisplayRow, raw_query: str) -> Option<str> {
+    if !(row.kind is DisplayRowKind.App) || row.app_lifecycle is .Some { return .None }
+    let q = std.text.trim(raw_query)
+    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
+    let app_idx = row.app_idx.to_u64()
+    let app: Option<AppRecord> = if app_idx < cat.apps.len()
+        && (cat.apps[app_idx].uri_key == row.uri_key || cat.apps[app_idx].path == row.copy_text) {
+        .Some(cat.apps[app_idx].clone())
+    } else {
+        for a in cat.apps {
+            if (row.uri_key.len() > 0 && a.uri_key == row.uri_key)
+                || (row.copy_text.len() > 0 && a.path == row.copy_text) {
+                break .Some(a.clone())
+            }
+        } else { .None }
+    }
+    let a = app ?? return .None
+    let fam = browser_family(a.title_lower, std.text.lower(a.bundle_id))
+    if fam.len() == 0 { return .None }
+    let entries = browser_entries(cat)
+    let keyword: str = for e in entries {
+        if e.family == fam { break e.keyword.clone() }
+    } else { "" }
+    if keyword.len() == 0 { return .None }
+    let q_low = std.text.lower(q)
+    let bundle_l = std.text.lower(a.bundle_id)
+    let matches = browser_completion_prefix(q_low, keyword)
+        || browser_completion_prefix(q_low, a.title_lower)
+        || browser_completion_prefix(q_low, bundle_l)
+    if !matches { return .None }
+    .Some("${keyword}: ")
+}
+
+/// Ghost suffix shown after `query` when Tab will complete `completion` (e.g. `fox: ` for `fire`).
+pub fn browser_completion_ghost(query: str, completion: str) -> str {
+    if query.len() == 0 || completion.len() == 0 { return "" }
+    if completion.len() <= query.len() || !browser_completion_prefix(std.text.lower(query), completion) {
+        return ""
+    }
+    completion[query.len()..completion.len()].clone()
 }
 
 /// Ephemeral quicklink carrying the browser search template and target app, for validation and
@@ -305,7 +358,7 @@ pub fn browser_search_row_quicklink(row: DisplayRow) -> Quicklink {
         keyword: kw.clone(),
         keyword_lower: std.text.lower(kw),
         name: row.subtitle.clone(),
-        name_lower: std.text.lower(row.subtitle.clone()),
+        name_lower: std.text.lower(row.subtitle),
         url: BROWSER_SEARCH_URL,
         symbol: row.sf_symbol.clone(),
         app: row.quicklink_browser.clone(),
