@@ -7,8 +7,8 @@ test "the Confetti palette reads the theme's danger reds and a theme-tuned glint
     let light = view_confetti_palette(Palette { mode: Theme.Light, accent: AccentPreset.Copper })
     assert dark.dark_theme && !light.dark_theme
     assert dark.spec_strength > light.spec_strength
-    assert dark.arterial_rest == Theme.signal(Theme.Dark, Signal.Danger, State.Rest)
-    assert light.arterial_peak == Theme.signal(Theme.Light, Signal.Danger, State.Press)
+    assert dark.arterial_rest == Palette { mode: Theme.Dark }.signal(Signal.Danger, State.Rest)
+    assert light.arterial_peak == Palette { mode: Theme.Light }.signal(Signal.Danger, State.Press)
     assert dark.backdrop.a == 1.0 && light.backdrop.a == 1.0 && light.backdrop.r > dark.backdrop.r
     for c in [dark.arterial_peak, dark.arterial_rest, light.arterial_peak, light.arterial_rest] {
         assert c.r > c.g && c.r > c.b

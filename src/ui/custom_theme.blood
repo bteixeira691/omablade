@@ -374,13 +374,20 @@ priv fn selection_pill_colors(th: Palette, glass: GlassConfig) -> (ui.Color, ui.
 @budget(max_heap_allocs: 0)
 priv fn app_effective_palette(st: LauncherState) -> Palette {
     let custom = app_custom_theme(st)
+    let eff_glass = custom.apply_glass(st.panel.glass)
+    let base_mode = if st.overrides.appearance is AppearanceMode.System {
+        custom.resolve_mode(eff_glass)
+    } else {
+        st.overrides.appearance.theme(st.panel.system_dark)
+    }
+    let mode = custom.appearance ?? base_mode
     let omarchy = if (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active {
         st.panel.omarchy.clone()
     } else {
         OmarchyTheme.none()
     }
     Palette {
-        mode: custom.appearance ?? st.overrides.appearance.theme(st.panel.system_dark),
+        mode,
         accent: st.overrides.accent,
         omarchy,
         custom,

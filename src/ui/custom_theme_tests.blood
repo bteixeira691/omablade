@@ -52,7 +52,7 @@ test "empty CustomTheme keeps every Palette role, GlassConfig, and selection pil
             }
             for sig in signals {
                 let got = p.signal(sig, State.Rest)
-                let want = mode.signal(sig, State.Rest)
+                let want = Palette { mode }.signal(sig, State.Rest)
                 assert got.r == want.r && got.g == want.g && got.b == want.b && got.a == want.a
             }
         }
