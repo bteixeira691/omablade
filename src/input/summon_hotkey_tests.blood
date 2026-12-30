@@ -540,6 +540,20 @@ test "async MENU_HOTKEY_STATUS updates Linux summon hotkey bound state and Setti
     }
 }
 
+test "configured Hyprland binding stays bound across empty portal status events" {
+    provide { std.sys.Host, AppTest } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        let st = test_launcher(ViewMode.Settings, false)
+        st.platform = Platform.Linux
+        st.panel.summon_hyprland = true
+        st.panel.summon_hyprland_configured = true
+        st.panel.active_hotkey_registered = true
+        app_dispatch_event(mut st, mut vs, host, ui.HostEvent { kind: 9, a: MENU_HOTKEY_STATUS, b: 0, ..host_event_zero() }, 100)
+        assert st.panel.active_hotkey_registered
+    }
+}
+
 /// Test-only `Input` layer reporting desktop-assigned summon triggers by `host.raw`.
 priv layer Input.PortalTrigger: Input {
     fn register_hotkey(host: HostHandle, keycode: u64, mods: u32, hotkey_id: u64) -> bool { let _ = host; let _ = keycode; let _ = mods; let _ = hotkey_id; true }
