@@ -566,7 +566,7 @@ priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Pan
         || tinted.fill_alpha != st.panel.glass.fill_alpha || tinted.pill_fill != st.panel.glass.pill_fill || tinted.pill_rim != st.panel.glass.pill_rim
     if !glass_changed { return () }
     st.panel.glass = tinted
-    host_sync_glass(host, st.panel.custom_theme.apply_glass(st.panel.glass), st.panel.glass_slots)
+    host_sync_glass(host, app_custom_theme(st).apply_glass(st.panel.glass), st.panel.glass_slots)
     st.dirty = true
 }
 
