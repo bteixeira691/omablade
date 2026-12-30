@@ -370,17 +370,23 @@ priv fn selection_pill_colors(th: Palette, glass: GlassConfig) -> (ui.Color, ui.
 /// Effective runtime `Palette` combining saved glass, accent preset, and active `CustomTheme`.
 @budget(max_heap_allocs: 0)
 priv fn app_effective_palette(st: LauncherState) -> Palette {
-    let eff_glass = st.panel.custom_theme.apply_glass(st.panel.glass)
+    let custom = st.panel.custom_theme
+    let eff_glass = custom.apply_glass(st.panel.glass)
     let omarchy = if (st.overrides.appearance is AppearanceMode.System) && st.panel.omarchy.active {
         st.panel.omarchy.clone()
     } else {
         OmarchyTheme.none()
     }
+    let base_mode = if st.overrides.appearance is AppearanceMode.System {
+        custom.resolve_mode(eff_glass)
+    } else {
+        st.overrides.appearance.theme(st.panel.system_dark)
+    }
     Palette {
-        mode: st.panel.custom_theme.appearance ?? st.overrides.appearance.theme(st.panel.system_dark),
+        mode: custom.appearance ?? base_mode,
         accent: st.overrides.accent,
         omarchy,
-        custom: st.panel.custom_theme,
+        custom,
     }
 }
 
