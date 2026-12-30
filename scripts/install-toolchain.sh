@@ -99,10 +99,11 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$stage/current"
 if [ "$ARCH" = "windows-x86_64" ]; then
+  WIN_TAR="/c/Windows/System32/tar.exe"
   if command -v unzip >/dev/null 2>&1; then
     unzip -qo "$TAR_PATH" -d "$stage/current"
-  elif [ -x "/c/Windows/System32/tar.exe" ]; then
-    /c/Windows/System32/tar.exe -xf "$(cygpath -w "$TAR_PATH")" -C "$(cygpath -w "$stage/current")"
+  elif [ -x "$WIN_TAR" ]; then
+    "$WIN_TAR" -xf "$(cygpath -w "$TAR_PATH")" -C "$(cygpath -w "$stage/current")"
   else
     tar -xf "$TAR_PATH" -C "$stage/current"
   fi
