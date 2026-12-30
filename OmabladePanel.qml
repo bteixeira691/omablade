@@ -11,6 +11,7 @@ Item {
   property var shell: null
   property var manifest: null
   property bool opened: false
+  property double openedAtMs: 0
 
   readonly property string pluginId: "io.github.bteixeira691.omablade"
   readonly property int pollInterval: 500
@@ -24,6 +25,7 @@ Item {
 
   function open(payloadJson) {
     if (root.helper !== "") Quickshell.execDetached([root.helper, "--show"])
+    root.openedAtMs = Date.now()
     root.opened = true
     visibilityTimer.restart()
   }
@@ -31,6 +33,7 @@ Item {
   function close() {
     if (root.helper !== "") Quickshell.execDetached([root.helper, "--hide"])
     root.opened = false
+    root.openedAtMs = 0
     visibilityTimer.stop()
   }
 
@@ -53,6 +56,8 @@ Item {
     else if (status.visible !== undefined)
       visible = status.visible
     if (visible !== false) return
+    // `--show` may cold-start the daemon; do not close the shell panel while it is still starting.
+    if (Date.now() - root.openedAtMs < 2500) return
     try {
       if (root.shell && typeof root.shell.hide === "function")
         root.shell.hide((root.manifest && root.manifest.id) || root.pluginId)
