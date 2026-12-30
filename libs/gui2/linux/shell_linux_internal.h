@@ -173,6 +173,8 @@ typedef struct LinuxShell {
 
     SwitchbladeGlassKnobs knobs;
     bool       has_knobs;
+    GlassKnobs glass;      // the last blood_ui_set_glass, kept across GPU rebuilds
+    bool       has_glass;
 
     SbImeState          ime;
     struct SbHotkeyMgr *hk;
@@ -218,6 +220,11 @@ void     sb_sh_xkb_cleanup(LinuxShell *s);
 void     sb_sh_xcb_xkb_init(LinuxShell *s);
 void     sb_sh_xcb_xkb_reload(LinuxShell *s, bool force);
 void     sb_sh_xcb_xkb_handle_event(LinuxShell *s, const xcb_generic_event_t *ev);
+
+// Corner limit and Hyprland rounding (omarchy_linux.c)
+void sb_sh_look_set(LinuxShell *s, uint64_t host, const GlassKnobs *k);
+void sb_sh_look_apply(LinuxShell *s);
+void sb_sh_look_refresh(LinuxShell *s, uint64_t host);
 
 // Single-instance daemon socket + CLI parsing (shell_linux_daemon.c)
 bool sb_sh_resolve_daemon_sock_path(char *out, size_t out_sz, bool create_dir);

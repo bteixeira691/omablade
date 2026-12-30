@@ -299,6 +299,7 @@ priv fn config_set_on_overrides(mut ov: OverrideStore, idx: u64, val: std.json.V
             }
         }
         ConfigKey.UiScale => ov.ui_scale = cfg_parse_enum_str(key, id, val, platform, false)?
+        ConfigKey.CornerRadius => ov.corner_radius = cfg_parse_enum_str(key, id, val, platform, true)?
         ConfigKey.DefaultPanel => {
             let s = cfg_parse_enum_str(key, id, val, platform, false)?
             ov.labs_focused_search = s == "compact"
@@ -428,6 +429,7 @@ priv fn config_reset_on_overrides(mut ov: OverrideStore, id: ConfigKey, platform
         ConfigKey.Appearance => ov.appearance = AppearanceMode.System
         ConfigKey.Accent => ov.accent = AccentPreset.Sapphire
         ConfigKey.UiScale => ov.ui_scale = "default"
+        ConfigKey.CornerRadius => ov.corner_radius = "default"
         ConfigKey.DefaultPanel => { ov.labs_focused_search = false; ov.labs_focused_search_set = false }
         ConfigKey.AppIcon => ov.app_icon = DEFAULT_APP_ICON
         ConfigKey.AppIconThread => ov.app_icon_blood = false

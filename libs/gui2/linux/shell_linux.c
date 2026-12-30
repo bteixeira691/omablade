@@ -432,6 +432,7 @@ uint64_t blood_ui_present_frame(
     if (!s || !s->gpu) return 0;
     s->animating = (flags & 1u) != 0u;
     if (!s->headless && !s->visible && (flags & UI_PRESENT_OFFSCREEN) == 0u) return 0;
+    sb_sh_look_apply(s);
     uint64_t us = gui2_linux_gpu_render(
         s->gpu, quads, (uint32_t)quad_count,
         icons, (uint32_t)icon_count,
@@ -449,6 +450,7 @@ uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs, uint64_t cou
     if (!s || !knobs || count == 0) return 0;
     s->light_mode = (knobs[0].appearance == GlassAppearance_Light);
     if (s->gpu) gui2_linux_gpu_set_light_bg(s->gpu, s->light_mode);
+    sb_sh_look_set(s, host, &knobs[0]);
     return 1;
 }
 
@@ -639,7 +641,10 @@ uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_mill
     (void)host; (void)corner_radius_milli; (void)start_hidden; return 1;
 }
 uint64_t switchblade_mac_on_set_visible(uint64_t host, uint64_t visible) {
-    if (visible) gui2_linux_theme_refresh(host);
+    if (!visible) return 1;
+    gui2_linux_theme_refresh(host);
+    BORROW_SHELL(s, host);
+    sb_sh_look_refresh(s, host);
     return 1;
 }
 uint64_t switchblade_mac_detach_panel(uint64_t host) {

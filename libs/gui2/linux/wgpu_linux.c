@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "wgpu_linux_internal.h"
+#include "omarchy_linux.h"
 #include "shaders_wgsl.h"
 #include <math.h>
 #include <png.h>
@@ -390,6 +391,7 @@ Gui2LinuxGpu *gui2_linux_gpu_create(const Gui2LinuxSurfaceDesc *surf, uint32_t w
     g->panel_backing = !g->headless;
     g->buffer_scale = (!g->headless && surf && surf->buffer_scale > 1u) ? surf->buffer_scale : 1u;
     g->light_bg = light_bg;
+    g->corner_limit = SB_STYLE_RADIUS_STOCK;
     g->target_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
 
     // Allow Vulkan drivers reporting conformance major version 0 (e.g. development Mesa /

@@ -133,6 +133,8 @@ pub struct GlassSlots {
     pub read_failed: Vec<bool> = []
     /// True when an existing `glass.tsv` could not be read (blocks saves until reloaded).
     pub config_read_failed: bool = false
+    /// `corner_radius_pt` of the setting: the window clamps every corner to it (Linux).
+    pub corner_radius: f32 = PANEL_RADIUS
 }
 
 pub fn GlassSlots.new() -> GlassSlots {

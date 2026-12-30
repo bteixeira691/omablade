@@ -1,6 +1,7 @@
 // Per-frame Linux wgpu-native rendering: uploads, 3-pass draw, frosted blur, and present.
 #define _GNU_SOURCE
 #include "wgpu_linux_internal.h"
+#include "omarchy_linux.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,6 +11,20 @@ static uint64_t now_us(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000000uLL + (uint64_t)ts.tv_nsec / 1000uLL;
+}
+
+void gui2_linux_gpu_set_corner_limit(Gui2LinuxGpu *g, float corner_limit) {
+    if (!g) return;
+    g->corner_limit = fminf(fmaxf(corner_limit, 0.0f), SB_STYLE_RADIUS_STOCK);
+}
+
+// Copy one quad for drawing with its corners held to the limit. Weather scenes (kind 8) carry sky
+// data in `radii`.
+static void put_quad(Gui2LinuxGpu *g, uint32_t *n, const QuadInst *q) {
+    QuadInst *d = &g->quad_scratch[(*n)++];
+    *d = *q;
+    if (!sb_style_radii_clamp(q->kind == 8u, g->corner_limit)) return;
+    for (int c = 0; c < 4; c++) d->radii[c] = (_Float16)fminf((float)d->radii[c], g->corner_limit);
 }
 
 static void submit_and_release(WGPUQueue queue, WGPUCommandEncoder enc) {
@@ -165,6 +180,8 @@ uint64_t gui2_linux_gpu_resolve_thumb(
         g->thumbs = sb_thumb_create(&ops, g->headless, SB_THUMB_MAX_BYTES);
         if (!g->thumbs) return 0u;
     }
+    uint64_t limit = (uint64_t)(g->corner_limit * 16.0f);
+    if (g->corner_limit < SB_STYLE_RADIUS_STOCK && radius_milli > limit) radius_milli = limit;
     return sb_thumb_resolve(g->thumbs, kind, spec, spec_len, w_pt_milli, h_pt_milli, radius_milli, scale);
 }
 
@@ -334,6 +351,12 @@ uint64_t gui2_linux_gpu_render(
 
     uint32_t frame_clips = clips ? (uint32_t)(clip_count < UI_CLIP_CAP ? clip_count : UI_CLIP_CAP) : 0;
     if (frame_clips) memcpy(g->clip_scratch, clips, (size_t)frame_clips * sizeof(ClipRect));
+    for (uint32_t i = 0; i < frame_clips; i++) {
+        // A clip whose last radius is -1 is a fade mask: its others are not corners.
+        ClipRect *c = &g->clip_scratch[i];
+        if (!sb_style_radii_clamp(c->radii[3] == -1.0f, g->corner_limit)) continue;
+        for (int k = 0; k < 4; k++) c->radii[k] = fminf(c->radii[k], g->corner_limit);
+    }
 
     // Storage normally emits base strokes followed by overlays. Only repack
     // mixed layers or invalid clips; never let a frame index reach a run.
@@ -389,28 +412,30 @@ uint64_t gui2_linux_gpu_render(
             QuadInst q = quads[i];
             if (need_backing) {
                 if (!sb_wgpu_fold_panel_backing(&q, g->width_pt, g->height_pt, bg_col)) {
-                    g->quad_scratch[qn++] = sb_wgpu_make_panel_backing(g->width_pt, g->height_pt, bg_col);
+                    QuadInst bg = sb_wgpu_make_panel_backing(g->width_pt, g->height_pt, bg_col);
+                    put_quad(g, &qn, &bg);
                 }
                 need_backing = false;
                 if (qn >= MAX_QUADS) break;
             }
-            g->quad_scratch[qn++] = q;
+            put_quad(g, &qn, &q);
         }
     }
     if (need_backing && qn < MAX_QUADS) {
-        g->quad_scratch[qn++] = sb_wgpu_make_panel_backing(g->width_pt, g->height_pt, bg_col);
+        QuadInst bg = sb_wgpu_make_panel_backing(g->width_pt, g->height_pt, bg_col);
+        put_quad(g, &qn, &bg);
     }
     uint32_t base_q_count = qn;
     uint32_t hud_q_start = qn;
     for (uint32_t i = 0; i < quad_count && qn < MAX_QUADS; i++) {
         if (!inst_clip_ok(quads[i].flags, frame_clips)) continue;
-        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 8u) g->quad_scratch[qn++] = quads[i];
+        if ((quads[i].kind <= 6u || quads[i].kind == 8u) && (quads[i].flags & 12u) == 8u) put_quad(g, &qn, &quads[i]);
     }
     uint32_t hud_q_count = qn - hud_q_start;
     uint32_t ov_q_start = qn;
     for (uint32_t i = 0; i < quad_count && qn < MAX_QUADS; i++) {
         if (!inst_clip_ok(quads[i].flags, frame_clips)) continue;
-        if ((quads[i].flags & 4u) != 0u) g->quad_scratch[qn++] = quads[i];
+        if ((quads[i].flags & 4u) != 0u) put_quad(g, &qn, &quads[i]);
     }
     uint32_t ov_q_count = qn - ov_q_start;
 

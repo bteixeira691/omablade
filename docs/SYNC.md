@@ -72,6 +72,7 @@ settings to follow you, but read the diff before you commit, and know which rows
 | `Z` | UI scale | Yes |
 | `DC` | Default currency (ISO fiat code for conversions without a target) | Yes |
 | `ET` | Default emoji skin tone (`light`, `medium-light`, `medium`, `medium-dark`, `dark`) | Yes |
+| `CR` | Corner radius (Linux; `omarchy` follows Hyprland's `decoration:rounding`) | Yes |
 | `Q`, `QW` | Snippet auto-expand (macOS, Windows) | Yes |
 | `CT` | `⌘Tab` window switcher | Yes |
 | `HK` | Hyperkey: on, which key, Shift, what a quick tap sends | Yes (macOS and Windows) |
