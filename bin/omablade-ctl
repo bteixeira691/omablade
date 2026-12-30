@@ -23,6 +23,9 @@ legacy_autostart="$hypr_dir/autostart.lua"
 bin_dir="$HOME/.local/bin"
 native_bin="$bin_dir/omablade"
 cli_link="$bin_dir/omablade-ctl"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omablade"
+state_file="$state_dir/install.state"
+backup_bin="$state_dir/previous-omablade"
 ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
 desktop_dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
 icon="$repo/icon.png"
@@ -109,6 +112,102 @@ resolve_bin() {
 
 daemon_running() {
   [[ -n $1 && -x $1 ]] && "$1" ctl status 2>/dev/null | grep -q '"running":true'
+}
+
+file_sha256() {
+  sha256sum "$1" 2>/dev/null | awk '{print $1}'
+}
+
+recorded_field() {
+  local field="$1"
+  [[ -r $state_file ]] || return 0
+  awk -F= -v key="$field" '$1 == key { print substr($0, length(key) + 2); exit }' "$state_file"
+}
+
+recorded_sha() { recorded_field sha256; }
+recorded_path() { recorded_field binary; }
+
+binary_managed() {
+  [[ -f $native_bin && ! -L $native_bin ]] || return 1
+  local recorded
+  recorded="$(recorded_sha)"
+  [[ -n $recorded && $(recorded_path) == "$native_bin" ]] || return 1
+  [[ $(file_sha256 "$native_bin") == "$recorded" ]]
+}
+
+write_install_state() {
+  local sha="$1" tmp
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.install.XXXXXX")" || return 1
+  if ! (umask 077; printf 'version=1\nbinary=%s\nsha256=%s\nplugin=%s\n' "$native_bin" "$sha" "$PLUGIN_ID" > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$state_file" || { rm -f "$tmp"; return 1; }
+}
+
+verify_writable_target() {
+  [[ -e $native_bin || -L $native_bin ]] || return 0
+  [[ -f $native_bin && ! -L $native_bin ]] || die "refusing to overwrite non-regular $native_bin"
+  local recorded
+  recorded="$(recorded_sha)"
+  if [[ -z $recorded || $(recorded_path) != "$native_bin" ]]; then
+    die "refusing to overwrite unmanaged $native_bin; move it aside or remove it first"
+  fi
+  if [[ $(file_sha256 "$native_bin") != "$recorded" ]]; then
+    die "refusing to overwrite modified $native_bin; move it aside or remove it first"
+  fi
+}
+
+install_binary() {
+  local src="$repo/.build/switchblade" tmp sha
+  [[ -f $src && -x $src ]] || die "missing built binary at $src"
+  verify_writable_target
+  install -d -m 0755 "$bin_dir"
+  if [[ -f $native_bin ]]; then
+    install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+    local prev_tmp
+    prev_tmp="$(mktemp "$state_dir/.previous.XXXXXX")" || die "cannot stage previous binary"
+    if ! cp -p "$native_bin" "$prev_tmp" || ! mv -f "$prev_tmp" "$backup_bin"; then
+      rm -f "$prev_tmp"
+      die "failed to preserve previous $native_bin"
+    fi
+  fi
+  tmp="$(mktemp "$bin_dir/.omablade.new.XXXXXX")" || die "cannot stage $native_bin"
+  if ! cp "$src" "$tmp" || ! chmod 0755 "$tmp"; then
+    rm -f "$tmp"
+    die "failed to stage $native_bin"
+  fi
+  if ! mv -f "$tmp" "$native_bin"; then
+    rm -f "$tmp"
+    if [[ -f $backup_bin ]]; then cp -p "$backup_bin" "$native_bin" || true; fi
+    die "failed to install $native_bin"
+  fi
+  sha="$(file_sha256 "$native_bin")"
+  if [[ -z $sha ]] || ! write_install_state "$sha"; then
+    if [[ -f $backup_bin ]]; then
+      cp -p "$backup_bin" "$native_bin" || true
+    else
+      rm -f "$native_bin"
+    fi
+    die "failed to record the installed binary"
+  fi
+  echo "==> installed $native_bin"
+}
+
+remove_managed_binary() {
+  if [[ -e $native_bin || -L $native_bin ]]; then
+    if binary_managed; then
+      rm -f "$native_bin" && echo "removed $native_bin"
+    else
+      echo "kept $native_bin; it does not match the recorded Omablade install" >&2
+    fi
+  fi
+  if [[ -f $state_file && $(recorded_path) == "$native_bin" ]]; then
+    rm -f "$state_file" "$backup_bin"
+    rmdir "$state_dir" 2>/dev/null || true
+  fi
 }
 
 installed_daemon_running() {
@@ -386,13 +485,12 @@ cmd_install() {
     SWITCHBLADE_RUN_TESTS=0 "$repo/scripts/build-linux.sh"
   fi
 
-  install -d -m 0755 "$bin_dir"
+  verify_writable_target
   if daemon_running "$native_bin"; then
     "$native_bin" ctl quit >/dev/null 2>&1 || true
     sleep 0.3
   fi
-  install -m 0755 "$repo/.build/switchblade" "$native_bin"
-  echo "==> installed $native_bin"
+  install_binary
 
   echo "==> installing Omarchy extension pack"
   install_extensions
@@ -544,7 +642,7 @@ cmd_uninstall() {
   fi
   remove_desktop
   rm -rf "$ext_dir"
-  rm -f "$native_bin"
+  remove_managed_binary
 
   if managed; then
     echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
@@ -585,6 +683,7 @@ cmd_doctor() {
 
   echo "omablade doctor"
   check "omablade binary is installed" test -x "$native_bin"
+  check "omablade binary matches the recorded install" binary_managed
   check "omablade daemon is running" installed_daemon_running
   if managed; then
     printf '  ok    plugin is installed in %s\n' "$repo"
