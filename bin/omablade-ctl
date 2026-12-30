@@ -104,6 +104,7 @@ Usage: omablade-ctl <command> [args]
 Launcher
   toggle                 Show or hide Omablade (default)
   --toggle | --ensure    Internal flags used by the Omarchy plugin
+  --show | --hide        Internal flags used by the Omablade panel wrapper
   --install-desktop      Install the managed Omablade desktop entry
   --remove-desktop       Remove the managed Omablade desktop entry
   <args...>              Forward arguments to the Omablade binary
@@ -113,7 +114,8 @@ Setup
                          Install the launcher (verified prebuilt release when
                          available; --build forces a source build), link this
                          CLI into ~/.local/bin, and enable the Omarchy plugin
-  setup hyprland [--yes] Bind Alt+Space in ~/.config/hypr/omablade.lua
+  setup hyprland [--yes] [--no-plugin]
+                         Bind Omablade in ~/.config/hypr/omablade.lua
   doctor                 Check that the pieces are in place
   uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
 
@@ -677,6 +679,53 @@ strip_legacy_block() {
   rm -f "$tmp"
 }
 
+# Print the chord of the first Omablade `o.bind(...)`/`hl.bind(...)` line in `file`.
+omablade_chord_from_file() {
+  local file="$1" line
+  [[ -r $file ]] || return 0
+  line="$(grep -E '^[[:space:]]*(o|hl)\.bind[[:space:]]*\(' "$file" 2>/dev/null |
+    grep -iF -e 'omablade' |
+    head -n 1 || true)"
+  [[ -n $line ]] || return 0
+  if [[ $line =~ \"([^\"]+)\" ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ $line =~ \'([^\']+)\' ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  fi
+}
+
+# Print binding lines that conflict with `chord`, treating existing Omablade bindings as free.
+binding_conflicts() {
+  local chord="$1" print_pattern legacy_pattern
+  case "$chord" in
+    "ALT + SPACE")
+      print_pattern='^ALT[ +]+SPACE[[:space:]]'
+      legacy_pattern="\"ALT \+ SPACE\"|'ALT \+ SPACE'|=[[:space:]]*ALT, ?SPACE"
+      ;;
+    "ALT + SHIFT + SPACE")
+      print_pattern='^(SHIFT[ +]+ALT|ALT[ +]+SHIFT)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"(ALT \+ SHIFT \+ SPACE|SHIFT \+ ALT \+ SPACE)\"|'(ALT \+ SHIFT \+ SPACE|SHIFT \+ ALT \+ SPACE)'|=[[:space:]]*(ALT, ?SHIFT|SHIFT, ?ALT), ?SPACE|=[[:space:]]*(ALT SHIFT|SHIFT ALT), ?SPACE)"
+      ;;
+    "SUPER + SHIFT + ALT + SPACE")
+      print_pattern='^(SUPER[ +]+SHIFT[ +]+ALT|SUPER[ +]+ALT[ +]+SHIFT)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"SUPER \+ SHIFT \+ ALT \+ SPACE\"|'SUPER \+ SHIFT \+ ALT \+ SPACE'|=[[:space:]]*SUPER SHIFT ALT, ?SPACE|=[[:space:]]*SUPER, ?SHIFT, ?ALT, ?SPACE)"
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  if command -v omarchy >/dev/null 2>&1; then
+    omarchy menu keybindings --print 2>/dev/null |
+      grep -E "$print_pattern" |
+      grep -viF -e 'Omablade' || true
+  else
+    grep -rnE "$legacy_pattern" "$hypr_dir" 2>/dev/null |
+      grep -vF -e "$hypr_file:" |
+      grep -vE '^\S+:[0-9]+:\s*(--|#)' |
+      grep -viF -e 'Omablade' || true
+  fi
+}
+
 shell_quote_single() {
   local s="$1"
   s=${s//\'/\'\\\'\'}
@@ -1108,34 +1157,25 @@ cmd_install() {
 }
 
 cmd_setup_hyprland() {
-  local assume_yes=0 arg
+  local assume_yes=0 no_plugin=0 arg
   for arg in "$@"; do
     case "$arg" in
       --yes|-y) assume_yes=1 ;;
+      --no-plugin) no_plugin=1 ;;
       -h|--help) usage; return 0 ;;
-      *) die "usage: omablade-ctl setup hyprland [--yes]" ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
     esac
   done
 
   [[ -f $hypr_main ]] || die "no $hypr_main; this setup targets Lua-configured Hyprland"
-  local conflicts
-  if command -v omarchy >/dev/null 2>&1; then
-    conflicts=$(omarchy menu keybindings --print 2>/dev/null |
-      grep -E '^ALT \+ SPACE[[:space:]]' |
-      grep -vF -e 'Omablade' || true)
-  else
-    conflicts=$(grep -rnE '"ALT \+ SPACE"|ALT, ?SPACE' "$hypr_dir" 2>/dev/null |
-      grep -vF -e "$hypr_file:" |
-      grep -vE '^\S+:[0-9]+:\s*(--|#)' |
-      grep -vF -e '"Omablade"' || true)
-  fi
-  if [[ -n $conflicts ]]; then
-    echo "Alt+Space is already bound:" >&2
-    echo "$conflicts" >&2
-    die "unbind it first, or write $hypr_file yourself with another key"
+
+  local plugin_manages_startup=0
+  if [[ ! -f $hypr_file ]] && (( no_plugin == 0 )) && plugin_enabled; then
+    plugin_manages_startup=1
   fi
 
-  local plan=() legacy_files=() file
+  local plan=() legacy_files=() file chosen_chord="" final_chord="" conflicts="" conflict_report="" candidate
+  local -a candidate_chords=("ALT + SPACE" "ALT + SHIFT + SPACE" "SUPER + SHIFT + ALT + SPACE")
   for file in "$legacy_bindings" "$legacy_autostart"; do
     if grep -q -- '-- omablade: begin' "$file" 2>/dev/null; then
       legacy_files+=("$file")
@@ -1143,9 +1183,35 @@ cmd_setup_hyprland() {
     fi
   done
   if [[ -f $hypr_file ]]; then
-    plan+=("keep your existing $hypr_file")
+    final_chord="$(omablade_chord_from_file "$hypr_file")"
+    if [[ -n $final_chord ]]; then
+      plan+=("keep your existing $hypr_file (binds $final_chord)")
+    else
+      plan+=("keep your existing $hypr_file")
+    fi
   else
-    plan+=("write $hypr_file, binding Alt+Space to Omablade")
+    for candidate in "${candidate_chords[@]}"; do
+      conflicts="$(binding_conflicts "$candidate")"
+      if [[ -z $conflicts ]]; then
+        chosen_chord="$candidate"
+        break
+      fi
+      conflict_report+="${candidate}:"$'\n'"${conflicts}"$'\n'
+    done
+    if [[ -z $chosen_chord ]]; then
+      echo "all candidate Omablade chords are already bound:" >&2
+      printf '  - %s\n' "${candidate_chords[@]}" >&2
+      if [[ -n $conflict_report ]]; then
+        printf '%s' "$conflict_report" >&2
+      fi
+      die "unbind one of these chords, or write $hypr_file yourself with another key"
+    fi
+    final_chord="$chosen_chord"
+    if (( plugin_manages_startup )); then
+      plan+=("write $hypr_file, binding $chosen_chord to Omablade (plugin service manages startup)")
+    else
+      plan+=("write $hypr_file, binding $chosen_chord to Omablade (starts daemon and watcher at login)")
+    fi
   fi
 
   local needs_require=1
@@ -1173,13 +1239,21 @@ cmd_setup_hyprland() {
     watch_cmd="$(lua_quote "$(shell_quote_single "$ext_dir/watch.sh")")"
     {
       printf '%s\n' '-- Written by `omablade-ctl setup hyprland`. Safe to edit; rerunning setup keeps it.'
-      printf '%s\n' "-- Alt+Space opens Omablade; Super+Space stays Omarchy's own menu."
-      printf 'o.bind("ALT + SPACE", "Omablade", %s)\n' "$toggle_cmd"
-      printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
-      printf 'o.exec_on_start(%s)\n' "$background_cmd"
-      printf 'o.exec_on_start(%s)\n' "$watch_cmd"
+      printf '%s\n' "-- $chosen_chord opens Omablade; Super+Space stays Omarchy's own menu."
+      printf 'o.bind("%s", "Omablade", %s)\n' "$chosen_chord" "$toggle_cmd"
+      if (( plugin_manages_startup )); then
+        printf '%s\n' '-- Startup is managed by the Omablade Omarchy plugin service (--ensure).'
+      else
+        printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
+        printf 'o.exec_on_start(%s)\n' "$background_cmd"
+        printf 'o.exec_on_start(%s)\n' "$watch_cmd"
+      fi
     } > "$hypr_file"
-    echo "wrote $hypr_file"
+    echo "wrote $hypr_file (binds $chosen_chord to Omablade)"
+  elif [[ -n $final_chord ]]; then
+    echo "kept $hypr_file (binds $final_chord to Omablade)"
+  else
+    echo "kept $hypr_file"
   fi
 
   if (( needs_require )); then
@@ -1189,7 +1263,11 @@ cmd_setup_hyprland() {
 
   if command -v hyprctl >/dev/null 2>&1; then
     hyprctl reload >/dev/null 2>&1 || true
-    echo "reloaded Hyprland; Alt+Space toggles Omablade"
+    if [[ -n $final_chord ]]; then
+      echo "reloaded Hyprland; $final_chord toggles Omablade"
+    else
+      echo "reloaded Hyprland"
+    fi
   fi
 }
 
@@ -1369,6 +1447,14 @@ cmd_doctor() {
   fi
   check "desktop entry is installed" test -f "$desktop_dest"
   check "CLI is linked" cli_linked
+  local hypr_chord="" legacy_chord="" hotkey_chord=""
+  if [[ -f $hypr_file ]]; then
+    hypr_chord="$(omablade_chord_from_file "$hypr_file")"
+  fi
+  if [[ -f $legacy_bindings ]]; then
+    legacy_chord="$(omablade_chord_from_file "$legacy_bindings")"
+  fi
+  hotkey_chord="${hypr_chord:-$legacy_chord}"
   if [[ -f $hypr_file ]]; then
     printf '  ok    hotkey file %s\n' "$hypr_file"
     if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
@@ -1377,8 +1463,18 @@ cmd_doctor() {
       printf '  FAIL  %s does not require hypr.omablade\n' "$hypr_main"
       bad=1
     fi
+  elif [[ -n $legacy_chord ]]; then
+    printf '  ok    legacy hotkey file %s\n' "$legacy_bindings"
   else
     printf '  info  no hotkey yet; run: omablade-ctl setup hyprland\n'
+  fi
+  if [[ -n $hotkey_chord ]]; then
+    printf '  ok    hotkey binds %s\n' "$hotkey_chord"
+  fi
+  if plugin_enabled; then
+    printf '  ok    plugin service manages startup\n'
+  else
+    printf '  info  plugin service is not managing startup\n'
   fi
   if [[ -n $(find_node || true) ]]; then
     printf '  ok    Node.js is available for menu sync\n'
@@ -1399,6 +1495,29 @@ exec_native() {
     exit 127
   fi
   exec "$exe" "$@"
+}
+
+require_native_bin() {
+  local exe
+  exe="$(resolve_bin)"
+  [[ -n $exe && -x $exe ]] || die "omablade is not installed; run: $repo/bin/omablade-ctl install"
+  printf '%s' "$exe"
+}
+
+cmd_show() {
+  local exe
+  exe="$(require_native_bin)"
+  launch_daemon "$exe"
+  if ! daemon_running "$exe"; then
+    die "could not start the Omablade daemon; run: $exe --background"
+  fi
+  "$exe" ctl show
+}
+
+cmd_hide() {
+  local exe
+  exe="$(require_native_bin)"
+  "$exe" ctl hide
 }
 
 if (( $# == 0 )); then
@@ -1428,7 +1547,7 @@ case "$1" in
         shift
         cmd_setup_hyprland "$@"
         ;;
-      *) die "usage: omablade-ctl setup hyprland [--yes]" ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
     esac
     ;;
   doctor)
@@ -1446,6 +1565,12 @@ case "$1" in
   --ensure)
     launch_daemon "$(resolve_bin)"
     launch_watcher
+    ;;
+  --show)
+    cmd_show
+    ;;
+  --hide)
+    cmd_hide
     ;;
   *)
     exec_native "$@"

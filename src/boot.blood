@@ -181,8 +181,13 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         std.os.env("XDG_CURRENT_DESKTOP") ?? "",
     )
     let (active_summon_hotkey, hk_note) = if early_quit { (SummonHotkey.OptSpace, "Skipped (exiting)") } else if options.headless { (SummonHotkey.OptSpace, "Headless (none)") } else if options.demo { (SummonHotkey.OptSpace, "Demo (none)") } else { register_preferred_hotkey(host, platform, options, overrides.summon_hotkey, spotlight_owns_cmd_space) }
+    let summon_hyprland_bound = summon_hyprland && summon_hyprland_binding_configured(user_home, xdg_config_home)
     let hk_log = if !early_quit && summon_hyprland && hk_note != "Hotkey unavailable" {
-        "Registered via portal, not bound (bind switchblade --toggle or switchblade:sb-1 in Hyprland)"
+        if summon_hyprland_bound {
+            "Bound in Hyprland config"
+        } else {
+            "Registered via portal, not bound (bind switchblade --toggle or switchblade:sb-1 in Hyprland)"
+        }
     } else if platform.is_linux() && hk_note == "Hotkey unavailable" {
         "Hotkey unavailable (bind switchblade --toggle in your compositor)"
     } else {
@@ -322,7 +327,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
             custom_theme,
             knobs_open,
             active_summon_hotkey,
-            active_hotkey_registered: offscreen || (!summon_hyprland && hk_note != "Hotkey unavailable"),
+            active_hotkey_registered: offscreen || (if summon_hyprland { summon_hyprland_bound } else { hk_note != "Hotkey unavailable" }),
             summon_hyprland,
             spotlight_owns_cmd_space,
             app_icon_paths: host_app_icon_paths(),

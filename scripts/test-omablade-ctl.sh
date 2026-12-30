@@ -74,7 +74,16 @@ SH
 cat > "$STUB_BIN/omarchy" <<'SH'
 #!/usr/bin/env bash
 if [[ ${1:-} == plugin && ${2:-} == list ]]; then
-  printf '[{"id":"io.github.bteixeira691.omablade","enabled":true}]\n'
+  enabled=true
+  [[ -f $HOME/.config/omarchy/stub-plugin-disabled ]] && enabled=false
+  printf '[{"id":"io.github.bteixeira691.omablade","enabled":%s}]\n' "$enabled"
+  exit 0
+fi
+if [[ ${1:-} == menu && ${2:-} == keybindings && ${3:-} == --print ]]; then
+  if [[ -f $HOME/.config/omarchy/stub-keybindings.txt ]]; then
+    cat "$HOME/.config/omarchy/stub-keybindings.txt"
+  fi
+  exit 0
 fi
 exit 0
 SH
@@ -1412,6 +1421,162 @@ test_menu_sync_status_doctor() {
   echo "  ok"
 }
 
+# 14. setup hyprland chooses a free chord, preserves omablade.lua, and wires autostart.
+test_setup_hyprland() {
+  echo "== test 14: Hyprland setup chords, existing binding and autostart"
+  new_case test14
+  local h hypr omabladefile before after
+
+  # 14a dictation owns ALT+SPACE; plugin enabled -> fallback chord, no exec_on_start.
+  new_home hypr-fallback
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  omabladefile="$hypr/omablade.lua"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+ALT + SPACE                           → Toggle dictation  exec  omarchy-dictation toggle
+SUPER + ALT + SPACE                   → Apps              exec  omarchy-dock
+EOF
+  ctl_ok "$h" setup hyprland --yes
+  assert_contains "$omabladefile" \
+    'o.bind("ALT + SHIFT + SPACE", "Omablade",' "fallback chord written"
+  assert_eq 1 "$(grep -c 'o\.bind(' "$omabladefile")" "only one Omablade binding"
+  assert_eq 0 "$(grep -c 'o\.exec_on_start(' "$omabladefile")" \
+    "plugin-enabled setup omits exec_on_start"
+  assert_contains "$omabladefile" \
+    'Startup is managed by the Omablade Omarchy plugin service' "plugin startup comment"
+  assert_str_contains "$LAST_OUT" "ALT + SHIFT + SPACE" "setup prints chosen chord"
+  assert_contains "$hypr/hyprland.lua" 'require("hypr.omablade")' "require appended"
+
+  # Existing omablade.lua stays byte-for-byte intact and doctor reports its chord.
+  printf '%s\n' '-- keep this line' >> "$omabladefile"
+  before="$(sha256 "$omabladefile")"
+  ctl_ok "$h" setup hyprland --yes
+  after="$(sha256 "$omabladefile")"
+  assert_eq "$before" "$after" "existing omablade.lua preserved"
+  run_doctor "$h"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "hotkey binds ALT + SHIFT + SPACE" "doctor reports binding chord"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "plugin service manages startup" "doctor reports plugin startup"
+  echo "  ok"
+
+  # 14b both ALT+SPACE and ALT+SHIFT+SPACE taken -> third candidate.
+  new_home hypr-third
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  omabladefile="$hypr/omablade.lua"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+ALT + SPACE                           → Toggle dictation  exec  omarchy-dictation toggle
+SHIFT ALT + SPACE                     → Other             exec  other
+EOF
+  ctl_ok "$h" setup hyprland --yes
+  assert_contains "$omabladefile" \
+    'o.bind("SUPER + SHIFT + ALT + SPACE", "Omablade",' "third fallback chord written"
+  assert_eq 1 "$(grep -c 'o\.bind(' "$omabladefile")" "single binding on third chord"
+  echo "  ok"
+
+  # 14c all candidates taken -> fail clearly, write nothing.
+  new_home hypr-all-taken
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+ALT + SPACE                           → Toggle dictation  exec  omarchy-dictation toggle
+SHIFT ALT + SPACE                     → Other             exec  other
+SUPER SHIFT ALT + SPACE               → Another           exec  another
+EOF
+  ctl_fail "$h" setup hyprland --yes
+  assert_str_contains "$LAST_ERR" "ALT + SPACE" "all-taken error lists first candidate"
+  assert_str_contains "$LAST_ERR" "ALT + SHIFT + SPACE" "all-taken error lists second candidate"
+  assert_str_contains "$LAST_ERR" "SUPER + SHIFT + ALT + SPACE" \
+    "all-taken error lists third candidate"
+  [[ ! -e "$hypr/omablade.lua" ]] || fail "all candidates taken still wrote omablade.lua"
+  echo "  ok"
+
+  # 14d plugin disabled -> standalone exec_on_start lines; --no-plugin also forces them.
+  new_home hypr-standalone
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  omabladefile="$hypr/omablade.lua"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  : > "$h/.config/omarchy/stub-plugin-disabled"
+  ctl_ok "$h" setup hyprland --yes
+  assert_contains "$omabladefile" \
+    'o.bind("ALT + SPACE", "Omablade",' "default chord when free"
+  assert_eq 2 "$(grep -c 'o\.exec_on_start(' "$omabladefile")" \
+    "standalone setup writes daemon and watcher exec_on_start"
+  assert_contains "$omabladefile" "--background" "daemon exec_on_start"
+  assert_contains "$omabladefile" "watch.sh" "watcher exec_on_start"
+  assert_contains "$omabladefile" \
+    'Start the launcher daemon and live Omarchy menu watcher at login.' \
+    "standalone startup comment"
+  run_doctor "$h"
+  assert_contains "$CASE_DIR/doctor.out" \
+    "plugin service is not managing startup" "doctor reports standalone startup"
+
+  new_home hypr-no-plugin-flag
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  omabladefile="$hypr/omablade.lua"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  ctl_ok "$h" setup hyprland --yes --no-plugin
+  assert_eq 2 "$(grep -c 'o\.exec_on_start(' "$omabladefile")" \
+    "--no-plugin writes exec_on_start even when plugin enabled"
+  echo "  ok"
+
+  # 14e legacy Omablade block counts as free, is migrated, and doctor detects it.
+  new_home hypr-legacy
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  omabladefile="$hypr/omablade.lua"
+  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
+  : > "$hypr/hyprland.lua"
+  write_stub_binary "$h/.local/bin/omablade"
+  cat > "$hypr/bindings.lua" <<'LUA'
+-- omablade: begin
+o.bind("ALT + SPACE", "Omablade", "'/old/omablade' --toggle")
+-- omablade: end
+LUA
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+ALT + SPACE                           → Omablade            exec  '/old/omablade' --toggle
+EOF
+  ctl_ok "$h" setup hyprland --yes
+  assert_contains "$omabladefile" \
+    'o.bind("ALT + SPACE", "Omablade",' "legacy Omablade binding treated as free"
+  if grep -q -- '-- omablade: begin' "$hypr/bindings.lua"; then
+    fail "legacy Omablade block was not migrated out of bindings.lua"
+  fi
+  assert_eq 1 "$(grep -c 'o\.bind(' "$omabladefile")" "no duplicate binding after migration"
+
+  new_home doctor-legacy
+  h=$CASE_HOME
+  hypr="$h/.config/hypr"
+  mkdir -p "$hypr" "$h/.config/omarchy"
+  cat > "$hypr/bindings.lua" <<'LUA'
+-- omablade: begin
+o.bind("ALT + SHIFT + SPACE", "Omablade", "'/old/omablade' --toggle")
+-- omablade: end
+LUA
+  run_doctor "$h"
+  assert_contains "$CASE_DIR/doctor.out" "legacy hotkey file" \
+    "doctor reports legacy hotkey file"
+  assert_contains "$CASE_DIR/doctor.out" "hotkey binds ALT + SHIFT + SPACE" \
+    "doctor reports legacy binding chord"
+  echo "  ok"
+}
+
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -1425,5 +1590,6 @@ test_symlinks
 test_node_missing_fallback
 test_prebuilt_install
 test_menu_sync_status_doctor
+test_setup_hyprland
 
 echo "All omablade-ctl ownership tests passed."

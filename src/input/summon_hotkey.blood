@@ -206,6 +206,42 @@ priv fn summon_is_hyprland_wayland(platform: Platform, wayland_display: str, hyp
     false
 }
 
+priv fn summon_hyprland_config_dir(user_home: str, xdg_config_home: str) -> str {
+    let cfg = std.text.trim(xdg_config_home)
+    if cfg.len() > 0 && cfg.byte(0) == '/' {
+        if cfg.ends_with("/") { "${cfg}hypr" } else { "${cfg}/hypr" }
+    } else if user_home.len() > 0 {
+        "$user_home/.config/hypr"
+    } else {
+        ""
+    }
+}
+
+/// True when a Hyprland Lua file binds a key to Omablade (`o.bind(..., "Omablade", ...)`
+/// or the legacy `-- omablade: begin` block in `bindings.lua`). Comment lines never count.
+priv fn summon_hyprland_binding_in_file(path: str) -> bool needs { std.sys.Fs } {
+    let raw = (try std.sys.Fs.read_text(path)).ok() ?? return false
+    for line in std.text.split(raw, "\n") {
+        let trimmed = std.text.trim(line)
+        if trimmed.len() == 0 || trimmed.starts_with("--") || trimmed.starts_with("#") { continue }
+        let low = std.text.lower(trimmed)
+        if !low.contains(".bind(") { continue }
+        if low.contains("omablade") || (low.contains("switchblade") && low.contains("--toggle")) {
+            return true
+        }
+    }
+    false
+}
+
+/// True when the user's Hyprland config carries an Omablade toggle binding, either in
+/// `omablade.lua` or in the legacy `bindings.lua`.
+priv fn summon_hyprland_binding_configured(user_home: str, xdg_config_home: str) -> bool needs { std.sys.Fs } {
+    let dir = summon_hyprland_config_dir(user_home, xdg_config_home)
+    if dir.len() == 0 { return false }
+    if summon_hyprland_binding_in_file("$dir/omablade.lua") { return true }
+    summon_hyprland_binding_in_file("$dir/bindings.lua")
+}
+
 /// Plain fallback note shown beneath Settings › Hotkeys on Linux.
 @budget(max_heap_allocs: 0)
 priv fn summon_hotkey_linux_note(registered: bool, hyprland: bool) -> str {

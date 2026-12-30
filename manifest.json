@@ -9,12 +9,14 @@
   "homepage": "https://github.com/bteixeira691/omablade",
   "kinds": [
     "bar-widget",
-    "service"
+    "service",
+    "panel"
   ],
   "keepLoaded": true,
   "entryPoints": {
     "barWidget": "BarWidget.qml",
-    "service": "Service.qml"
+    "service": "Service.qml",
+    "panel": "OmabladePanel.qml"
   },
   "barWidget": {
     "displayName": "Omablade",
