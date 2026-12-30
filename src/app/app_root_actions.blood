@@ -62,7 +62,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
     if st.overlay.confirm_plugin is .Some && !(rkind is DisplayRowKind.PluginInline && (action is RowActionKind.Open | RowActionKind.PluginAction { .. })) {
         let _ = app_clear_system_confirm(mut st)
     }
-    if rkind is DisplayRowKind.Quicklink {
+    if rkind is DisplayRowKind.Quicklink && !row_is_browser_search(st.rows[row_idx]) {
         let row = st.rows[row_idx]
         let i = row.quicklink_id.raw.to_u64()
         let key = if row.quicklink_key.len() > 0 { row.quicklink_key.clone() } else { row.uri_key.clone() }
@@ -252,6 +252,11 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                     open_url(rurl)
                     app_record_and_hide(mut st, host, ruri, false)
                 }
+            } else if rkind is DisplayRowKind.Quicklink && row_is_browser_search(st.rows[row_idx]) {
+                let bql = browser_search_row_quicklink(st.rows[row_idx])
+                st.panel.reset_to_root_on_show = true
+                app_hide(mut st, host)
+                if live_io { app_open_quicklink_url(mut st, mut vs, host, rurl, bql, now_ns) }
             } else if qtakes && !root_has_staged_ql(st) {
                 let ql = quicklink_at(st.catalog.quicklinks, qid)
                 app_stage_root_arg(mut st, mut vs, host, StagedRootArg.Quicklink { ql })
@@ -265,17 +270,17 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 if live_io { app_open_quicklink_url(mut st, mut vs, host, rurl, ql, now_ns) }
             }
         }
-        RowActionKind.CopyUrl => if rkind is DisplayRowKind.Quicklink && app_try_open_root_quicklink_template(mut st, row_idx, true, now_ns) {
+        RowActionKind.CopyUrl => if rkind is DisplayRowKind.Quicklink && !row_is_browser_search(st.rows[row_idx]) && app_try_open_root_quicklink_template(mut st, row_idx, true, now_ns) {
             ()
         } else if st.rows[row_idx].url.len() > 0 {
             let rurl = st.rows[row_idx].url.clone()
             root_copy_haptic(mut st, host, rurl, "Copied URL", now_ns)
         }
-        RowActionKind.EditQuicklink => if rkind is DisplayRowKind.Quicklink {
+        RowActionKind.EditQuicklink => if rkind is DisplayRowKind.Quicklink && !row_is_browser_search(st.rows[row_idx]) {
             let qid = st.rows[row_idx].quicklink_id
             app_edit_quicklink_from_root(mut st, mut vs, host, qid, now_ns)
         }
-        RowActionKind.DeleteQuicklink => if rkind is DisplayRowKind.Quicklink {
+        RowActionKind.DeleteQuicklink => if rkind is DisplayRowKind.Quicklink && !row_is_browser_search(st.rows[row_idx]) {
             let qid = st.rows[row_idx].quicklink_id
             app_delete_quicklink_from_root(mut st, mut vs, host, qid, now_ns)
         }

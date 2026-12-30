@@ -63,6 +63,8 @@ pub struct DisplayRow {
     pub quicklink_key: str = ""
     pub quicklink_id: QuicklinkId = QuicklinkId { raw: 0 }
     pub quicklink_takes_arg: bool = false
+    /// Browser app for a `<browser>: query` search row; empty for every other row.
+    pub quicklink_browser: str = ""
     pub snippet_id: SnippetId = SnippetId { raw: 0 }
     pub script_id: ScriptId = ScriptId { raw: 0 }
     pub script_takes_arg: bool = false
@@ -383,7 +385,7 @@ priv fn build_root_rows_borrowed(
         let colon_port = port_only || (parse_any_colon_port(query) is .Some)
         let emoji_sc = !port_only && is_emoji_shortcode_query(query)
         let has_ql_kw = (colon_port || emoji_sc) && quicklink_find_idx(quicklinks, q_low) is .Some && !OverrideStore.is_hidden(overrides, "ql:$q_low")
-        if (colon_port || emoji_sc) && !has_alias && !has_ql_kw {
+        if (colon_port || emoji_sc) && !has_alias && !has_ql_kw && match_browser_search(cat, query) is .None {
             let out: Vec<DisplayRow> = []
             if colon_port {
                 let phits = filter_processes(procs, query)
@@ -423,6 +425,10 @@ priv fn build_root_rows_borrowed(
             let cv = crypto_quote_in(coin, rates, ctx.now_s, ctx.crypto_in_flight, ctx.locale)
             pinned_inline.push(row_inline(DisplayRowKind.Convert, cv.title, cv.category, cv.copy_text,
                 subtitle: cv.note, answer_from: cv.subtitle, uri_key: "crypto:${rates_crypto_code(coin)}", sf_symbol: "chart.line.uptrend.xyaxis"))
+        }
+        if match_browser_search(cat, query) is .Some(bm) {
+            pinned_inline.push(row_from_browser_search(bm))
+            non_pin_inline = true
         }
         if match_quicklink_prefix(quicklinks, query) is .Some(qm) {
             emitted_qls.push(qm.id.raw)
@@ -696,7 +702,7 @@ priv fn build_actions_for_row(
         DisplayRowKind.Bookmark => build_bookmark_actions()
         DisplayRowKind.SshHost => build_ssh_host_actions()
         DisplayRowKind.RecentProject => build_recent_project_actions(row.run_label)
-        DisplayRowKind.Quicklink => build_quicklink_actions(row.quicklink_takes_arg)
+        DisplayRowKind.Quicklink => if row_is_browser_search(row) { build_browser_search_actions(row.subtitle.clone()) } else { build_quicklink_actions(row.quicklink_takes_arg) }
         DisplayRowKind.Process => build_process_port_actions(row.proc_port)
         DisplayRowKind.Emoji => build_emoji_actions()
         DisplayRowKind.Command => if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else if row.uri_key == WHATS_NEW_NOTICE_URI_KEY { build_whats_new_notice_actions(platform) } else { build_command_actions(row.run_label) }

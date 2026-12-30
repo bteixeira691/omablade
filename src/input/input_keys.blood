@@ -196,7 +196,7 @@ priv fn root_selected_delete_action(st: LauncherState) -> Option<(u64, RowAction
         if (r.kind is DisplayRowKind.Entry) && r.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && st.platform.is_macos() {
             return .Some((st.selected, RowActionKind.MoveToTrash))
         }
-        if r.kind is DisplayRowKind.Quicklink {
+        if r.kind is DisplayRowKind.Quicklink && !row_is_browser_search(r) {
             return .Some((st.selected, RowActionKind.DeleteQuicklink))
         }
     }
@@ -355,7 +355,8 @@ priv fn app_try_cmd_chord(mut st: LauncherState, mut vs: LauncherViewState, host
     } else if m.only_cmd() && key == 'e' && root_selected_kind(st) is .Some(DisplayRowKind.Snippet) {
         let row_i = st.selected
         app_exec_root_action(mut st, mut vs, host, row_i, RowActionKind.EditSnippet, now_ns)
-    } else if !m.shift && key == 'e' && root_selected_kind(st) is .Some(DisplayRowKind.Quicklink) {
+    } else if !m.shift && key == 'e' && root_selected_kind(st) is .Some(DisplayRowKind.Quicklink)
+        && st.selected < st.rows.len() && !row_is_browser_search(st.rows[st.selected]) {
         let qid = st.rows[st.selected].quicklink_id
         app_edit_quicklink_from_root(mut st, mut vs, host, qid, now_ns)
     } else if !m.shift && key == 'e' && root_selected_kind(st) is .Some(rk) && (rk is DisplayRowKind.Script || rk is DisplayRowKind.Extension) {

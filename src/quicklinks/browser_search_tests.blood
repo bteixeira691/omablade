@@ -1,0 +1,126 @@
+/// Browser-prefixed Root search: installed-browser discovery, `browser: query` matching, the
+/// pinned inline row, its actions, and the URL launch in the chosen browser.
+namespace switchblade
+
+priv fn bs_line(desktop_id: str, title: str) -> str {
+    "/usr/share/applications/$desktop_id.desktop\t/usr/share/applications/$desktop_id.desktop\t/usr/share/applications\t$desktop_id\t$title\tWeb Browser\tbrowser\t1\t1\t0\t1\n"
+}
+
+priv fn bs_catalog() -> CatalogIndex {
+    let raw = std.bytes.Bytes.with_capacity(2048)
+    raw.push_str(bs_line("firefox", "Firefox"))
+    raw.push_str(bs_line("firefox-nightly", "Firefox Nightly"))
+    raw.push_str(bs_line("google-chrome", "Google Chrome"))
+    raw.push_str(bs_line("com.google.Chrome", "Google Chrome"))
+    raw.push_str(bs_line("chromium", "Chromium"))
+    raw.push_str(bs_line("brave-browser", "Brave Browser"))
+    raw.push_str(bs_line("microsoft-edge", "Microsoft Edge"))
+    raw.push_str(bs_line("zen-browser", "Zen Browser"))
+    raw.push_str(bs_line("org.gnome.Epiphany", "GNOME Web"))
+    raw.push_str(bs_line("chromedriver", "ChromeDriver"))
+    raw.push_str(bs_line("chrome-abcdefghijklmnop-Default", "Docs App"))
+    CatalogIndex.parse_tsv(bytes_into_str(raw), "/home/demo")
+}
+
+test "browser search discovers, dedupes and matches installed browsers" {
+    let cat = bs_catalog()
+    let entries = browser_entries(cat)
+    let chrome_n: u64 = 0
+    for e in entries {
+        if e.keyword == "chrome" { chrome_n = chrome_n + 1 }
+        assert e.keyword != "chromedriver"
+        assert !std.text.contains(e.keyword, "docs-app")
+    }
+    assert chrome_n == 1
+
+    if match_browser_search(cat, "firefox: niri config") is .Some(h) {
+        assert h.keyword == "firefox" && h.name == "Firefox" && h.query == "niri config"
+        assert std.text.ends_with(h.app, "/firefox.desktop")
+    } else { assert false }
+    if match_browser_search(cat, "  FIREFOX:   spaced  ") is .Some(h) {
+        assert h.keyword == "firefox" && h.query == "spaced"
+    } else { assert false }
+    if match_browser_search(cat, "ff: quick") is .Some(h) {
+        assert h.keyword == "firefox" && h.query == "quick"
+    } else { assert false }
+    if match_browser_search(cat, "firefox-nightly: beta") is .Some(h) {
+        assert h.keyword == "firefox-nightly" && h.name == "Firefox Nightly"
+    } else { assert false }
+    if match_browser_search(cat, "chrome: docs") is .Some(h) {
+        assert h.keyword == "chrome" && h.name == "Google Chrome"
+        assert std.text.ends_with(h.app, "/google-chrome.desktop")
+    } else { assert false }
+    if match_browser_search(cat, "google-chrome: docs") is .Some(h) {
+        assert h.keyword == "chrome" && h.name == "Google Chrome"
+    } else { assert false }
+    if match_browser_search(cat, "chromium: test") is .Some(h) {
+        assert h.keyword == "chromium" && h.name == "Chromium"
+    } else { assert false }
+    if match_browser_search(cat, "brave: news") is .Some(h) {
+        assert h.keyword == "brave" && h.name == "Brave Browser"
+    } else { assert false }
+    if match_browser_search(cat, "edge: news") is .Some(h) {
+        assert h.keyword == "edge" && h.name == "Microsoft Edge"
+    } else { assert false }
+    if match_browser_search(cat, "msedge: news") is .Some(h) {
+        assert h.keyword == "edge"
+    } else { assert false }
+    if match_browser_search(cat, "zen: tabs") is .Some(h) {
+        assert h.keyword == "zen" && h.name == "Zen Browser"
+    } else { assert false }
+    if match_browser_search(cat, "gnome-web: docs") is .Some(h) {
+        assert h.keyword == "epiphany" && h.name == "GNOME Web"
+    } else { assert false }
+    if match_browser_search(cat, "firefox:8080") is .Some(h) {
+        assert h.keyword == "firefox" && h.query == "8080"
+    } else { assert false }
+
+    assert match_browser_search(cat, "firefox:") is .None
+    assert match_browser_search(cat, "firefox:   ") is .None
+    assert match_browser_search(cat, "chromedriver: x") is .None
+    assert match_browser_search(cat, "docs-app: x") is .None
+    assert match_browser_search(cat, "chrome-abcdefghijklmnop-default: x") is .None
+    assert match_browser_search(cat, "14:30") is .None
+    assert match_browser_search(cat, "http://example.com") is .None
+    assert match_browser_search(cat, "notabrowser: text") is .None
+    assert match_browser_search(cat, "firefox : text") is .None
+}
+
+test "browser search emits a pinned inline Root row and launches the chosen browser" {
+    let cat = bs_catalog()
+    let ctx = RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux }
+    let rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox: niri config", SearchScope.Root, ctx)
+    assert rows.len() >= 1
+    let row = rows[0]
+    assert row_is_browser_search(row)
+    assert row.kind is DisplayRowKind.Quicklink
+    assert row.title == "Search Firefox for \"niri config\""
+    assert row.subtitle == "Firefox" && row.kind_label == "Browser"
+    assert std.text.ends_with(row.quicklink_browser, "/firefox.desktop")
+    assert row.url == "https://www.google.com/search?q=niri%20config"
+    assert row.uri_key == "" && !row.is_pinned
+
+    let acts = build_actions_for_row(row, SearchIndex.from_entries([]), UsageStore.new(), OverrideStore.new(), "firefox: niri config", 1000, Platform.Linux)
+    assert acts.len() == 2
+    assert acts[0].kind is RowActionKind.OpenUrl && acts[0].title == "Search in Firefox"
+    assert acts[1].kind is RowActionKind.CopyUrl
+    assert !acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.EditQuicklink || a.kind is RowActionKind.DeleteQuicklink })
+
+    let link = browser_search_row_quicklink(row)
+    assert link.url == BROWSER_SEARCH_URL && link.app == row.quicklink_browser && link.name == "Firefox" && link.keyword == "firefox"
+    if quicklink_launch_cmd(row.url, row.quicklink_browser, Platform.Linux, cat, "/home/demo") is .Some(cmd) {
+        assert cmd.prog == "gio" && cmd.args.len() == 3
+        assert cmd.args[0] == "launch" && cmd.args[1] == row.quicklink_browser && cmd.args[2] == row.url
+    } else { assert false }
+}
+
+test "browser search wins over port parsing and stays out of the Files scope" {
+    let cat = bs_catalog()
+    let ctx = RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux }
+    let port_like = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox:8080", SearchScope.Root, ctx)
+    assert port_like.len() >= 1 && row_is_browser_search(port_like[0])
+    assert port_like[0].url == "https://www.google.com/search?q=8080"
+
+    let files = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox: niri config", SearchScope.Files, ctx)
+    assert !files.any(|r: DisplayRow| -> bool { row_is_browser_search(r) })
+}

@@ -71,7 +71,10 @@ priv fn root_binding_key(row: DisplayRow) -> str {
     if row_has_binding_key(row) {
         return row.uri_key.clone()
     }
-    if row.kind is DisplayRowKind.Quicklink { return row.quicklink_key.clone() }
+    if row.kind is DisplayRowKind.Quicklink {
+        if row_is_browser_search(row) { return "" }
+        return row.quicklink_key.clone()
+    }
     if row.kind is DisplayRowKind.Command && row.ask_prompt.len() > 0 { return fallback_ask_ai_key() }
     if row.kind is DisplayRowKind.Command && row.files_query.len() > 0 { return fallback_search_files_key() }
     ""
@@ -112,7 +115,7 @@ priv fn act_delete_alias() -> RowAction {
 /// Transient fallback or prefix-query rows that expose an already-bound owner hotkey without offering a new one.
 @budget(max_heap_allocs: 0)
 priv fn row_shares_owner_hotkey(row: DisplayRow) -> bool {
-    row_is_cmd_fallback(row) || (row.kind is DisplayRowKind.Quicklink && row.uri_key.len() == 0 && row.quicklink_key.len() > 0)
+    row_is_cmd_fallback(row) || (row.kind is DisplayRowKind.Quicklink && row.uri_key.len() == 0 && row.quicklink_key.len() > 0 && row.quicklink_browser.len() == 0)
 }
 
 priv fn push_root_bindings(mut out: Vec<RowAction>, row: DisplayRow, o: OverrideStore) {
