@@ -79,7 +79,6 @@ pub struct TranslatorState {
     pub source: str = ""
     pub left: TrPane = TrPane {}
     pub right: TrPane = TrPane {}
-    pub dragging: bool = false
     pub upstream: bool = false
     pub goal_x: f32 = -1.0
     pub src_lang: u64 = TR_LANG_DETECT

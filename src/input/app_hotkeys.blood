@@ -14,6 +14,7 @@ priv fn app_suspend_custom_hotkeys(host: HostHandle) needs { Input } {
 priv fn app_hotkey_missing(st: LauncherState, key: str) -> bool {
     if key.starts_with("ext:") { return st.catalog.exts.find_id(key) is .None }
     if key.starts_with("ql:") { return quicklink_find_idx(st.catalog.quicklinks, key[3..key.len()]) is .None }
+    if key.starts_with("snip:") { return !snippet_has_key(st.catalog.snippets, key) }
     for k in st.catalog.missing_hotkey_apps { if k == key { return true } }
     false
 }
@@ -580,7 +581,7 @@ priv fn app_recorder_key(mut st: LauncherState, mut vs: LauncherViewState, host:
             HotkeyChord.NeedsModifier => app_set_recorder_note(mut st, if st.platform.is_windows() { "Add Ctrl, Alt, or Win" } else if st.platform.is_linux() { "Add Ctrl, Alt, or Super (F-keys work bare)" } else { "Add ⌘, ⌥, or ⌃ (F-keys work bare)" })
             HotkeyChord.Unsupported => app_set_recorder_note(mut st, "Unsupported key for a shortcut")
             HotkeyChord.Reserved { label } => {
-                let note = if st.platform.is_windows() {
+                let note = if !st.platform.is_macos() {
                     if label == "F12" { "F12 is reserved by Windows — try adding Ctrl or Alt" }
                     else { "${shortcut_text(st.platform, label)} is reserved — try adding Shift or Alt" }
                 } else { "$label is reserved — try adding ⇧ or ⌥" }
@@ -629,7 +630,7 @@ priv fn app_ax_primer_if_untrusted(mut st: LauncherState, host: HostHandle, text
     if host_ax_is_trusted() {
         false
     } else {
-        host_write_clipboard(host, text)
+        let _ = host_write_clipboard(host, text)
         st.overlay.card = PanelCard.AxPrimer { copied: if emoji { text.clone() } else { "it" }, emoji, window_mgmt: false }
         st.dirty = true
         true

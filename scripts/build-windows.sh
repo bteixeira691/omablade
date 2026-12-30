@@ -114,6 +114,7 @@ if [ -d "$DB_U/objs" ]; then
       find "$ROOT/libs/ui/win" "$ROOT/libs/switchblade_host/win" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -newer "$C_STAMP" -print -quit
       find "$ROOT/libs/ui" -maxdepth 1 -type f -name '*.h' -newer "$C_STAMP" -print -quit
       find "$ROOT/libs/ui/mac" "$ROOT/libs/switchblade_host/mac" -type f -name '*.h' -newer "$C_STAMP" -print -quit
+      find "$ROOT/assets/icons" -maxdepth 1 -type f -name '*.png' -newer "$C_STAMP" -print -quit
     } 2>/dev/null
   )" ]; then
     rm -f "$DB_U/objs/"c*.o "$DB_U/objs/"c*.obj

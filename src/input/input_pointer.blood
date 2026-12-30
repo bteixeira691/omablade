@@ -139,6 +139,7 @@ priv fn footer_hint_key(mode: ViewMode, label: str) -> (u32, u32) {
         }
         ViewMode.CalcHistory => if label == "Paste" { (KEY_RETURN, MOD_CMD) } else { (KEY_RETURN, 0) }
         ViewMode.Emoji => if label == "Remove" { (KEY_BACKSPACE, 0) } else { (KEY_RETURN, 0) }
+        ViewMode.Gif => if label == "Cancel" { (KEY_ESCAPE, 0) } else { (KEY_RETURN, 0) }
         ViewMode.Plugin => if label == "Back" || label == "Cancel" { (KEY_ESCAPE, 0) } else { (KEY_RETURN, 0) }
         _ => (KEY_RETURN, 0)
     }
@@ -189,7 +190,7 @@ priv fn app_handle_footer_hint_click(mut st: LauncherState, mut vs: LauncherView
                 "Snooze" => app_exec_timer_action(mut st, host, RowActionKind.TimerSnooze, 0, now_ns)
                 "Reset" | "Restart" => app_exec_timer_action(mut st, host, RowActionKind.TimerReset, 0, now_ns)
                 "Delete" | "Dismiss" => app_exec_timer_action(mut st, host, RowActionKind.TimerRemove, 0, now_ns)
-                "Start Timer" | "Set Alarm" | "Set Reminder" | "Start Stopwatch" | "Start Preset" => app_timers_handle_key(mut st, host, KEY_RETURN, false, now_ns)
+                "Start Timer" | "Set Alarm" | "Set Reminder" | "Start Stopwatch" | "Start Preset" => app_timers_handle_key(mut st, host, KEY_RETURN, KeyMods {}, now_ns)
                 _ => return false
             }
             return true
@@ -355,9 +356,7 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                 } else if !focused_compact(st) && hit_test_footer_actions(px, py) {
                     app_open_actions(mut st, host)
                 } else if st.panel.knobs_open && hit_test_footer_glass(px, py, st.panel.glass, st.panel.glass_slots) is .Some(next_g) {
-                    st.panel.glass = next_g
-                    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
-                    st.dirty = true
+                    app_apply_glass_preset(mut st, host, next_g)
                 } else if app_hit_root_widget(st, px, py) is .Some(wi) {
                     let aw = st.live.root_widgets[wi]
                     let card_r = root_widget_card_rect(wi, st.live.root_widgets.len(), root_widgets_wide_first(st.live.root_widgets), root_widget_y(st.scroll_y))
@@ -442,8 +441,8 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
             ViewMode.Contacts => app_contacts_handle_click(mut st, host, px, py)
             ViewMode.Plugin => app_plugin_handle_click(mut st, vs, host, px, py, now_ns)
             ViewMode.SystemMonitor => ()
-            ViewMode.Translate => app_tr_handle_click(mut st, host, px, py, mods, now_ns)
-            ViewMode.Scratchpad => app_scratchpad_handle_click(mut st, px, py, mods)
+            ViewMode.Translate => app_tr_handle_click(mut st, mut vs, host, px, py, mods, now_ns)
+            ViewMode.Scratchpad => app_scratchpad_handle_click(mut st, mut vs, px, py, mods, now_ns)
             ViewMode.Weather => {
                 if hit_test_weather_unit_pill(px, py) {
                     let ur = weather_unit_pill_rect()
@@ -487,9 +486,12 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                 } else if hit_test_chat_fence_copy(px, py, st.chat, now_ns) is .Some(fidx) {
                     let code: str = ChatState.fence_code(st.chat, fidx)
                     if code.len() > 0 {
-                        host_write_clipboard(host, code)
-                        st.chat.copied_fence_idx = Option<u32>.Some(fidx)
-                        app_set_toast(mut st, "Copied code", now_ns)
+                        if host_write_clipboard(host, code) {
+                            st.chat.copied_fence_idx = Option<u32>.Some(fidx)
+                            app_set_toast(mut st, "Copied code", now_ns)
+                        } else {
+                            app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
+                        }
                     }
                 } else if hit_test_footer_actions(px, py) {
                     app_open_actions(mut st, host)
@@ -540,10 +542,15 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
     if vs.text_drag is .None { vs.text_click = .None }
 }
 
+/// Sync the active glass to the native window with `theme.toml` overrides applied, without mutating saved state.
+priv fn app_sync_glass(st: LauncherState, host: HostHandle) needs { Panel } {
+    host_sync_glass(host, app_custom_theme(st).apply_glass(st.panel.glass), st.panel.glass_slots)
+}
+
 priv fn app_apply_glass_preset(mut st: LauncherState, host: HostHandle, g: GlassConfig) needs { AppServices } {
     st.panel.glass = g
     let _ = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
-    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    app_sync_glass(st, host)
     app_clear_toast(mut st)
     st.dirty = true
 }
@@ -565,14 +572,14 @@ priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Pan
         || tinted.rim_r != st.panel.glass.rim_r || tinted.rim_g != st.panel.glass.rim_g || tinted.rim_b != st.panel.glass.rim_b
         || tinted.fill_alpha != st.panel.glass.fill_alpha || tinted.pill_fill != st.panel.glass.pill_fill || tinted.pill_rim != st.panel.glass.pill_rim
     if glass_changed { st.panel.glass = tinted }
-    host_sync_glass(host, app_custom_theme(st).apply_glass(st.panel.glass), st.panel.glass_slots)
+    app_sync_glass(st, host)
     st.dirty = true
 }
 
 priv fn app_persist_glass_slot(mut st: LauncherState, host: HostHandle, slot_num: u64, now_ns: u64) needs { AppServices } {
     let slot_ok = save_glass_slot(st.home, st.panel.glass_slots, slot_num, st.panel.glass)
     let cfg_ok = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
-    host_sync_glass(host, st.panel.glass, st.panel.glass_slots)
+    app_sync_glass(st, host)
     app_set_toast(mut st, if slot_ok && cfg_ok { "Saved to Custom $slot_num" } else { "Couldn't save Custom $slot_num" }, now_ns)
 }
 
@@ -591,8 +598,8 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         }
         HostMenuEvent.GlassCopy => {
             st.panel.glass = host_read_glass(host, st.panel.glass)
-            host_write_clipboard(host, GlassConfig.copy_summary(st.panel.glass))
-            app_set_toast(mut st, "Copied glass values", now_ns)
+            let summary = GlassConfig.copy_summary(st.panel.glass)
+            app_copy_to_clipboard(mut st, host, summary, "Copied glass values", now_ns)
         }
         HostMenuEvent.GlassPreset => {
             let pid = ev.b.to_u64()
@@ -639,7 +646,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             let g = ((packed >> 8) & 255).to_u8()
             let b = (packed & 255).to_u8()
             let col = color_from_rgba(r, g, b, 255)
-            host_write_clipboard(host, col.hex)
+            let copied = host_write_clipboard(host, col.hex)
             st.visible = true
             app_show_panel(mut st, host)
             app_ai_dismiss_result(mut st, host, AiRunEnd.Dismissed)
@@ -650,7 +657,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             app_set_query_plain(mut st, col.hex)
             LauncherViewState.snap_selection(mut vs)
             app_refresh_results(mut st, mut vs, host)
-            app_set_toast(mut st, "Picked & copied ${col.hex}", now_ns)
+            app_set_toast(mut st, if copied { "Picked & copied ${col.hex}" } else { "Couldn’t copy to clipboard" }, now_ns)
         }
         HostMenuEvent.ColorCancelled => {
             st.visible = true
@@ -702,6 +709,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         HostMenuEvent.BluetoothReady => app_bluetooth_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.AudioReady => app_audio_on_ready(mut st, host)
         HostMenuEvent.HotkeyStatus => app_on_summon_hotkey_status(mut st, ev.b != 0, if ev.b != 0 { host_read_summon_hotkey(host) } else { "" })
+        HostMenuEvent.EjectFailed => if ev.b > 0 { app_notify_hud(mut st, host, eject_disks_failed_toast(ev.b.to_u64()), AUDIO_TOAST_TTL_MS, now_ns) }
         HostMenuEvent.MenuItemsReady => app_menu_items_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.ContactsReady => app_contacts_on_ready(mut st, host)
         HostMenuEvent.CmdTabNext => { app_clear_root_back(mut st); app_cmd_tab_step(mut st, mut vs, host, 1, false, now_ns) }

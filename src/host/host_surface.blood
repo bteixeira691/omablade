@@ -111,7 +111,8 @@ pub fn HostReadOp.default_cap(op: HostReadOp) -> u64 {
         HostReadOp.AppsForFile | HostReadOp.AudioRead | HostReadOp.DropRead => 16384
         HostReadOp.AxReadContext => 20480
         HostReadOp.RunningApps => 32768
-        HostReadOp.DictLookup | HostReadOp.DictRead | HostReadOp.ScanScripts | HostReadOp.ScreenOcrRead | HostReadOp.CtlTake => 65536
+        HostReadOp.DictLookup | HostReadOp.DictRead | HostReadOp.ScanScripts | HostReadOp.ScreenOcrRead => 65536
+        HostReadOp.CtlTake => CTL_TAKE_MAX_CAP
         HostReadOp.ScriptRead => 73728
         HostReadOp.WatchDrainFiles => 131072
         HostReadOp.TabsRead => TABS_READ_BUF_CAP
@@ -123,7 +124,8 @@ pub fn HostReadOp.default_cap(op: HostReadOp) -> u64 {
         HostReadOp.HyperkeyMapping => HYPERKEY_READ_BUF_CAP
         HostReadOp.ReadClipboard | HostReadOp.ReadClipboardForPaste => 262144
         HostReadOp.ScanApps | HostReadOp.WatchDrainApps => 1_048_576
-        HostReadOp.ListProcesses | HostReadOp.StorageRead | HostReadOp.ScheduleRead | HostReadOp.CtlCall => 524288
+        HostReadOp.ListProcesses | HostReadOp.StorageRead | HostReadOp.ScheduleRead => 524288
+        HostReadOp.CtlCall => CTL_CALL_BUF_CAP
         HostReadOp.ContactsRead => CONTACTS_READ_BUF_CAP
         HostReadOp.SysmonRead => SYSMON_READ_CAP
     }

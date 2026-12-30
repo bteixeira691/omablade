@@ -5,17 +5,42 @@ priv fn app_link_preview_cache_dir(home: str) -> str {
     host_cache_dir(home, "link-previews")
 }
 
-priv fn app_unlink_evicted_clip_files(mut st: LauncherState) needs { Store } {
-    let evicted = ClipboardHistory.drain_evicted_images(mut st.clipboard)
-    if !st.is_live() || evicted.len() == 0 { return () }
+priv fn app_unlink_clip_paths(st: LauncherState, paths: Vec<str>) needs { Store } {
+    if !st.is_live() || paths.len() == 0 { return () }
     let live = clip_referenced_paths(st.clipboard.items)
     let img_dir = host_data_path(st.home, "clip-images")
     let lp_dir = app_link_preview_cache_dir(st.home)
-    for p in evicted {
-        if !live.contains_str(p) && (preview_unlink_ok(p, lp_dir) || preview_unlink_ok(p, img_dir)) {
+    for p in paths {
+        if !live.contains_str(p)
+            && !st.catalog.last_import.deferred_unlinks.contains(p)
+            && (preview_unlink_ok(p, lp_dir) || preview_unlink_ok(p, img_dir)) {
             host_unlink_file(p)
         }
     }
+}
+
+/// Unlink cached clip files held back for a clipboard import undo once that undo can no longer run.
+priv fn app_flush_import_undo_unlinks(mut st: LauncherState) needs { Store } {
+    if st.catalog.last_import.deferred_unlinks.len() == 0 { return () }
+    let pending = std.mem.take(mut st.catalog.last_import.deferred_unlinks)
+    if clip_sweep_allowed(st.clipboard) {
+        app_unlink_clip_paths(st, pending)
+    }
+}
+
+/// Release deferred clipboard-import unlinks once a later save changed `clipboard.tsv` past `after`.
+priv fn app_flush_stale_clip_import_undo(mut st: LauncherState) needs { Store } {
+    if st.catalog.last_import.file == "clipboard.tsv"
+        && st.catalog.last_import.deferred_unlinks.len() > 0
+        && ClipboardHistory.encode_tsv(st.clipboard) != st.catalog.last_import.after {
+        app_flush_import_undo_unlinks(mut st)
+    }
+}
+
+priv fn app_unlink_evicted_clip_files(mut st: LauncherState) needs { Store } {
+    let evicted = ClipboardHistory.drain_evicted_images(mut st.clipboard)
+    app_flush_stale_clip_import_undo(mut st)
+    app_unlink_clip_paths(st, evicted)
 }
 
 priv fn app_after_clip_recorded(mut st: LauncherState, keep: Option<ClipId>) needs { Store, std.sys.Clock } {
@@ -52,10 +77,12 @@ priv fn app_maybe_fetch_selected_link(mut st: LauncherState, host: HostHandle, n
     if now_ns < st.live.link_sel_since_ns + LINK_SETTLE_NS { return () }
     let meta_status = st.clipboard.items[idx].link_meta.status
     let fetched_s = st.clipboard.items[idx].link_meta.fetched_at_s
+    let failed_s = st.clipboard.items[idx].link_meta.refresh_failed_at_s
     let need = match meta_status {
         LinkPreviewStatus.LocalOnly => true,
         LinkPreviewStatus.Pending => false,
-        LinkPreviewStatus.Ready => fetched_s > 0 && now_s > fetched_s + LINK_TTL_S,
+        LinkPreviewStatus.Ready => fetched_s > 0 && now_s > fetched_s + LINK_TTL_S
+            && (failed_s == 0 || now_s > failed_s + LINK_NEG_TTL_S),
         LinkPreviewStatus.Failed => fetched_s > 0 && now_s > fetched_s + LINK_NEG_TTL_S,
     }
     if !need { return () }
@@ -71,7 +98,10 @@ priv fn app_maybe_fetch_selected_link(mut st: LauncherState, host: HostHandle, n
     let key_hex = link_cache_key_hex(url)
     let queued = lp_net_fetch(mut st.live.http, host, url, cache_dir, key_hex, now_ns, now_s)
     if queued {
-        st.clipboard.items[idx].link_meta.status = LinkPreviewStatus.Pending
+        // Keep a Ready preview marked Ready while refreshing so saves and failed refreshes preserve it.
+        if !(meta_status is LinkPreviewStatus.Ready) {
+            st.clipboard.items[idx].link_meta.status = LinkPreviewStatus.Pending
+        }
         st.live.link_in_flight_url = url
         st.live.link_budget_used = st.live.link_budget_used + 1
         st.dirty = true

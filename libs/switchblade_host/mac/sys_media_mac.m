@@ -402,6 +402,8 @@ static NSString *vision_ocr_file(NSString *path, NSString *joinSep) {
     if (path.length == 0) return @"";
     CGImageRef cg = NULL;
     const char *fs = path.fileSystemRepresentation;
+    if (!fs || g2_path_is_dataless(fs)) return @"";
+    G2DatalessGuard dl = g2_dataless_enter();
     CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)fs, (CFIndex)strlen(fs), false);
     if (url) {
         NSDictionary *src_opts = @{ (__bridge NSString *)kCGImageSourceShouldCache: @NO };
@@ -419,6 +421,7 @@ static NSString *vision_ocr_file(NSString *path, NSString *joinSep) {
             CFRelease(src);
         }
     }
+    g2_dataless_leave(dl);
     if (!cg) return @"";
     NSString *text = @"";
     VNRecognizeTextRequest *req = [[VNRecognizeTextRequest alloc] init];

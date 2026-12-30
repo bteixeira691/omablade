@@ -76,7 +76,6 @@ priv fn app_tr_show_source(mut st: LauncherState, text: str) needs { TextMeasure
         st.input.query_anchor = st.query.len()
     }
     st.live.translator.right.scroll = 0.0
-    st.live.translator.dragging = false
     st.live.translator.upstream = false
     st.live.translator.goal_x = -1.0
 }
@@ -571,15 +570,20 @@ priv fn app_tr_handle_key(mut st: LauncherState, host: HostHandle, key: u32, mod
     if act is .Some(a) { app_exec_translator_action(mut st, host, a, 0, now_ns) }
 }
 
-priv fn app_tr_handle_click(mut st: LauncherState, host: HostHandle, px: f32, py: f32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Clock } {
+priv fn app_tr_handle_click(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, px: f32, py: f32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Clock } {
     let hit = hit_test_tr_control(st.live.translator, px, py)
     let act = match hit {
         .Some(TrControl.Source) => RowActionKind.TranslatePickSource
         .Some(TrControl.Target) => RowActionKind.TranslatePickTarget
         .Some(TrControl.Swap) => RowActionKind.TranslateSwap
         .Some(TrControl.Editor) => {
-            tr_place_pointer(mut st, px, py, (mods & MOD_SHIFT) != 0)
-            st.live.translator.dragging = true
+            if st.query.len() == 0 {
+                tr_place_pointer(mut st, px, py, false)
+            } else {
+                let (pos, upstream) = tr_pointer_pos(st, px, py)
+                let (nc, na) = app_text_click(st, mut vs, TextDragTarget.Translate, st.query, st.input.query_cursor, st.input.query_anchor, pos, px, py, mods, now_ns)
+                tr_apply_selection(mut st, nc, na, nc == pos && upstream)
+            }
             return ()
         }
         .None => return ()

@@ -1399,8 +1399,30 @@ static void shell_push_pointer_move(MacShell *s, NSPoint win_pt, uint64_t ts) {
 }
 
 // --- NSTextInputClient (CJK / dead-key IME; queries read committed s->ime_cursor snapshot) ---
+// Press-and-hold accent selection replaces the plain character(s) immediately before a collapsed
+// caret via replacementRange. Emit Backspace events before the new preedit or commit so every
+// text field drops the replaced text without changing the HostEvent ABI.
+static void ime_push_replacement_deletes_locked(MacShell *s, NSRange range, uint64_t ts) {
+    if (range.location == NSNotFound || range.length == 0u || range.length > 64u) return;
+    if (s->ime_preedit_len > 0u || s->ime_had_preedit || s->ime_cursor.active == 0u) return;
+    uint32_t sel_s = s->ime_cursor.sel_start;
+    uint32_t sel_e = s->ime_cursor.sel_end >= sel_s ? s->ime_cursor.sel_end : sel_s;
+    if (sel_s != sel_e || range.location >= (NSUInteger)sel_s) return;
+    if (range.length != (NSUInteger)sel_s - range.location) return;
+    for (NSUInteger i = 0; i < range.length; i++) {
+        if (!inbox_push_locked(s, (HostEvent){
+            .kind = 7u,
+            .mods = 0u,
+            .a = UI_KEY_BACKSPACE,
+            .b = (int32_t)kVK_Delete,
+            .t_ns = ts,
+        })) break;
+        s->ime_cursor.sel_start--;
+        s->ime_cursor.sel_end--;
+    }
+}
+
 - (void)insertText:(id)string replacementRange:(NSRange)replacementRange {
-    (void)replacementRange;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     NSString *str = plain_string_from_ime(string);
@@ -1409,6 +1431,7 @@ static void shell_push_pointer_move(MacShell *s, NSPoint win_pt, uint64_t ts) {
     uint64_t ts = shell_now_ns(s);
     uint32_t scalar = first_scalar(str);
     pthread_mutex_lock(&s->mu);
+    ime_push_replacement_deletes_locked(s, replacementRange, ts);
     bool composed = s->ime_preedit_len > 0u || s->ime_had_preedit;
     s->ime_had_preedit = false;
     if (s->ime_preedit_len > 0u) {
@@ -1446,7 +1469,6 @@ static void shell_push_pointer_move(MacShell *s, NSPoint win_pt, uint64_t ts) {
 }
 
 - (void)setMarkedText:(id)string selectedRange:(NSRange)selectedRange replacementRange:(NSRange)replacementRange {
-    (void)replacementRange;
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
     NSString *str = plain_string_from_ime(string);
@@ -1464,6 +1486,7 @@ static void shell_push_pointer_move(MacShell *s, NSPoint win_pt, uint64_t ts) {
     }
     uint64_t ts = shell_now_ns(s);
     pthread_mutex_lock(&s->mu);
+    ime_push_replacement_deletes_locked(s, replacementRange, ts);
     if (copy_len > 0u) memcpy(s->ime_preedit, utf8, copy_len);
     s->ime_preedit[copy_len] = '\0';
     s->ime_preedit_len = copy_len;
@@ -1738,7 +1761,7 @@ static void remove_focus_watch(MacShell *s) {
 @end
 
 @implementation UiAppDelegate
-// Reopening the running app (Finder, Dock, `open`) summons a hidden window like its first hotkey,
+// Reopening the running app (Finder, Dock, `open`) summons a hidden window via its primary summon hotkey,
 // or focuses it when already shown.
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
     (void)sender;
@@ -1756,11 +1779,9 @@ static void remove_focus_watch(MacShell *s) {
     BORROW_SHELL(s, handle);
     if (!s) return NO;
     if (!s->visible) {
-        int32_t hk_id = 1;
-        for (int i = 0; i < MAX_HOTKEYS; i++) {
-            if (s->hotkeys[i].used) { hk_id = (int32_t)s->hotkeys[i].id; break; }
-        }
-        inbox_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = hk_id, .t_ns = shell_now_ns(s) });
+        // Always post the primary summon hotkey id (1); when summon uses a double-tap or is
+        // registered after a custom hotkey, the first used slot would run a custom command.
+        inbox_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 1, .t_ns = shell_now_ns(s) });
         post_wakeup_event();
     } else if (s->window) {
         if (s->is_panel && !s->activating && !s->no_key && s->window_level != UI_WINDOW_LEVEL_NORMAL) {
@@ -3127,9 +3148,12 @@ static uint64_t blood_ui_poll_impl(
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
                         bool by_ime = false;
-                        if (dst && !by_menu && (mods & (1u | 8u)) == 0 && dst->metal_view) {
+                        if (dst && !by_menu && (mods & 1u) == 0 && dst->metal_view) {
                             pthread_mutex_lock(&dst->mu);
-                            bool ime_on = dst->ime_cursor.active != 0u && (named == 0 || dst->ime_preedit_len > 0u);
+                            // While composing, Control chords (such as Japanese IME candidate
+                            // paging with Ctrl+V / Ctrl+R) belong to the input method.
+                            bool composing = dst->ime_preedit_len > 0u;
+                            bool ime_on = dst->ime_cursor.active != 0u && (composing || ((mods & 8u) == 0 && named == 0));
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.

@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "../libs/switchblade_host/win/keys_win_core.h"
+#include "../libs/ui/win/shortcut_win_core.h"
 
 #define TEST_VK_LWIN 0x5Bu
 #define TEST_VK_RWIN 0x5Cu
@@ -372,6 +373,46 @@ static void test_win_double_tap_step(void) {
     assert(st.phase == SB_DT_IDLE);
 }
 
+static void test_win_shortcut_scalar(void) {
+    const uint32_t ctrl = UI_WIN_SC_MOD_CMD;
+    const uint32_t alt = UI_WIN_SC_MOD_OPT;
+    const uint32_t win = UI_WIN_SC_MOD_CTRL;
+
+    // Russian (kbdru) non-ASCII punctuation keys fall back to US-QWERTY for Ctrl/Alt/Win chords.
+    assert(ui_win_resolve_shortcut_scalar(0x0431 /* б */, ctrl, UI_WIN_VK_OEM_COMMA, 0x33, 0) == ',');
+    assert(ui_win_resolve_shortcut_scalar(0x0445 /* х */, ctrl, UI_WIN_VK_OEM_4, 0x1A, 0) == '[');
+    assert(ui_win_resolve_shortcut_scalar(0x044A /* ъ */, ctrl, UI_WIN_VK_OEM_6, 0x1B, 0) == ']');
+    assert(ui_win_resolve_shortcut_scalar(0x044E /* ю */, ctrl, UI_WIN_VK_OEM_PERIOD, 0x34, 0) == '.');
+    assert(ui_win_resolve_shortcut_scalar(0x0436 /* ж */, alt, UI_WIN_VK_OEM_1, 0x27, 0) == ';');
+    assert(ui_win_resolve_shortcut_scalar(0x044D /* э */, win, UI_WIN_VK_OEM_7, 0x28, 0) == '\'');
+    assert(ui_win_resolve_shortcut_scalar(0x0451 /* ё */, ctrl, UI_WIN_VK_OEM_3, 0x29, 0) == '`');
+
+    // Synthetic WM_KEYDOWN with sc == 0 falls back via VK_OEM_*.
+    assert(ui_win_resolve_shortcut_scalar(0x0431, ctrl, UI_WIN_VK_OEM_COMMA, 0, 0) == ',');
+    assert(ui_win_resolve_shortcut_scalar(0x0445, ctrl, UI_WIN_VK_OEM_4, 0, 0) == '[');
+    assert(ui_win_resolve_shortcut_scalar(0x044A, ctrl, UI_WIN_VK_OEM_6, 0, 0) == ']');
+
+    // Another installed ASCII layout wins over the hardcoded US-QWERTY fallback (e.g. fr + ru).
+    assert(ui_win_resolve_shortcut_scalar(0x0431, ctrl, UI_WIN_VK_OEM_COMMA, 0x33, ';') == ';');
+    // Non-ASCII candidate from another layout is ignored.
+    assert(ui_win_resolve_shortcut_scalar(0x0431, ctrl, UI_WIN_VK_OEM_COMMA, 0x33, 0x0431) == ',');
+
+    // Printable ASCII from the active layout (US, German, French, Dvorak) stays untouched.
+    assert(ui_win_resolve_shortcut_scalar(',', ctrl, UI_WIN_VK_OEM_COMMA, 0x33, ';') == ',');
+    assert(ui_win_resolve_shortcut_scalar(';', ctrl, UI_WIN_VK_OEM_PERIOD, 0x33, ',') == ';');
+    assert(ui_win_resolve_shortcut_scalar('+', ctrl, UI_WIN_VK_OEM_PLUS, 0x1B, ']') == '+');
+    assert(ui_win_resolve_shortcut_scalar('.', ctrl, UI_WIN_VK_OEM_2, 0x35, '/') == '.');
+
+    // German non-ASCII keys follow physical scancode rather than mismatched VK_OEM_4.
+    assert(ui_win_resolve_shortcut_scalar(0x00DF /* ß */, ctrl, UI_WIN_VK_OEM_4, 0x0C, 0) == '-');
+    assert(ui_win_resolve_shortcut_scalar(0x00FC /* ü */, ctrl, UI_WIN_VK_OEM_1, 0x1A, 0) == '[');
+
+    // Unmodified/Shift-only input and dead/empty keys (base == 0) are never remapped.
+    assert(ui_win_resolve_shortcut_scalar(0x0431, 0u, UI_WIN_VK_OEM_COMMA, 0x33, ',') == 0x0431);
+    assert(ui_win_resolve_shortcut_scalar(0x0431, 2u, UI_WIN_VK_OEM_COMMA, 0x33, ',') == 0x0431);
+    assert(ui_win_resolve_shortcut_scalar(0, ctrl, UI_WIN_VK_OEM_4, 0x1A, '[') == 0);
+}
+
 int main(void) {
     test_sentinel_and_hook_wanted();
     test_copilot_press_repeat_release();
@@ -380,6 +421,7 @@ int main(void) {
     test_double_tap_timing_and_repeats();
     test_double_tap_chords_and_key_counter();
     test_win_double_tap_step();
+    test_win_shortcut_scalar();
     printf("keys_win_core_test: ok\n");
     return 0;
 }

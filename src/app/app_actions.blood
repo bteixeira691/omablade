@@ -80,8 +80,7 @@ priv fn app_paste_back_text(mut st: LauncherState, host: HostHandle, text: str, 
     } else if host_ax_paste_back(host, text) {
         app_hide(mut st, host)
     } else {
-        host_write_clipboard(host, text)
-        app_set_toast(mut st, "Copied $label", now_ns)
+        app_copy_to_clipboard(mut st, host, text, "Copied $label", now_ns)
     }
 }
 
@@ -312,6 +311,7 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
     let was_onboarding = st.mode is ViewMode.Onboarding
     st.mode = next_mode
     if was_onboarding || (next_mode is ViewMode.Onboarding) { app_sync_window_level(st, host) }
+    if was_onboarding && !(next_mode is ViewMode.Onboarding) && st.is_live() { app_watch_start(mut st, host) }
     st.panel.labs_root_expanded = false
     st.panel.reset_to_root_on_show = false
     if to_root { st.panel.opened_via_hotkey = false }
@@ -341,6 +341,7 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
         ViewMode.Timers => {
             if !st.is_live() && st.live.timers.items.len() == 0 { st.live.timers = TimersState.demo(now_epoch_s()) }
             if st.live.timers.items.len() == 0 || st.live.timers.selected >= st.live.timers.items.len() { st.live.timers.selected = 0 }
+            if st.is_live() && st.live.timers.read_failed { app_set_toast(mut st, TIMERS_UNREADABLE_TOAST, std.sys.Clock.now()) }
         }
         ViewMode.Tabs => tabs_refresh(mut st.live.tabs, host, st.run_mode(), st.query, now_epoch_s())
         ViewMode.Windows => {
@@ -417,6 +418,7 @@ priv fn app_hide(mut st: LauncherState, host: HostHandle) needs { AppServices, s
     st.live.translator.pending_open_direct = false
     if st.panel.win_quicklook_open { let _ = app_quicklook_close(mut st, host) }
     if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
+    app_settings_flush_clip_limits(mut st)
     app_close_settings_page(mut st)
     app_emoji_combo_editor_reset(mut st)
     if st.overlay.snip_ed.from_clip { app_snip_editor_reset(mut st) }
@@ -457,6 +459,7 @@ priv fn app_hide(mut st: LauncherState, host: HostHandle) needs { AppServices, s
     st.overlay.confirm_action = Option<SystemAction>.None
     st.overlay.confirm_kill = Option<PendingPortKill>.None
     st.overlay.confirm_script = Option<str>.None
+    st.overlay.confirm_plugin = Option<PendingInlinePluginConfirm>.None
     st.overlay.confirm_until_ns = 0
     if st.screenshots.active { app_leave_screenshots(mut st, host) }
     st.scope = SearchScope.Root
@@ -560,7 +563,7 @@ priv fn app_open_actions(mut st: LauncherState, host: HostHandle) needs { AppSer
         ViewMode.CalcHistory => build_calc_history_view_actions(st.calc_history, st.selected)
         ViewMode.Schedule => build_schedule_actions(st.live.schedule, st.selected, st.platform)
         ViewMode.Chat => build_chat_actions(st.chat)
-        ViewMode.Audio => build_audio_actions(st.live.audio, st.overrides, st.selected)
+        ViewMode.Audio => build_audio_actions(st.live.audio, st.overrides, st.selected, st.query)
         ViewMode.Bluetooth => build_bluetooth_actions(st.live.bt, st.selected, st.platform)
         ViewMode.Snippets => build_snippet_actions(st.selected < st.catalog.snippet_indices.len())
         ViewMode.Quicklinks => build_quicklinks_actions(st.selected < st.catalog.quicklink_indices.len(), st.overlay.ql_editor, st.platform)
@@ -771,9 +774,10 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
         SystemAction.UnhideItems => {
             let cnt = OverrideStore.unhide_all(mut st.overrides)
             if cnt > 0 { st.rt.idx_stale = true }
-            save_override_store(st.home, st.overrides)
             app_refresh_results(mut st, mut vs, host)
-            app_set_toast(mut st, if cnt > 0 { "Restored $cnt hidden items" } else { "No hidden items" }, now_ns)
+            if cnt == 1 { app_save_overrides_toast(mut st, "Restored 1 hidden item", now_ns) }
+            else if cnt > 1 { app_save_overrides_toast(mut st, "Restored $cnt hidden items", now_ns) }
+            else { app_set_toast(mut st, "No hidden items", now_ns) }
         }
         SystemAction.EjectAllDisks | SystemAction.ToggleMicMute | SystemAction.KeepAwake | SystemAction.ToggleHiddenFiles | SystemAction.HideOtherApps | SystemAction.UnhideAllApps | SystemAction.RestartFrontmostApp | SystemAction.DismissNotifications => app_run_desktop_system_cmd(mut st, mut vs, host, act, now_ns)
         SystemAction.WindowLeftHalf | SystemAction.WindowRightHalf | SystemAction.WindowTopHalf | SystemAction.WindowBottomHalf | SystemAction.WindowFirstThird | SystemAction.WindowCenterThird | SystemAction.WindowLastThird | SystemAction.WindowFirstTwoThirds | SystemAction.WindowLastTwoThirds | SystemAction.WindowTopLeftQuarter | SystemAction.WindowTopRightQuarter | SystemAction.WindowBottomLeftQuarter | SystemAction.WindowBottomRightQuarter | SystemAction.WindowMaximize | SystemAction.WindowAlmostMaximize | SystemAction.WindowMaximizeWidth | SystemAction.WindowMaximizeHeight | SystemAction.WindowCenter | SystemAction.WindowReasonableSize | SystemAction.WindowRestore | SystemAction.WindowNextDisplay | SystemAction.WindowPreviousDisplay | SystemAction.WindowMakeLarger | SystemAction.WindowMakeSmaller | SystemAction.WindowMoveUp | SystemAction.WindowMoveDown | SystemAction.WindowMoveLeft | SystemAction.WindowMoveRight | SystemAction.WindowCenterHalf | SystemAction.WindowFirstThreeFourths | SystemAction.WindowCenterThreeFourths | SystemAction.WindowLastThreeFourths | SystemAction.WindowTopCenterSixth | SystemAction.WindowMoveToLeftEdge | SystemAction.WindowMoveToRightEdge | SystemAction.WindowMoveToTopEdge | SystemAction.WindowMoveToBottomEdge | SystemAction.WindowToggleFullscreen => app_run_window_system_action(mut st, mut vs, host, act, now_ns)
