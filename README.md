@@ -27,58 +27,38 @@ Press **Alt+Space** (or click the Omablade bar icon) to open apps, search files,
   ```
 
   Linux needs glibc 2.38 or newer. The pinned Blood compiler and standard library are downloaded by `scripts/install-toolchain.sh` on first build. The locked dependency list for Linux builds is mirrored in `.github/workflows/release.yml`.
-- **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `scripts/install-omarchy.sh` downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
-- **Node.js** (for regenerating the live Omarchy menu pack). The installer copies the pack without Node, but Omarchy actions need Node to regenerate `switchblade.toml`. `nodejs` is included above; `jq` is optional. If Node is missing, install it (for example `omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js`, then re-run the installer. Sync uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
+- **wgpu-native SDK** at `/usr/local` or `~/.local/wgpu-native` (`include/webgpu/webgpu.h` and `lib/libwgpu_native.a`), or pointed to by `WGPU_NATIVE_PREFIX`. If it is missing, `omablade-ctl install` downloads the pinned `wgpu-linux-x86_64` release into `~/.local/wgpu-native` with `curl` and `unzip` and verifies its SHA-256.
+- **Node.js** (for regenerating the live Omarchy menu pack). `omablade-ctl install` copies the pack without Node, but Omarchy actions need Node to regenerate `switchblade.toml`. `nodejs` is included above; `jq` is optional. If Node is missing, install it (for example `omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js`, then re-run `omablade-ctl install`. Sync uses Omarchy's menu model at `/usr/share/omarchy/shell/plugins/menu/MenuModel.js`; override the root with `OMARCHY_PATH` if needed.
 
 ## Install on Omarchy
 
-### One command
+Requires Omarchy 4 (Lua-configured Hyprland, `omarchy-shell`). Install the plugin from GitHub:
 
 ```sh
-git clone https://github.com/bteixeira691/omablade.git ~/omablade
-cd ~/omablade
-./scripts/install-omarchy.sh
+omarchy plugin add https://github.com/bteixeira691/omablade.git --enable
+~/.config/omarchy/plugins/io.github.bteixeira691.omablade/bin/omablade-ctl install
+omablade-ctl setup hyprland
+omablade-ctl doctor
 ```
 
-The installer is idempotent and does the following:
+Press **Alt+Space**. Super+Space stays the Omarchy menu.
 
-1. Ensures the wgpu-native SDK is present (downloads the pinned release into `~/.local/wgpu-native` if missing) and builds Omablade with the pinned Blood toolchain (skipped when `.build/switchblade` already exists; pass `--build` to force).
-2. Installs the binary as `~/.local/bin/omablade`.
-3. Installs and generates the Omarchy menu extension pack in `~/.config/switchblade/extensions/omarchy`. Omablade keeps upstream Switchblade's `~/.config/switchblade` directory so existing settings remain compatible.
-4. Installs and enables the Omarchy shell plugin (`io.github.bteixeira691.omablade`) into `~/.config/omarchy/plugins` and rescans the shell. This provides the bar widget and service. `--no-plugin` skips it; the step is also skipped if `~/.config/omarchy` does not exist (Omarchy not detected).
-5. Adds a managed `-- omablade: begin` block to `~/.config/hypr/bindings.lua` binding **Alt+Space** to `omablade --toggle`, and to `~/.config/hypr/autostart.lua` for the daemon and the Omarchy menu watcher. Existing bindings are never overwritten; if Alt+Space is already bound, the installer prints the line to add. Pass `--no-bind` to skip this step.
-6. Restarts an existing Omablade daemon so the installed binary is loaded, then starts the background daemon and reloads Hyprland.
+`omablade-ctl install` builds the native launcher with the pinned Blood toolchain (first build installs the toolchain and, when missing, the pinned wgpu-native SDK), installs `~/.local/bin/omablade`, generates the live Omarchy menu pack in `~/.config/switchblade/extensions/omarchy`, links `omablade-ctl` into `~/.local/bin`, and enables the plugin. Pass `--build` to force a rebuild; `--no-plugin` skips plugin linking and enablement.
 
-After installation, press **Alt+Space**.
-
-### Install as an Omarchy plugin (bar widget + service)
-
-The repository root is a publishable Omarchy plugin (`manifest.json`, `BarWidget.qml`, `Service.qml`, `icon.png`, `bin/omablade-ctl`, `preview.png`, `LICENSE`). Install it directly from GitHub:
-
-```sh
-omarchy plugin add https://github.com/bteixeira691/omablade.git --enable --yes
-```
-
-The plugin enables the bar widget and service. The service starts the daemon and adds a managed Omablade entry so Super+Space can find Omablade. The binary and menu extension pack still need the one-command installer once:
-
-```sh
-git clone https://github.com/bteixeira691/omablade.git ~/omablade
-cd ~/omablade
-./scripts/install-omarchy.sh --no-plugin
-```
-
-`--no-plugin` skips copying the plugin because `omarchy plugin add` already installed it; the installer still sets up the Alt+Space binding, daemon autostart and live Omarchy menu watcher. Drop `--no-bind` only if you intend to add the Alt+Space binding and `watch.sh` autostart entry yourself.
-
-Or run `./scripts/install-omarchy.sh` without flags and let it install both the binary and the plugin. On Omarchy, run `omarchy plugin list --json` to verify the plugin is enabled.
-
-To enable the bar widget after `omarchy plugin add`:
-
-```sh
-omarchy plugin enable io.github.bteixeira691.omablade --section right
-omarchy-shell shell rescanPlugins
-```
+`omablade-ctl setup hyprland` lists what it will change and asks before changing it. It writes `~/.config/hypr/omablade.lua` (binding Alt+Space and starting the daemon and menu watcher at login) and appends one `require("hypr.omablade")` line to `~/.config/hypr/hyprland.lua`; it never edits Omarchy's own files. To use another key, edit `omablade.lua`; setup never overwrites one that already exists and migrates old `-- omablade` blocks out of `bindings.lua`/`autostart.lua`. If Alt+Space is already bound elsewhere, setup stops and shows the conflict. Pass `--yes` to skip the confirmation.
 
 The widget shows a magnifier button in the bar. Left-click toggles Omablade.
+
+### From a development checkout
+
+```sh
+git clone https://github.com/bteixeira691/omablade.git ~/omablade
+cd ~/omablade
+./bin/omablade-ctl install
+./bin/omablade-ctl setup hyprland
+```
+
+`install` links the checkout into `~/.config/omarchy/plugins/io.github.bteixeira691.omablade`, enables the plugin, and links `omablade-ctl` into `~/.local/bin`. The bar widget and service need the plugin installed in `~/.config/omarchy/plugins`; `--no-plugin` skips that step. On Omarchy, run `omarchy plugin list --json` to verify the plugin is enabled.
 
 ## Themes and appearance
 
@@ -88,7 +68,7 @@ Omablade has three appearance modes in **Settings → Appearance**: **System**, 
 - **Dark** / **Light**: use Omablade's built-in palettes and ignore Omarchy's colors.
 - **Live changes**: Omablade re-reads `colors.toml` and `shell.toml` on every summon (and when the host reports an appearance change), so changing Omarchy's theme takes effect the next time Omablade opens — no restart is needed.
 
-The launcher and theme sync only read Omarchy's theme and menu files and never change your Omarchy theme. The installer adds the shell plugin under `~/.config/omarchy/plugins/io.github.bteixeira691.omablade` (removed by the uninstaller), and the plugin service manages `~/.local/share/applications/omablade.desktop`.
+The launcher and theme sync only read Omarchy's theme and menu files and never change your Omarchy theme. `omablade-ctl install` links or installs the shell plugin under `~/.config/omarchy/plugins/io.github.bteixeira691.omablade` (removed by `omablade-ctl uninstall`), and the plugin service manages `~/.local/share/applications/omablade.desktop`.
 
 ## Usage
 
@@ -107,13 +87,22 @@ Press `Esc` to close, `Up`/`Down` to move, `Return` to run/open, `Tab`/`Shift+Ta
 
 ## Updating
 
+For a plugin install:
+
+```sh
+omarchy plugin update io.github.bteixeira691.omablade
+omablade-ctl install
+```
+
+For a development checkout:
+
 ```sh
 cd ~/omablade
 git pull
-./scripts/install-omarchy.sh --build
+./bin/omablade-ctl install --build
 ```
 
-The installer replaces the binary, refreshes the extension pack, updates a git-managed Omarchy plugin with `omarchy plugin update` (or replaces a script-installed copy; pass `--force-plugin` to overwrite a git-managed checkout from this clone), and restarts an existing Omablade daemon so the rebuilt binary is loaded. Your settings and usage history in `~/.config/switchblade` are preserved.
+`install` replaces the binary, refreshes the extension pack, restarts an existing Omablade daemon so the rebuilt binary is loaded, and enables the plugin. Your settings and usage history in `~/.config/switchblade` are preserved.
 
 Validate the plugin before publishing:
 
@@ -123,35 +112,35 @@ Validate the plugin before publishing:
 
 ## Removal
 
-Run the uninstaller from the repository:
-
 ```sh
-./scripts/uninstall-omarchy.sh
+omablade-ctl uninstall      # asks to remove the hotkey, then runs: omarchy plugin remove io.github.bteixeira691.omablade
 ```
 
-It stops the daemon, removes the plugin (`omarchy plugin remove`), the `~/.local/bin/omablade` binary, the Omarchy extension pack, the managed desktop entry, and the managed `-- omablade` blocks from `~/.config/hypr/bindings.lua` and `autostart.lua`. Your other Omablade settings under `~/.config/switchblade` are kept.
+It stops the daemon and watcher, offers to remove `~/.config/hypr/omablade.lua` and its `require("hypr.omablade")` line (pass `--yes` to skip the prompt), removes the plugin, the `~/.local/bin/omablade` binary, the `~/.local/bin/omablade-ctl` link, the Omarchy extension pack, and the managed desktop entry. Your other Omablade settings under `~/.config/switchblade` are kept.
 
-Manual removal:
+Or remove it by hand:
 
 ```sh
 omablade ctl quit 2>/dev/null || true
 omarchy plugin remove io.github.bteixeira691.omablade --yes
 rm -rf ~/.config/omarchy/plugins/io.github.bteixeira691.omablade
 rm -rf ~/.config/switchblade/extensions/omarchy
-rm -f ~/.local/bin/omablade
+rm -f ~/.local/bin/omablade ~/.local/bin/omablade-ctl
 rm -f ~/.local/share/applications/omablade.desktop   # only if X-Omablade-Managed=true
-# Delete the `-- omablade: begin` … `-- omablade: end` blocks from
-# ~/.config/hypr/bindings.lua and ~/.config/hypr/autostart.lua, then:
+# Delete ~/.config/hypr/omablade.lua and the require("hypr.omablade") line
+# in ~/.config/hypr/hyprland.lua, then:
 pkill -f 'switchblade-omarchy-watch|extensions/omarchy/watch' 2>/dev/null || true
 hyprctl reload
 ```
+
+Your data stays until you delete it: `~/.config/switchblade`.
 
 ## Security and privacy
 
 - **Local-only.** Omablade is a native local launcher. It does not send telemetry, analytics, search queries, clipboard data, or files anywhere.
 - **Clipboard and history** stay in files only your user can read (`0600`), and password managers are skipped by default.
 - **Omarchy integration is read-only for theme and menu state.** Theme and menu sync read `~/.local/state/omarchy/current/theme` and Omarchy's menu files; theme/font/menu actions are executed by Omarchy's own `omarchy-*` commands only when you explicitly run them from the launcher.
-- **No auto-overwrite of configuration.** Hyprland bindings and autostart are only appended inside marked blocks by the installer, and an existing Alt+Space binding is left untouched. The uninstaller removes only those marked blocks.
+- **No auto-overwrite of configuration.** `omablade-ctl setup hyprland` lists its plan and asks before writing `~/.config/hypr/omablade.lua` and appending `require("hypr.omablade")` to `hyprland.lua`; it never overwrites an existing `omablade.lua` and stops if Alt+Space is already bound elsewhere. `omablade-ctl uninstall` asks before removing the hotkey.
 - **Plugin files.** Omarchy plugin QML runs unsandboxed in `omarchy-shell`; inspect `BarWidget.qml`, `Service.qml`, `bin/omablade-ctl` and this repository before installing. The service only starts the daemon and manages one marked `~/.local/share/applications/omablade.desktop` entry.
 - **No secrets in the repository.** No API keys, credentials or personal paths are committed; the preview image is a static branding/demo render.
 

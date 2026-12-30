@@ -9,8 +9,7 @@ OMARCHY="${OMARCHY_PATH:-/usr/share/omarchy}"
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 
-bash -n bin/omablade-ctl scripts/install-omarchy.sh scripts/uninstall-omarchy.sh \
-  packaging/omarchy/extensions/omarchy/watch.sh packaging/omarchy/extensions/omarchy/run-action
+bash -n bin/omablade-ctl packaging/omarchy/extensions/omarchy/watch.sh packaging/omarchy/extensions/omarchy/run-action
 node --check packaging/omarchy/extensions/omarchy/sync.js
 node --check packaging/omarchy/extensions/omarchy/watch.js
 

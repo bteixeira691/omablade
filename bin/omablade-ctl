@@ -1,25 +1,176 @@
 #!/usr/bin/env bash
-# Entry helper for the Omablade Omarchy plugin: resolves the installed binary and forwards args.
+# Omablade CLI and Omarchy plugin helper.
+# The QML plugin calls the internal flags below; install/setup/uninstall follow
+# the same command shape as the oma-cast Omarchy plugin.
 set -euo pipefail
 
-arg="${1:---toggle}"
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PLUGIN_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
-ICON="$PLUGIN_DIR/icon.png"
-DESKTOP_DEST="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
-MARKER="X-Omablade-Managed=true"
+if [[ -z ${HOME:-} || $HOME != /* || $HOME == *$'\n'* || $HOME == *$'\r'* ]]; then
+  echo "omablade-ctl: HOME must be an absolute path without control characters" >&2
+  exit 1
+fi
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+script_dir=$(cd "$(dirname "$self")" && pwd -P)
+repo=$(cd "$script_dir/.." && pwd -P)
+PLUGIN_ID="io.github.bteixeira691.omablade"
+plugins_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+plugin_link="$plugins_dir/$PLUGIN_ID"
+hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+hypr_main="$hypr_dir/hyprland.lua"
+hypr_file="$hypr_dir/omablade.lua"
+legacy_bindings="$hypr_dir/bindings.lua"
+legacy_autostart="$hypr_dir/autostart.lua"
+bin_dir="$HOME/.local/bin"
+native_bin="$bin_dir/omablade"
+cli_link="$bin_dir/omablade-ctl"
+ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
+desktop_dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
+icon="$repo/icon.png"
+desktop_marker="X-Omablade-Managed=true"
+wgpu_dir="$HOME/.local/wgpu-native"
+wgpu_url="https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+wgpu_sha="95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+sdk_cleanup=""
+
+cleanup_sdk() {
+  if [[ -n $sdk_cleanup ]]; then
+    rm -rf "$sdk_cleanup"
+    sdk_cleanup=""
+  fi
+}
+trap cleanup_sdk EXIT
+
+usage() {
+  cat <<'USAGE'
+Usage: omablade-ctl <command> [args]
+
+Launcher
+  toggle                 Show or hide Omablade (default)
+  --toggle | --ensure    Internal flags used by the Omarchy plugin
+  --install-desktop      Install the managed Omablade desktop entry
+  --remove-desktop       Remove the managed Omablade desktop entry
+  <args...>              Forward arguments to the Omablade binary
+
+Setup
+  install [--build] [--no-plugin]
+                         Build and install the launcher, link this CLI into
+                         ~/.local/bin, and enable the Omarchy plugin
+  setup hyprland [--yes] Bind Alt+Space in ~/.config/hypr/omablade.lua
+  doctor                 Check that the pieces are in place
+  uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
+
+A development checkout passed to install is linked into
+~/.config/omarchy/plugins and enabled.
+USAGE
+}
+
+die() { echo "omablade-ctl: $*" >&2; exit 1; }
+
+managed() { [[ $repo == "$(cd "$plugins_dir" 2>/dev/null && pwd -P)/$PLUGIN_ID" ]]; }
+
+installed_links() {
+  local link
+  for link in "$plugin_link" "$plugin_link".dev-*; do
+    [[ -L $link && $(readlink -f "$link") == "$repo" ]] && printf '%s\n' "$link"
+  done
+}
+
+current_link() { installed_links | tail -n1; }
+
+interactive() { [[ -t 0 && -t 1 ]]; }
+
+confirm() {
+  local prompt="$1" assume_yes="$2" answer
+  (( assume_yes )) && return 0
+  interactive || die "refusing to change your config without confirmation; pass --yes"
+  if command -v gum >/dev/null 2>&1; then
+    gum confirm "$prompt"
+  else
+    read -r -p "$prompt [y/N] " answer
+    [[ $answer == [yY]* ]]
+  fi
+}
 
 resolve_bin() {
-  local bin="${OMABLADE_BIN:-}"
-  if [[ -z $bin ]]; then
-    for candidate in "$HOME/.local/bin/omablade" "$HOME/.local/bin/switchblade"; do
-      if [[ -x $candidate ]]; then bin="$candidate"; break; fi
+  local found="${OMABLADE_BIN:-}" candidate
+  if [[ -z $found ]]; then
+    for candidate in "$native_bin" "$HOME/.local/bin/switchblade"; do
+      if [[ -x $candidate ]]; then
+        found="$candidate"
+        break
+      fi
     done
   fi
-  if [[ -z $bin ]]; then
-    bin="$(command -v omablade 2>/dev/null || true)"
+  if [[ -z $found ]]; then
+    found="$(command -v omablade 2>/dev/null || true)"
   fi
-  printf '%s' "$bin"
+  printf '%s' "$found"
+}
+
+daemon_running() {
+  [[ -n $1 && -x $1 ]] && "$1" ctl status 2>/dev/null | grep -q '"running":true'
+}
+
+installed_daemon_running() {
+  [[ -x $native_bin ]] && daemon_running "$native_bin"
+}
+
+launch_daemon() {
+  local exe="$1" _
+  [[ -x $exe ]] || return 0
+  daemon_running "$exe" && return 0
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 || true
+  else
+    nohup "$exe" --background </dev/null >/dev/null 2>&1 &
+  fi
+  for _ in {1..20}; do
+    daemon_running "$exe" && break
+    sleep 0.1
+  done
+}
+
+launch_watcher() {
+  local watch="$ext_dir/watch.sh"
+  [[ -x $watch ]] || return 0
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f "$watch" </dev/null >/dev/null 2>&1 || true
+  else
+    nohup "$watch" </dev/null >/dev/null 2>&1 &
+  fi
+}
+
+start_background() {
+  launch_daemon "$native_bin"
+  launch_watcher
+}
+
+stop_watcher() {
+  local runtime pidfile pid
+  local -a args
+  if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR ]]; then
+    runtime="$XDG_RUNTIME_DIR/omablade"
+  else
+    runtime="${TMPDIR:-/tmp}/omablade-$(id -u)"
+  fi
+  pidfile="$runtime/omarchy-watch.pid"
+  if [[ -r $pidfile ]]; then
+    pid="$(head -n 1 "$pidfile" 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]] && [[ -r /proc/$pid/cmdline ]]; then
+      mapfile -d '' -t args < "/proc/$pid/cmdline" || true
+      if [[ ${args[0]##*/} == node && ${args[1]:-} == "$ext_dir/watch.js" ]]; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    fi
+    rm -f "$pidfile"
+  fi
+  for pid in $(pgrep -f 'extensions/omarchy/watch\.js' 2>/dev/null || true); do
+    [[ -r /proc/$pid/cmdline ]] || continue
+    mapfile -d '' -t args < "/proc/$pid/cmdline" || true
+    if [[ ${args[0]##*/} == node && ${args[1]:-} == "$ext_dir/watch.js" ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
 }
 
 desktop_quote_exec() {
@@ -36,15 +187,16 @@ desktop_quote_exec() {
 }
 
 install_desktop() {
-  local exe="${bin:-$HOME/.local/bin/omablade}"
+  local exe="${1:-}"
+  [[ -n $exe ]] || exe="$native_bin"
   local exe_q
   exe_q="$(desktop_quote_exec "$exe")"
-  if [[ -e $DESKTOP_DEST ]] && ! grep -q "^${MARKER}$" "$DESKTOP_DEST"; then
+  if [[ -e $desktop_dest ]] && ! grep -q "^${desktop_marker}$" "$desktop_dest"; then
     return 0
   fi
-  mkdir -p "${DESKTOP_DEST%/*}" || return 0
+  mkdir -p "${desktop_dest%/*}" || return 0
   local tmp
-  tmp="$(mktemp "${DESKTOP_DEST%/*}/.omablade.XXXXXX")" || return 0
+  tmp="$(mktemp "${desktop_dest%/*}/.omablade.XXXXXX")" || return 0
   if ! printf '%s\n' \
     '[Desktop Entry]' \
     'Type=Application' \
@@ -53,63 +205,476 @@ install_desktop() {
     'Comment=Omarchy-first launcher with live theme colours and Omarchy menu actions' \
     "Exec=$exe_q --toggle" \
     "TryExec=$exe" \
-    "Icon=$ICON" \
+    "Icon=$icon" \
     'Terminal=false' \
     'StartupNotify=false' \
     'Categories=Utility;' \
     'Keywords=launcher;omarchy;omablade;search;clipboard;spotlight;' \
-    "$MARKER" > "$tmp"; then
+    "$desktop_marker" > "$tmp"; then
     rm -f "$tmp"
     return 0
   fi
   chmod 0644 "$tmp" || { rm -f "$tmp"; return 0; }
-  mv -f "$tmp" "$DESKTOP_DEST" || rm -f "$tmp"
+  mv -f "$tmp" "$desktop_dest" || rm -f "$tmp"
 }
 
 remove_desktop() {
-  if [[ -f $DESKTOP_DEST ]] && grep -q "^${MARKER}$" "$DESKTOP_DEST"; then
-    rm -f "$DESKTOP_DEST"
+  if [[ -f $desktop_dest ]] && grep -q "^${desktop_marker}$" "$desktop_dest"; then
+    rm -f "$desktop_dest"
   fi
 }
 
-bin="$(resolve_bin)"
+strip_legacy_block() {
+  local file="$1"
+  [[ -f $file ]] || return 0
+  grep -q -- '-- omablade: begin' "$file" || return 0
+  local tmp
+  tmp="$(mktemp "${file}.omablade.XXXXXX")"
+  awk '
+    /-- omablade: begin/ { skip = 1; next }
+    /-- omablade: end/ { skip = 0; next }
+    !skip { print }
+  ' "$file" > "$tmp"
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
+}
 
-case "$arg" in
+shell_quote_single() {
+  local s="$1"
+  s=${s//\'/\'\\\'\'}
+  printf "'%s'" "$s"
+}
+
+lua_quote() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  printf '"%s"' "$s"
+}
+
+link_cli() {
+  mkdir -p "$bin_dir"
+  if [[ ! -e $cli_link || -L $cli_link ]]; then
+    ln -sfn "$self" "$cli_link"
+    echo "linked $cli_link"
+  else
+    echo "left $cli_link alone; it is not a symlink"
+  fi
+}
+
+cli_linked() {
+  [[ -L $cli_link && $(readlink -f "$cli_link") == "$self" ]]
+}
+
+plugin_enabled() {
+  local json
+  json="$(omarchy plugin list --json 2>/dev/null)" || return 1
+  if command -v jq >/dev/null 2>&1; then
+    jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled)' <<<"$json" >/dev/null 2>&1
+  else
+    tr -d '\n' <<<"$json" | grep -o "{[^{}]*\"id\":\"$PLUGIN_ID\"[^{}]*}" | grep -q '"enabled":true'
+  fi
+}
+
+ensure_wgpu() {
+  if [[ -n ${WGPU_NATIVE_PREFIX:-} ]]; then
+    if [[ ! -f "$WGPU_NATIVE_PREFIX/include/webgpu/webgpu.h" || ! -f "$WGPU_NATIVE_PREFIX/lib/libwgpu_native.a" ]]; then
+      die "WGPU_NATIVE_PREFIX=$WGPU_NATIVE_PREFIX lacks include/webgpu/webgpu.h or lib/libwgpu_native.a"
+    fi
+    return 0
+  fi
+  if [[ -f /usr/local/include/webgpu/webgpu.h && -f /usr/local/lib/libwgpu_native.a ]]; then return 0; fi
+  if [[ -f "$wgpu_dir/include/webgpu/webgpu.h" && -f "$wgpu_dir/lib/libwgpu_native.a" ]]; then return 0; fi
+  command -v curl >/dev/null 2>&1 || die "curl is required to fetch wgpu-native"
+  command -v unzip >/dev/null 2>&1 || die "unzip is required to fetch wgpu-native"
+  echo "==> downloading pinned wgpu-native SDK into $wgpu_dir"
+  sdk_cleanup="$(mktemp -d)"
+  curl -fsSL "$wgpu_url" -o "$sdk_cleanup/wgpu.zip"
+  echo "$wgpu_sha  $sdk_cleanup/wgpu.zip" | sha256sum -c -
+  unzip -qo "$sdk_cleanup/wgpu.zip" -d "$sdk_cleanup/wgpu"
+  mkdir -p "$wgpu_dir/include/webgpu" "$wgpu_dir/lib"
+  cp -R "$sdk_cleanup/wgpu/include/webgpu/." "$wgpu_dir/include/webgpu/"
+  cp "$sdk_cleanup/wgpu/lib/libwgpu_native.a" "$wgpu_dir/lib/libwgpu_native.a"
+  cleanup_sdk
+}
+
+install_extensions() {
+  install -d -m 0755 "$ext_dir"
+  install -m 0755 \
+    "$repo/packaging/omarchy/extensions/omarchy/sync.js" \
+    "$repo/packaging/omarchy/extensions/omarchy/watch.js" \
+    "$repo/packaging/omarchy/extensions/omarchy/watch.sh" \
+    "$repo/packaging/omarchy/extensions/omarchy/run-action" \
+    "$ext_dir/"
+  local node
+  node="$(command -v node 2>/dev/null || true)"
+  if [[ -z $node && -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
+    node="$HOME/.local/share/mise/installs/node/latest/bin/node"
+  fi
+  if [[ -n $node ]]; then
+    ( cd "$ext_dir" && "$node" "$ext_dir/sync.js" )
+    echo "==> generated Omarchy menu commands"
+  else
+    echo "warning: Node.js not found; the live Omarchy menu pack was copied but not generated." >&2
+    echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+  fi
+}
+
+enable_plugin() {
+  if ! managed; then
+    mkdir -p "$plugins_dir"
+    if [[ -e $plugin_link && ! -L $plugin_link ]]; then
+      die "$plugin_link exists and is not a symlink; remove it with: omarchy plugin remove $PLUGIN_ID"
+    fi
+    ln -sfn "$repo" "$plugin_link"
+    echo "linked $plugin_link -> $repo"
+  fi
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  fi
+  if command -v omarchy >/dev/null 2>&1; then
+    local found=0 _
+    for _ in {1..50}; do
+      if omarchy plugin list --json 2>/dev/null | grep -q "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\""; then
+        found=1
+        break
+      fi
+      sleep 0.1
+    done
+    if (( found )); then
+      if ! plugin_enabled; then
+        omarchy plugin enable "$PLUGIN_ID" --section right >/dev/null 2>&1 \
+          || echo "warning: could not enable $PLUGIN_ID; run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+      fi
+    elif command -v omarchy-shell >/dev/null 2>&1; then
+      echo "warning: omarchy-shell has not discovered $PLUGIN_ID yet; run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+    else
+      echo "warning: omarchy-shell is not running; after login run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+    fi
+  else
+    echo "warning: omarchy CLI not found; after installing Omarchy run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+  fi
+}
+
+cmd_install() {
+  local force_build=0 no_plugin=0
+  while (( $# > 0 )); do
+    case "$1" in
+      --build) force_build=1 ;;
+      --no-plugin) no_plugin=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl install [--build] [--no-plugin]" ;;
+    esac
+    shift
+  done
+
+  if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    die "install is for Linux/Omarchy x86_64"
+  fi
+  [[ -f "$repo/manifest.json" ]] || die "plugin manifest missing at $repo"
+  [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
+
+  if (( force_build )) || [[ ! -x "$repo/.build/switchblade" ]]; then
+    ensure_wgpu
+    if [[ ! -x "$repo/.toolchain/0.0.26/blood" ]]; then
+      echo "==> installing pinned Blood toolchain"
+      "$repo/scripts/install-toolchain.sh"
+    fi
+    echo "==> building Omablade"
+    SWITCHBLADE_RUN_TESTS=0 "$repo/scripts/build-linux.sh"
+  fi
+
+  install -d -m 0755 "$bin_dir"
+  if daemon_running "$native_bin"; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  install -m 0755 "$repo/.build/switchblade" "$native_bin"
+  echo "==> installed $native_bin"
+
+  echo "==> installing Omarchy extension pack"
+  install_extensions
+  install_desktop "$native_bin"
+  link_cli
+
+  if (( no_plugin == 0 )) && [[ -d "$HOME/.config/omarchy" ]]; then
+    enable_plugin
+  elif (( no_plugin == 0 )); then
+    echo "warning: ~/.config/omarchy not found; skipping plugin enable" >&2
+  fi
+
+  start_background
+  if [[ ! -f $hypr_file ]]; then
+    echo "bind a hotkey with: omablade-ctl setup hyprland"
+  elif ! grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+    echo "hotkey file exists but is not loaded; run: omablade-ctl setup hyprland"
+  else
+    echo "==> Omablade is ready"
+  fi
+}
+
+cmd_setup_hyprland() {
+  local assume_yes=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) assume_yes=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes]" ;;
+    esac
+  done
+
+  [[ -f $hypr_main ]] || die "no $hypr_main; this setup targets Lua-configured Hyprland"
+  local conflicts
+  if command -v omarchy >/dev/null 2>&1; then
+    conflicts=$(omarchy menu keybindings --print 2>/dev/null |
+      grep -E '^ALT \+ SPACE[[:space:]]' |
+      grep -vF -e 'Omablade' || true)
+  else
+    conflicts=$(grep -rnE '"ALT \+ SPACE"|ALT, ?SPACE' "$hypr_dir" 2>/dev/null |
+      grep -vF -e "$hypr_file:" |
+      grep -vE '^\S+:[0-9]+:\s*(--|#)' |
+      grep -vF -e '"Omablade"' || true)
+  fi
+  if [[ -n $conflicts ]]; then
+    echo "Alt+Space is already bound:" >&2
+    echo "$conflicts" >&2
+    die "unbind it first, or write $hypr_file yourself with another key"
+  fi
+
+  local plan=() legacy_files=() file
+  for file in "$legacy_bindings" "$legacy_autostart"; do
+    if grep -q -- '-- omablade: begin' "$file" 2>/dev/null; then
+      legacy_files+=("$file")
+      plan+=("remove the old -- omablade block from $file")
+    fi
+  done
+  if [[ -f $hypr_file ]]; then
+    plan+=("keep your existing $hypr_file")
+  else
+    plan+=("write $hypr_file, binding Alt+Space to Omablade")
+  fi
+
+  local needs_require=1
+  if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+    needs_require=0
+    plan+=("keep the require(\"hypr.omablade\") line in $hypr_main")
+  else
+    plan+=("append require(\"hypr.omablade\") to $hypr_main")
+  fi
+  plan+=("reload Hyprland")
+
+  echo "omablade-ctl setup hyprland will:"
+  printf '  - %s\n' "${plan[@]}"
+  confirm "Make these changes?" "$assume_yes" || die "nothing changed"
+
+  for file in "${legacy_files[@]}"; do
+    strip_legacy_block "$file"
+  done
+
+  if [[ ! -f $hypr_file ]]; then
+    [[ -x $native_bin ]] || echo "warning: $native_bin is not installed yet; run: omablade-ctl install" >&2
+    local toggle_cmd background_cmd watch_cmd
+    toggle_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --toggle")"
+    background_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --background")"
+    watch_cmd="$(lua_quote "$(shell_quote_single "$ext_dir/watch.sh")")"
+    {
+      printf '%s\n' '-- Written by `omablade-ctl setup hyprland`. Safe to edit; rerunning setup keeps it.'
+      printf '%s\n' "-- Alt+Space opens Omablade; Super+Space stays Omarchy's own menu."
+      printf 'o.bind("ALT + SPACE", "Omablade", %s)\n' "$toggle_cmd"
+      printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
+      printf 'o.exec_on_start(%s)\n' "$background_cmd"
+      printf 'o.exec_on_start(%s)\n' "$watch_cmd"
+    } > "$hypr_file"
+    echo "wrote $hypr_file"
+  fi
+
+  if (( needs_require )); then
+    printf '\nrequire("hypr.omablade")\n' >> "$hypr_main"
+    echo "added require(\"hypr.omablade\") to $hypr_main"
+  fi
+
+  if command -v hyprctl >/dev/null 2>&1; then
+    hyprctl reload >/dev/null 2>&1 || true
+    echo "reloaded Hyprland; Alt+Space toggles Omablade"
+  fi
+}
+
+cmd_uninstall() {
+  local assume_yes=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) assume_yes=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl uninstall [--yes]" ;;
+    esac
+  done
+
+  if [[ -x $native_bin ]]; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  stop_watcher
+
+  local hotkey_present=0
+  if [[ -f $hypr_file ]]; then hotkey_present=1; fi
+  if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then hotkey_present=1; fi
+  if grep -q -- '-- omablade: begin' "$legacy_bindings" 2>/dev/null; then hotkey_present=1; fi
+  if grep -q -- '-- omablade: begin' "$legacy_autostart" 2>/dev/null; then hotkey_present=1; fi
+
+  if (( hotkey_present )); then
+    if ! (( assume_yes )) && ! interactive; then
+      echo "kept the hotkey; remove $hypr_file and its require yourself, or pass --yes"
+    elif confirm "Remove the hotkey ($hypr_file and its require in hyprland.lua)?" "$assume_yes"; then
+      rm -f "$hypr_file"
+      if [[ -f $hypr_main ]]; then
+        sed -i -E '/^\s*require\("hypr\.omablade"\)\s*$/d' "$hypr_main"
+      fi
+      strip_legacy_block "$legacy_bindings"
+      strip_legacy_block "$legacy_autostart"
+      if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+
+  if cli_linked; then
+    rm "$cli_link" && echo "removed $cli_link"
+  fi
+  remove_desktop
+  rm -rf "$ext_dir"
+  rm -f "$native_bin"
+
+  if managed; then
+    echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
+    if command -v omarchy >/dev/null 2>&1; then
+      local args=()
+      (( assume_yes )) && args=(--yes)
+      exec omarchy plugin remove "$PLUGIN_ID" "${args[@]}"
+    fi
+    rm -rf "$plugin_link"
+    return 0
+  fi
+
+  if command -v omarchy >/dev/null 2>&1; then
+    omarchy plugin disable "$PLUGIN_ID" >/dev/null 2>&1 || true
+  fi
+  local link
+  while IFS= read -r link; do
+    [[ -n $link ]] && rm "$link" && echo "removed $link"
+  done < <(installed_links)
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  fi
+  echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
+}
+
+cmd_doctor() {
+  local bad=0
+  check() {
+    local label="$1"
+    shift
+    if "$@" >/dev/null 2>&1; then
+      printf '  ok    %s\n' "$label"
+    else
+      printf '  FAIL  %s\n' "$label"
+      bad=1
+    fi
+  }
+
+  echo "omablade doctor"
+  check "omablade binary is installed" test -x "$native_bin"
+  check "omablade daemon is running" installed_daemon_running
+  if managed; then
+    printf '  ok    plugin is installed in %s\n' "$repo"
+  else
+    check "plugin is linked into $plugins_dir" test -n "$(current_link)"
+  fi
+  check "omarchy CLI is installed" command -v omarchy
+  check "plugin is enabled" plugin_enabled
+  check "extension pack is installed" test -f "$ext_dir/switchblade.toml"
+  check "desktop entry is installed" test -f "$desktop_dest"
+  check "CLI is linked" cli_linked
+  if [[ -f $hypr_file ]]; then
+    printf '  ok    hotkey file %s\n' "$hypr_file"
+    if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+      printf '  ok    %s requires hypr.omablade\n' "$hypr_main"
+    else
+      printf '  FAIL  %s does not require hypr.omablade\n' "$hypr_main"
+      bad=1
+    fi
+  else
+    printf '  info  no hotkey yet; run: omablade-ctl setup hyprland\n'
+  fi
+  if command -v node >/dev/null 2>&1 || [[ -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
+    printf '  ok    Node.js is available for menu sync\n'
+  else
+    printf '  info  Node.js is missing; Omarchy menu actions need it\n'
+  fi
+  return $bad
+}
+
+exec_native() {
+  local exe
+  exe="$(resolve_bin)"
+  if [[ -z $exe || ! -x $exe ]]; then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send -a Omablade "Omablade is not installed" "Run: $repo/bin/omablade-ctl install"
+    fi
+    echo "omablade-ctl: omablade is not installed; run: $repo/bin/omablade-ctl install" >&2
+    exit 127
+  fi
+  exec "$exe" "$@"
+}
+
+if (( $# == 0 )); then
+  exec_native --toggle
+fi
+
+case "$1" in
+  -h|--help|help)
+    usage
+    ;;
+  toggle)
+    shift
+    exec_native --toggle "$@"
+    ;;
+  install)
+    shift
+    cmd_install "$@"
+    ;;
+  uninstall)
+    shift
+    cmd_uninstall "$@"
+    ;;
+  setup)
+    shift
+    case "${1:-}" in
+      hyprland)
+        shift
+        cmd_setup_hyprland "$@"
+        ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes]" ;;
+    esac
+    ;;
+  doctor)
+    cmd_doctor
+    ;;
+  --toggle)
+    exec_native "$@"
+    ;;
   --install-desktop)
-    install_desktop
-    exit 0
+    install_desktop "$(resolve_bin)"
     ;;
   --remove-desktop)
     remove_desktop
-    exit 0
     ;;
   --ensure)
-    if [[ -n $bin && -x $bin ]]; then
-      if ! "$bin" ctl status 2>/dev/null | grep -q '"running":true'; then
-        if command -v setsid >/dev/null 2>&1; then
-          setsid -f "$bin" --background </dev/null >/dev/null 2>&1 || true
-        else
-          nohup "$bin" --background </dev/null >/dev/null 2>&1 &
-        fi
-      fi
-    fi
-    watch="$HOME/.config/switchblade/extensions/omarchy/watch.sh"
-    if [[ -x $watch ]]; then
-      if command -v setsid >/dev/null 2>&1; then
-        setsid -f "$watch" </dev/null >/dev/null 2>&1 || true
-      else
-        nohup "$watch" </dev/null >/dev/null 2>&1 &
-      fi
-    fi
-    exit 0
+    launch_daemon "$(resolve_bin)"
+    launch_watcher
+    ;;
+  *)
+    exec_native "$@"
     ;;
 esac
-
-if [[ -z $bin || ! -x $bin ]]; then
-  if command -v notify-send >/dev/null 2>&1; then
-    notify-send -a Omablade "Omablade is not installed" "Build and install it with scripts/install-omarchy.sh from the omablade repository."
-  fi
-  exit 127
-fi
-
-exec "$bin" "$@"
