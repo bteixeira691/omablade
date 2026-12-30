@@ -181,7 +181,7 @@ priv fn view_emit_root_footer(
     } else if tab_target is RootTabTarget.DictionaryEnter { tab } {
         let fh = FooterHint { label: dict_tab_root_label(tab), keys: ["⇥"], primary: true }
         if has_sel { [fh, footer_actions_hint()] } else { [fh] }
-    } else if (tab_target is RootTabTarget.PluginComplete || tab_target is RootTabTarget.PathComplete) && has_sel {
+    } else if (tab_target is RootTabTarget.PluginComplete || tab_target is RootTabTarget.PathComplete || tab_target is RootTabTarget.BrowserComplete) && has_sel {
         [FooterHint { label: row_primary_label(rows[selected]), keys: ["↵"], primary: true }, FooterHint { label: "Complete", keys: ["⇥"] }, footer_actions_hint()]
     } else if is_dev_inspect_tab && has_sel {
         [FooterHint { label: row_primary_label(rows[selected]), keys: ["↵"], primary: true }, FooterHint { label: "Inspect", keys: ["⇥"] }, footer_actions_hint()]
@@ -436,7 +436,13 @@ priv fn view_emit_root_body(
         let show_ask = is_ask_tab && !top_is_ans && !actions.open && !vs.card_open && opts.scope is SearchScope.Root && should_show_ask_hint(query, rows.len())
         let input_w = if show_ask { PANEL_W - SPINE_X * 2.0 - view_ask_hint_w_for(vs.linux_keys) - 16.0 } else { PANEL_W - SPINE_X * 2.0 }
         let ghost = if opts.inline_ghost && !opts.query_sel_all && opts.cursor_at_end && query.len() > 0 && rows.len() > 0 && !top_is_ans {
-            inline_ghost_suffix(query, rows[0].title)
+            if tab_target is RootTabTarget.BrowserComplete && selected < rows.len() {
+                if browser_app_completion(st.catalog.cat, rows[selected], query) is .Some(comp) {
+                    browser_completion_ghost(query, comp)
+                } else { "" }
+            } else {
+                inline_ghost_suffix(query, rows[0].title)
+            }
         } else {
             ""
         }

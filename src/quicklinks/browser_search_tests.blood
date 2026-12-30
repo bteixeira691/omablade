@@ -6,6 +6,16 @@ priv fn bs_line(desktop_id: str, title: str) -> str {
     "/usr/share/applications/$desktop_id.desktop\t/usr/share/applications/$desktop_id.desktop\t/usr/share/applications\t$desktop_id\t$title\tWeb Browser\tbrowser\t1\t1\t0\t1\n"
 }
 
+priv fn bs_real_catalog() -> CatalogIndex {
+    let raw = std.bytes.Bytes.with_capacity(2048)
+    raw.push_str("/usr/share/applications/firefox.desktop\t/usr/share/applications/firefox.desktop\t/usr/share/applications\tfirefox\tFirefox\tWeb Browser\tbrowser\t1\t1\t0\t1\n")
+    raw.push_str("/usr/share/applications/google-chrome.desktop\t/usr/share/applications/google-chrome.desktop\t/usr/share/applications\tgoogle-chrome\tGoogle Chrome\tWeb Browser\tbrowser\t1\t1\t0\t1\n")
+    raw.push_str("/usr/share/applications/com.google.Chrome.desktop\t/usr/share/applications/com.google.Chrome.desktop\t/usr/share/applications\tcom.google.Chrome\tGoogle Chrome\tWeb Browser\tbrowser\t1\t1\t0\t1\n")
+    raw.push_str("/usr/share/applications/chromium.desktop\t/usr/share/applications/chromium.desktop\t/usr/share/applications\tchromium\tChromium\tWeb Browser\tbrowser\t1\t1\t0\t1\n")
+    raw.push_str("/usr/share/applications/omarchy-browser.desktop\t/usr/share/applications/omarchy-browser.desktop\t/usr/share/applications\tomarchy-browser\tBrowser\tOpen the default browser\tbrowser\t1\t1\t0\t1\n")
+    CatalogIndex.parse_tsv(bytes_into_str(raw), "/home/demo")
+}
+
 priv fn bs_catalog() -> CatalogIndex {
     let raw = std.bytes.Bytes.with_capacity(2048)
     raw.push_str(bs_line("firefox", "Firefox"))
@@ -112,6 +122,21 @@ test "browser search emits a pinned inline Root row and launches the chosen brow
         assert cmd.prog == "gio" && cmd.args.len() == 3
         assert cmd.args[0] == "launch" && cmd.args[1] == row.quicklink_browser && cmd.args[2] == row.url
     } else { assert false }
+}
+
+test "browser search matches real Linux desktop ids and rejects the Omarchy default-browser shim" {
+    let cat = bs_real_catalog()
+    if match_browser_search(cat, "firefox: niri") is .Some(h) {
+        assert h.keyword == "firefox" && std.text.ends_with(h.app, "/firefox.desktop")
+    } else { assert false }
+    if match_browser_search(cat, "chrome: docs") is .Some(h) {
+        assert h.keyword == "chrome" && std.text.ends_with(h.app, "/google-chrome.desktop")
+    } else { assert false }
+    if match_browser_search(cat, "chromium: docs") is .Some(h) {
+        assert h.keyword == "chromium"
+    } else { assert false }
+    assert match_browser_search(cat, "browser: docs") is .None
+    assert match_browser_search(cat, "omarchy-browser: docs") is .None
 }
 
 test "browser search wins over port parsing and stays out of the Files scope" {
