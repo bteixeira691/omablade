@@ -119,7 +119,7 @@ priv fn render_settings_browser_search_page(mut vs: LauncherViewState, ed: WebSe
     view_emit_settings_note(mut vs, ed.note, "Browser queries (firefox: niri config) use this URL; {query} is the search text.", clip)
     let line = ui.Rect { x: SETTINGS_PAGE_X, y: 164.0, w: SETTINGS_PAGE_W, h: 20.0 }
     view_text(mut vs, line, clip, "Search in any browser", size: TYPE_LABEL, weight: 1, ink: Ink.Title)
-    view_text(mut vs, line.offset(0.0, 26.0), clip, "Type fire, press Tab to fill firefox: , then type your query.", size: TYPE_LABEL)
+    view_text(mut vs, line.offset(0.0, 26.0), clip, "Type fire, press Tab to fill firefox: , type your query, then press Tab to search.", size: TYPE_LABEL)
     view_text(mut vs, line.offset(0.0, 58.0), clip, "Examples", size: TYPE_UI, weight: 1, ink: Ink.Quiet)
     view_text(mut vs, line.offset(0.0, 82.0), clip, "Google    https://www.google.com/search?q={query}", size: TYPE_LABEL)
     view_text(mut vs, line.offset(0.0, 108.0), clip, "DuckDuckGo    https://duckduckgo.com/?q={query}", size: TYPE_LABEL)

@@ -34,6 +34,7 @@ priv fn app_handle_tab(mut st: LauncherState, mut vs: LauncherViewState, host: H
         st.live.strip_sel = .None
         match target {
             RootTabTarget.QuicklinkSubmit => app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.OpenUrl, now_ns)
+            RootTabTarget.BrowserSearchSubmit => app_exec_root_action(mut st, mut vs, host, st.selected, RowActionKind.OpenUrl, now_ns)
             RootTabTarget.QuicklinkExit | RootTabTarget.ScriptExit | RootTabTarget.ExtExit => {
                 app_clear_staged_root_args(mut st)
                 app_refresh_results(mut st, mut vs, host)

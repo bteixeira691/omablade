@@ -358,7 +358,7 @@ priv fn build_quicklink_actions(takes_arg: bool) -> Vec<RowAction> {
 /// Actions for a `<browser>: query` search row: it is ephemeral, so no edit/delete quicklink ones.
 priv fn build_browser_search_actions(browser: str) -> Vec<RowAction> {
     [
-        act_make(RowActionKind.OpenUrl, "Search in $browser", "safari", "↵"),
+        act_make(RowActionKind.OpenUrl, "Search in $browser", "safari", "⇥"),
         act_make(RowActionKind.CopyUrl, "Copy URL", "link", "⌘⇧C"),
     ]
 }

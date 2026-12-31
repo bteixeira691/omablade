@@ -112,7 +112,7 @@ test "browser search emits a pinned inline Root row and launches the chosen brow
 
     let acts = build_actions_for_row(row, SearchIndex.from_entries([]), UsageStore.new(), OverrideStore.new(), "firefox: niri config", 1000, Platform.Linux)
     assert acts.len() == 2
-    assert acts[0].kind is RowActionKind.OpenUrl && acts[0].title == "Search in Firefox"
+    assert acts[0].kind is RowActionKind.OpenUrl && acts[0].title == "Search in Firefox" && acts[0].shortcut == "⇥"
     assert acts[1].kind is RowActionKind.CopyUrl
     assert !acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.EditQuicklink || a.kind is RowActionKind.DeleteQuicklink })
 
@@ -195,6 +195,7 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
             app_refresh_results(mut st, mut vs, host)
             assert st.rows.len() > 0 && row_is_browser_search(st.rows[0])
             assert st.rows[0].title == "Search Firefox for \"niri config\""
+            assert app_root_tab_target(st) == RootTabTarget.BrowserSearchSubmit
 
             // Non-browser rows and Files scope do not get browser completion.
             app_set_query_plain(mut st, "o")
@@ -205,6 +206,31 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
             st.scope = SearchScope.Files
             app_refresh_results(mut st, mut vs, host)
             assert app_root_tab_target(st) != RootTabTarget.BrowserComplete
+        }
+    }
+}
+
+test "Tab submits a browser search row and hides the launcher" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, true)
+            st.catalog.cat = bs_catalog()
+            st.catalog.quicklinks = builtin_quicklinks()
+            app_set_query_plain(mut st, "firefox: niri config")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() > 0 && row_is_browser_search(st.rows[0])
+            assert app_root_tab_target(st) == RootTabTarget.BrowserSearchSubmit
+            let vs_render = LauncherViewState.new()
+            LauncherViewState.settle_motion(mut vs_render)
+            provide { TextMeasure.Fixed } {
+                render_launcher(mut vs_render, st, FrameOptions { mode: ViewMode.Root, headless: true }, 1000, 1000)
+            }
+            let footer_text = bytes_into_str(vs_render.text)
+            assert std.text.contains(footer_text, "Search in Firefox") && std.text.contains(footer_text, "⇥")
+            app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 100)
+            assert !st.visible && st.panel.reset_to_root_on_show
         }
     }
 }
