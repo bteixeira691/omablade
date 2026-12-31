@@ -132,6 +132,7 @@ priv fn settings_page_kind(page: SettingsPage) -> u8 {
         SettingsPage.FileIncludeFolders { .. } => 12
         SettingsPage.WebSearchUrl { .. } => 13
         SettingsPage.Group { .. } => 14
+        SettingsPage.Commands { .. } => 15
     }
 }
 

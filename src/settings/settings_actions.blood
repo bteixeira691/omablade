@@ -185,6 +185,10 @@ priv fn app_settings_step(mut st: LauncherState, host: HostHandle, forward: bool
         app_step_almost_maximize_size(mut st, host, forward, now_ns)
     } else if row == SettingRow.WindowCycling {
         app_step_window_cycling(mut st, host, forward, now_ns)
+    } else if row == SettingRow.MenuBarMeetingLead {
+        app_step_menu_bar_meeting_lead(mut st, host, forward, now_ns)
+    } else if row == SettingRow.MenuBarMeetingHideAfter {
+        app_step_menu_bar_meeting_hide_after(mut st, host, forward, now_ns)
     }
 }
 
@@ -210,6 +214,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.Hyperkey => app_open_hyperkey_page(mut st)
         SettingRow.HotkeyToggleVisibility => app_toggle_hotkey_visibility(mut st, host, now_ns)
         SettingRow.Applications => app_open_apps_page(mut st)
+        SettingRow.Commands => app_open_cmds_page(mut st)
         SettingRow.Aliases => app_open_aliases_page(mut st)
         SettingRow.FallbackCommands => app_open_fallbacks_page(mut st)
         SettingRow.WebSearch => app_open_browser_search_page(mut st)
@@ -218,6 +223,10 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.DockIcon => app_toggle_dock_icon(mut st, host, now_ns)
         SettingRow.MenuBarIcon => app_toggle_menu_bar_icon(mut st, host, now_ns)
         SettingRow.MeetingNotifications => app_toggle_meeting_notifications(mut st, host, now_ns)
+        SettingRow.MenuBarMeeting => app_toggle_menu_bar_meeting(mut st, host, now_ns)
+        SettingRow.MenuBarMeetingLead | SettingRow.MenuBarMeetingHideAfter => app_settings_step(mut st, host, true, now_ns)
+        SettingRow.MenuBarMeetingHideTitles => app_toggle_menu_bar_meeting_hide_titles(mut st, host, now_ns)
+        SettingRow.MenuBarMeetingLinksOnly => app_toggle_menu_bar_meeting_links_only(mut st, host, now_ns)
         SettingRow.SnippetsAutoExpand => app_toggle_snippets_auto_expand(mut st, host, now_ns)
         SettingRow.ClipboardHistory => app_toggle_clip_history(mut st, host, now_ns)
         SettingRow.ClipRetention | SettingRow.ClipMaxItems | SettingRow.ClipMaxBytes | SettingRow.ClipEnterAction => app_settings_step(mut st, host, true, now_ns)
@@ -231,6 +240,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.FileIncludeFolders => app_open_file_include_folders_page(mut st)
         SettingRow.FileIgnorePatterns => app_open_file_ignore_patterns_page(mut st)
         SettingRow.ScriptsScanPath => app_toggle_scripts_scan_path(mut st, host, now_ns)
+        SettingRow.RecordCalcHistory => app_toggle_record_calc_history(mut st, host, now_ns)
         SettingRow.DefaultCurrency => app_open_currency_page(mut st)
         SettingRow.ExtensionsFolder => app_open_extensions_folder(mut st, host, now_ns)
         SettingRow.OpenCodeUrl => app_open_oc_url_page(mut st)
@@ -258,7 +268,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.NowPlaying => app_request_now_playing_perm(mut st, host, now_ns)
         SettingRow.LabsHideRowTypes => app_toggle_labs_hide_row_types(mut st, host, now_ns)
         SettingRow.LabsInlineGhost => app_toggle_labs_inline_ghost(mut st, host, now_ns)
-        SettingRow.GroupWindowManagement | SettingRow.GroupPermissions | SettingRow.GroupUpdates | SettingRow.GroupMore | SettingRow.GroupIndexing | SettingRow.GroupLimits | SettingRow.GroupGlassMotion => ()
+        SettingRow.GroupMeetings | SettingRow.GroupWindowManagement | SettingRow.GroupPermissions | SettingRow.GroupUpdates | SettingRow.GroupMore | SettingRow.GroupIndexing | SettingRow.GroupLimits | SettingRow.GroupGlassMotion => ()
     }
 }
 

@@ -256,15 +256,14 @@ test "switchblade_abi.h mirrors every Menu, Tick and thread kind the host names"
             AbiCode { name: "SWITCHBLADE_EV_BLUR", code: 12 },
             AbiCode { name: "SWITCHBLADE_EV_FOCUS", code: 13 },
             AbiCode { name: "SWITCHBLADE_EV_MODS", code: 14 },
-            AbiCode { name: "SWITCHBLADE_MENU_GLASS_CHANGED", code: MENU_GLASS_CHANGED },
-            AbiCode { name: "SWITCHBLADE_MENU_GLASS_SAVE", code: MENU_GLASS_SAVE },
-            AbiCode { name: "SWITCHBLADE_MENU_GLASS_COPY", code: MENU_GLASS_COPY },
-            AbiCode { name: "SWITCHBLADE_MENU_GLASS_PRESET", code: MENU_GLASS_PRESET },
             AbiCode { name: "SWITCHBLADE_MENU_KNOBS_CLOSED", code: MENU_KNOBS_CLOSED },
             AbiCode { name: "SWITCHBLADE_MENU_STATUS_OPEN", code: MENU_STATUS_OPEN },
             AbiCode { name: "SWITCHBLADE_MENU_STATUS_SETTINGS", code: MENU_STATUS_SETTINGS },
             AbiCode { name: "SWITCHBLADE_MENU_TOGGLE_MENUBAR", code: MENU_TOGGLE_MENUBAR },
             AbiCode { name: "SWITCHBLADE_MENU_STATUS_JOIN_MEETING", code: MENU_STATUS_JOIN_MEETING },
+            AbiCode { name: "SWITCHBLADE_MENU_STATUS_KEEP_AWAKE_OFF", code: MENU_STATUS_KEEP_AWAKE_OFF },
+            AbiCode { name: "SWITCHBLADE_MENU_STATUS_OPEN_SCHEDULE", code: MENU_STATUS_OPEN_SCHEDULE },
+            AbiCode { name: "SWITCHBLADE_MENU_STATUS_DISMISS_MEETING", code: MENU_STATUS_DISMISS_MEETING },
             AbiCode { name: "SWITCHBLADE_MENU_COLOR_PICKED", code: MENU_COLOR_PICKED },
             AbiCode { name: "SWITCHBLADE_MENU_COLOR_CANCELLED", code: MENU_COLOR_CANCELLED },
             AbiCode { name: "SWITCHBLADE_MENU_SCHEDULE_READY", code: MENU_SCHEDULE_READY },
@@ -346,6 +345,7 @@ test "switchblade_abi.h mirrors every Menu, Tick and thread kind the host names"
         for code in hyperkey_abi_codes() { codes.push(code.clone()) }
         for code in http_abi_codes() { codes.push(code.clone()) }
         for code in secret_abi_codes() { codes.push(code.clone()) }
+        for code in glass_abi_codes() { codes.push(code.clone()) }
         assert std.text.count(abi, "\n#define SWITCHBLADE_") == codes.len()
         let internal_hdr: str = std.sys.Fs.read_text("libs/switchblade_host/mac/switchblade_internal.h")?
         assert !internal_hdr.contains("GUI2_MENU_")
@@ -360,7 +360,7 @@ test "switchblade_abi.h declares every switchblade_mac symbol the DesktopHost se
         let abi: str = std.sys.Fs.read_text("libs/switchblade_host/mac/switchblade_abi.h")?
         let host: str = std.sys.Fs.read_text("libs/switchblade_host/host.blood")?
         let ops: Vec<AbiSignature> = abi_blood_signatures(host)
-        assert ops.len() == 190
+        assert ops.len() == 192
         for op in ops { assert abi.contains(" ${op.symbol}(") }
     }
 }
@@ -377,7 +377,7 @@ test "every switchblade_mac op agrees with its C prototype on arity and return k
         let desktop_m: str = abi_read_host_mac("desktop", true)?
         let c_ops: Vec<AbiSignature> = abi_c_signatures(abi, "switchblade_mac_")
         let blood_ops: Vec<AbiSignature> = abi_blood_signatures(host)
-        assert blood_ops.len() == 190
+        assert blood_ops.len() == 192
         assert std.text.count(host, "= \"switchblade_mac_") == blood_ops.len()
         assert c_ops.len() == blood_ops.len()
         for i in 0..blood_ops.len() {
@@ -538,6 +538,7 @@ test "every Menu event code maps to its HostMenuEvent" {
     assert host_menu_event(ui.HostEvent { a: MENU_STATUS_SETTINGS, ..ev }) == HostMenuEvent.StatusSettings
     assert host_menu_event(ui.HostEvent { a: MENU_TOGGLE_MENUBAR, ..ev }) == HostMenuEvent.ToggleMenuBar
     assert host_menu_event(ui.HostEvent { a: MENU_STATUS_JOIN_MEETING, ..ev }) == HostMenuEvent.StatusJoinMeeting
+    assert host_menu_event(ui.HostEvent { a: MENU_STATUS_KEEP_AWAKE_OFF, ..ev }) == HostMenuEvent.StatusKeepAwakeOff
     assert host_menu_event(ui.HostEvent { a: MENU_COLOR_PICKED, ..ev }) == HostMenuEvent.ColorPicked
     assert host_menu_event(ui.HostEvent { a: MENU_COLOR_CANCELLED, ..ev }) == HostMenuEvent.ColorCancelled
     assert host_menu_event(ui.HostEvent { a: MENU_SCHEDULE_READY, ..ev }) == HostMenuEvent.ScheduleReady

@@ -134,6 +134,40 @@ priv fn is_win_runas_target(path: str) -> bool {
         || std.text.eq_ignore_ascii_case(ext, ".cpl")
 }
 
+/// True when `path` is a strict `shell:AppsFolder\<PackageFamilyName>!<AppId>` target matching
+/// `sb_win_parse_appsfolder_aumid` in `apps_win_core.h` (total length <= 256, backslash required,
+/// no whitespace, single `!`, `[A-Za-z0-9._-]` only, no `..`, interior `_` in the package family
+/// name, and no leading/trailing `.` or `_` on the package family name).
+@budget(max_heap_allocs: 0)
+priv fn is_win_appsfolder_runas_spec(path: str) -> bool {
+    let prefix = "shell:appsfolder\\"
+    let plen = prefix.len()
+    let n = path.len()
+    if n <= plen || n > 256 { return false }
+    if !std.text.eq_ignore_ascii_case(path[0..plen], prefix) { return false }
+    let aumid = path[plen..n]
+    let alen = aumid.len()
+    let bang: u64 = alen
+    let has_pfn_sep = false
+    for i in 0..alen {
+        let c = aumid.byte(i)
+        if c == '!' {
+            if bang < alen || i == 0 { return false }
+            bang = i
+        } else {
+            if !(std.text.is_ascii_alnum(c) || c == '.' || c == '_' || c == '-') { return false }
+            if c == '.' && i > 0 && aumid.byte(i - 1) == '.' { return false }
+            if c == '_' && bang == alen { has_pfn_sep = true }
+        }
+    }
+    if bang >= alen || bang + 1 >= alen || !has_pfn_sep { return false }
+    let first = aumid.byte(0)
+    let last_pfn = aumid.byte(bang - 1)
+    if first == '.' || last_pfn == '.' || first == '_' || last_pfn == '_' { return false }
+    let app_len = alen - (bang + 1)
+    !(app_len == 1 && aumid.byte(bang + 1) == '.')
+}
+
 /// True when `s` carries a URI scheme (`https://`, `ms-settings:`, `shell:`, ...), never a drive letter.
 @budget(max_heap_allocs: 0)
 priv fn path_has_uri_scheme(s: str) -> bool {

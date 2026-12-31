@@ -23,6 +23,10 @@ priv const WINDOWS_MAX_ITEMS: u64 = 256
 /// First synthetic window ID assigned by `windows_mac.m` when macOS reports no CGWindowID.
 priv const WIN_SYNTHETIC_WID_BASE: u64 = 0x8000_0000
 
+/// Sentinel `same_app_pid` meaning "filter to the frontmost app once a fresh scan arrives"
+/// (also kept when the active app has no listed windows so other apps never leak through).
+priv const WINDOWS_SAME_APP_PENDING: u64 = 1
+
 pub struct OpenWindow {
     pub wid: u64 = 0
     pub pid: u64 = 0
@@ -54,6 +58,8 @@ pub struct WindowsState {
     pub pending_step: i64 = 0
     /// Deferred commit if Cmd was already released before the first enumeration finished.
     pub commit_on_ready: bool = false
+    /// True while a live `host_windows_request` is in flight awaiting `MENU_WINDOWS_READY`.
+    pub refresh_pending: bool = false
     /// Pending live macOS/Windows Close/Quit request awaiting confirmation from the next `WINS_V1` snapshot.
     pub pending_action: PendingWindowAction = PendingWindowAction.None
     /// Save-layout naming editor over the Switch Window list (macOS ⌘K).
@@ -191,6 +197,7 @@ priv fn windows_match_score(it: OpenWindow, terms: Vec<str>) -> i64 {
 /// Filter and rank `items` by `query` (and optional `same_app_pid` when `!= 0`).
 /// When `query` is blank, exact MRU order from `items` is preserved.
 priv fn windows_filter(items: Vec<OpenWindow>, query: str, same_app_pid: u64) -> Vec<u64> {
+    if same_app_pid == WINDOWS_SAME_APP_PENDING { return [] }
     let trimmed = std.text.trim(query)
     if trimmed.len() == 0 {
         let out: Vec<u64> = []
@@ -232,12 +239,13 @@ priv fn windows_step_index(cur: u64, count: u64, delta: i64) -> u64 {
     rem.to_u64()
 }
 
-/// The frontmost external process PID in `items` (for Cmd+` same-app filtering), or 0 if empty.
+/// The frontmost external process PID in `items` (for Cmd+` same-app filtering), or 0 when no
+/// listed window belongs to the frontmost app.
 priv fn windows_frontmost_pid(items: Vec<OpenWindow>) -> u64 {
     for it in items {
         if it.frontmost_app && it.pid != 0 { return it.pid }
     }
-    if items.len() > 0 { items[0].pid } else { 0 }
+    0
 }
 
 /// Drop matching windows from `items`, remap `filtered` indices in place, and clamp `selected`.

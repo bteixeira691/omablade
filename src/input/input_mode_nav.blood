@@ -47,12 +47,18 @@ priv fn app_handle_mode_nav(mut st: LauncherState, mut vs: LauncherViewState, ho
                 app_clip_ask_selected(mut st, mut vs, host, now_ns)
             } else if mods.alt && key == KEY_RETURN {
                 app_exec_clip_action(mut st, host, RowActionKind.StackEnqueue, now_ns)
+            } else if clip_can_clear_unpinned_shortcut(st) && is_clip_clear_unpinned_chord(st.platform, key, mods) {
+                if !is_repeat { app_exec_clip_action(mut st, host, RowActionKind.ClearClips, now_ns) }
             } else if mods.shift && key == KEY_RETURN && st.clipboard.paste_stack.len() > 0 {
                 app_exec_clip_action(mut st, host, RowActionKind.StackPasteNext, now_ns)
             } else if key == KEY_RETURN {
-                match st.overrides.clip_enter_action {
-                    ClipEnterAction.Paste => app_exec_clip_action(mut st, host, RowActionKind.PasteClip, now_ns)
-                    ClipEnterAction.Copy => app_copy_selected_clip_and_hide(mut st, host, now_ns)
+                if !mods.cmd && !mods.alt && !mods.ctrl && !mods.shift && app_is_clear_clips_confirm_armed(st, now_ns) {
+                    if !is_repeat { app_exec_clip_action(mut st, host, RowActionKind.ClearClips, now_ns) }
+                } else {
+                    match st.overrides.clip_enter_action {
+                        ClipEnterAction.Paste => app_exec_clip_action(mut st, host, RowActionKind.PasteClip, now_ns)
+                        ClipEnterAction.Copy => app_copy_selected_clip_and_hide(mut st, host, now_ns)
+                    }
                 }
             } else {
                 app_step_list(mut st, mut vs, clip_list_viewport(st.input.clip_indices.len()), key, mods, now_ns)

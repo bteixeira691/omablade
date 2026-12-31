@@ -19,6 +19,7 @@ priv fn row_from_app(a: AppRecord, app_i: u64, pinned: bool, rc: RankReceipt) ->
         receipt: rc.clone(),
         app_idx: app_i.to_u32(),
         is_running: a.is_running,
+        can_run_as_admin: a.can_run_as_admin,
         is_pinned: pinned,
     }
 }

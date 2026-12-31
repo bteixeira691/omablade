@@ -55,7 +55,8 @@ pub enum AliasVerdict {
 priv fn row_takes_alias(row: DisplayRow) -> bool {
     let kind_ok = match row.kind {
         DisplayRowKind.App => row.app_lifecycle is .None
-        DisplayRowKind.Command | DisplayRowKind.Snippet | DisplayRowKind.Script | DisplayRowKind.Extension | DisplayRowKind.Quicklink => true
+        DisplayRowKind.Command => !row_is_typed_url(row)
+        DisplayRowKind.Snippet | DisplayRowKind.Script | DisplayRowKind.Extension | DisplayRowKind.Quicklink => true
         _ => false
     }
     kind_ok && row.uri_key.len() > 0

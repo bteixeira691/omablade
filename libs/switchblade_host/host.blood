@@ -84,8 +84,8 @@ pub const HYPERKEY_SHIFT: u64 = 2
 pub const HYPERKEY_QUICK_ESCAPE: u64 = 4
 pub const HYPERKEY_QUICK_CAPS: u64 = 8
 pub const HYPERKEY_QUICK_SUMMON: u64 = 12
-/// Bits 4-5 carry the chosen key for the Windows hook (0 Caps Lock, 1 Right Ctrl, 2 Right Alt); the
-/// macOS remap reads the key from its `hidutil` document and ignores these bits.
+/// Bits 4-5 carry the chosen key (0 Caps Lock, 1 Right Cmd/Ctrl, 2 Right Opt/Alt, 3 Right Shift);
+/// Windows selects its hook VK from them and macOS checks them against its `hidutil` document.
 pub const HYPERKEY_KEY_OFFSET: u64 = 4
 /// What `DesktopHost.hyperkey_set` reports; 0 is off.
 pub const HYPERKEY_ACTIVE: u64 = 1
@@ -170,6 +170,10 @@ pub extern service DesktopHost {
     fn present_diag(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_present_diag"
     fn set_glass_knobs(host: u64, knobs: [SwitchbladeGlassKnobs]) -> u64 = "switchblade_mac_set_glass_knobs"
     fn read_glass_knobs(host: u64, mut knobs: [SwitchbladeGlassKnobs]) -> u64 = "switchblade_mac_read_glass_knobs"
+    /// Syncs the saved Glass Studio preset list (`<id>\t<name>\n` UTF-8 rows) to the native panel.
+    fn set_glass_presets(host: u64, tsv: [u8]) -> u64 = "switchblade_mac_set_glass_presets"
+    /// Consumes the pending UTF-8 preset name from the last Glass Studio New/Rename prompt; 0 if none.
+    fn read_glass_preset_name(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_read_glass_preset_name"
     fn toggle_knobs(host: u64, mode: u64) -> u64 = "switchblade_mac_toggle_knobs"
     /// Shows (1) or removes (0) Switchblade's monochrome template NSStatusItem in the macOS menu bar.
     fn set_menu_bar_visible(host: u64, visible: u64) -> u64 = "switchblade_mac_set_menu_bar_visible"

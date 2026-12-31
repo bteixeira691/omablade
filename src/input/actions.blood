@@ -143,6 +143,8 @@ pub enum RowActionKind {
     AllowNowPlaying,
     AudioSetDefault,
     AudioSetBoth,
+    AudioToggleIgnore,
+    AudioToggleShowIgnored,
     AudioToggleMute,
     AudioVolumeUp,
     AudioVolumeDown,

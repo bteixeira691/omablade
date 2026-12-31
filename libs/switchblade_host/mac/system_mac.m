@@ -388,6 +388,25 @@ static bool system_keep_awake_status(void) {
     return on;
 }
 
+DESKTOP_INTERNAL bool desktop_keep_awake_status(void) {
+    return system_keep_awake_status();
+}
+
+DESKTOP_INTERNAL bool desktop_keep_awake_disable(void) {
+    if (desktop_is_headless()) return false;
+    bool changed = false;
+    pthread_mutex_lock(&g_sys_mu);
+    if (g_keep_awake) {
+        if (g_keep_awake_id != 0) IOPMAssertionRelease(g_keep_awake_id);
+        g_keep_awake_id = 0;
+        g_keep_awake = false;
+        changed = true;
+    }
+    pthread_mutex_unlock(&g_sys_mu);
+    if (changed) desktop_sync_keep_awake_status(false);
+    return changed;
+}
+
 static uint64_t system_toggle_keep_awake(void) {
     pthread_mutex_lock(&g_sys_mu);
     uint64_t out = 0;
@@ -411,6 +430,7 @@ static uint64_t system_toggle_keep_awake(void) {
         }
     }
     pthread_mutex_unlock(&g_sys_mu);
+    if (out != 0) desktop_sync_keep_awake_status(out == 2uLL);
     return out;
 }
 

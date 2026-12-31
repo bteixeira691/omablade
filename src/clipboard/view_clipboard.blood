@@ -430,7 +430,9 @@ priv fn render_clipboard_view(
     let enter_lbl = if history.enter_action is ClipEnterAction.Copy { "Copy" } else { "Paste" }
     let paste_hint = FooterHint { label: enter_lbl, keys: ["↵"], primary: true }
     let copy_hint = FooterHint { label: "Copy", keys: ["⌘", "C"] }
-    let hints: Vec<FooterHint> = if stack_n > 0 {
+    let hints: Vec<FooterHint> = if options.confirm_clear_clips && toast.len() > 0 {
+        [FooterHint { label: "Cancel", keys: ["⎋"] }, FooterHint { label: "Clear", keys: ["↵"], primary: true }]
+    } else if stack_n > 0 {
         let out: Vec<FooterHint> = [FooterHint { label: "Paste Next", keys: ["⇧", "↵"], primary: true }, FooterHint { label: "Deck", keys: ["⌘", "D"] }]
         if cnt > 0 { out.push(FooterHint { label: "Stack", keys: ["⌥", "↵"] }) }
         out.push(footer_actions_hint())

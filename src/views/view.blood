@@ -139,7 +139,7 @@ priv fn view_emit_root_footer(
     query: str,
     selected: u64,
     tab_target: RootTabTarget,
-    glass: GlassConfig,
+    glass_label: str,
     opts: FrameOptions,
     toast: str,
     full_clip: ui.Rect,
@@ -147,7 +147,7 @@ priv fn view_emit_root_footer(
     let left_x: f32 = if opts.knobs_open {
         let pill_r = footer_glass_pill_rect()
         view_layer_box(mut vs, pill_r, full_clip, LAYER_OV, 10.0, 0.0, view_glass_themed(vs.th, GlassTone.Card), ui.Color.clear())
-        view_text(mut vs, pill_r, full_clip, glass_footer_pill_text(glass), size: TYPE_MICRO, weight: 1, align: 1 | RUN_OV, ink: Ink.Quiet)
+        view_text(mut vs, pill_r, full_clip, glass_footer_pill_text(glass_label), size: TYPE_MICRO, weight: 1, align: 1 | RUN_OV, ink: Ink.Quiet)
         let knobs_r = footer_knobs_pill_rect()
         view_layer_box(mut vs, knobs_r, full_clip, LAYER_OV, 10.0, RULE_W, view_glass_themed(vs.th, GlassTone.ControlRim), view_glass_themed(vs.th, GlassTone.ChipRim))
         view_emit_icon(
@@ -533,7 +533,7 @@ priv fn view_emit_root_body(
         let prev_hint = vs.hint_alpha
         vs.fade = prev_fade * footer_alpha
         vs.hint_alpha = prev_hint * footer_alpha
-        view_emit_root_footer(mut vs, st.overlay.feedback.phase, rows, widgets, strip_sel, query, selected, tab_target, glass, opts, toast, full_clip)
+        view_emit_root_footer(mut vs, st.overlay.feedback.phase, rows, widgets, strip_sel, query, selected, tab_target, st.panel.glass_slots.preset_name(glass.preset), opts, toast, full_clip)
         vs.fade = prev_fade
         vs.hint_alpha = prev_hint
     }

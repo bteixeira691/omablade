@@ -72,6 +72,8 @@ static _Atomic int64_t g_last_menu_b = 0;
 
 _Atomic(SwitchbladeDesktop *) g_desktop = NULL;
 
+void desktop_sync_keep_awake_status(bool active) { (void)active; }
+
 uint64_t switchblade_desktop_live_host(uint64_t host) {
     (void)host;
     return 77uLL;

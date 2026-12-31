@@ -116,6 +116,9 @@ pub enum SettingsPage {
     /// Settings › Applications: the search text, the apps it keeps, the selected row, the list's scroll,
     /// and how many apps are hidden in all.
     Applications { query: str, items: Vec<AppListItem>, sel: u64, scroll: f32, hidden_n: u64, caret: u64 = 0, anchor: u64 = 0 },
+    /// Settings › Commands: the search text, the built-in commands, settings, and OS panes it keeps,
+    /// the selected row, the list's scroll, and how many are hidden in all.
+    Commands { query: str, items: Vec<CmdListItem>, sel: u64, scroll: f32, hidden_n: u64, caret: u64 = 0, anchor: u64 = 0 },
     /// Settings › Fallback Commands: built-in fallbacks and every quicklink (chosen first, in order), the
     /// selected row, and the list's scroll.
     Fallbacks { items: Vec<FallbackItem>, sel: u64, scroll: f32 },

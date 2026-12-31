@@ -118,7 +118,7 @@ priv fn plugin_has_enabled_inline(exts: ExtRegistry, overrides: OverrideStore) -
 
 /// True when `row` is a trailing Root fallback row (Search Files, Ask AI, web search quicklink, or dictionary fallback).
 priv fn plugin_row_is_fallback(row: DisplayRow) -> bool {
-    if row_is_cmd_fallback(row) {
+    if row_is_cmd_fallback(row) || (row_is_typed_url(row) && row.receipt.stratum == 1) {
         return true
     }
     if row.kind is DisplayRowKind.Quicklink && row.uri_key.len() == 0 {

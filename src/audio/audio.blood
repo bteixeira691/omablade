@@ -52,6 +52,10 @@ pub struct AudioState {
     pub error: str = ""
     /// Monotonic timestamp (ns) of the last live CoreAudio read.
     pub fetched_ns: u64 = 0
+    /// Opaque UID hashes hidden from the Audio list, Root commands, and device cycling.
+    pub ignored: AudioIgnoredStore = AudioIgnoredStore {}
+    /// When true, the Audio view includes ignored devices so they can be restored.
+    pub show_ignored: bool = false
 }
 
 /// Exact byte length of the opaque lowercase hex UID fingerprint emitted by `audio_mac.m` (128 bits).
@@ -184,8 +188,23 @@ priv fn audio_haystack(d: AudioDevice) -> str {
     "${d.name_lower} $dir $tr"
 }
 
-/// Refilter the list for `query`: Outputs first, then Inputs, each in CoreAudio order. Every term
-/// must appear as a substring; when no device matches that way, as an in-order subsequence.
+/// True when `d` carries an ignored opaque UID hash.
+pub fn AudioState.is_ignored(a: AudioState, d: AudioDevice) -> bool {
+    AudioIgnoredStore.contains(a.ignored, d.uid_hash)
+}
+
+/// Number of currently connected device rows whose UID hash is ignored.
+pub fn AudioState.ignored_device_count(a: AudioState) -> u64 {
+    let n: u64 = 0
+    for d in a.devices {
+        if AudioState.is_ignored(a, d) { n = n + 1 }
+    }
+    n
+}
+
+/// Refilter the list for `query`: Outputs first, then Inputs, each in CoreAudio order. Ignored
+/// devices are skipped unless `show_ignored` is enabled. Every term must appear as a substring;
+/// when no device matches that way, as an in-order subsequence.
 pub fn AudioState.rebuild_filtered(mut a: AudioState, query: str) {
     let terms = split_query_terms(std.text.trim(query))
     let exact: Vec<u64> = []
@@ -193,6 +212,7 @@ pub fn AudioState.rebuild_filtered(mut a: AudioState, query: str) {
     for pass: u64 in 0..2 {
         for i: u64 in 0..a.devices.len() {
             let want_input = pass == 1
+            if !a.show_ignored && AudioState.is_ignored(a, a.devices[i]) { continue }
             if (a.devices[i].direction is AudioDirection.Input) == want_input {
                 let hay = audio_haystack(a.devices[i])
                 let all_exact: bool = true

@@ -343,10 +343,12 @@ test "clipboard delete, clear unpinned, and pin roll back and keep attachments w
                 let log1 = ClipStoreSpyCtl.snapshot()
                 assert log1.writes == [tsv_path.clone()] && log1.unlinks.len() == 0
 
-                // ClearClips fails: unpinned entries and backing PNG stay intact.
+                // ClearClips fails: arming does not write, and failed confirm keeps entries and backing PNG intact.
                 ClipStoreSpyCtl.reset(false)
                 st.scroll_y = 12.0
                 app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 20)
+                assert st.overlay.confirm_clear_clips == .Some(2) && ClipStoreSpyCtl.snapshot().writes.len() == 0
+                app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 21)
                 assert ClipboardHistory.encode_tsv(st.clipboard) == before_tsv
                 assert st.clipboard.evicted_image_paths.len() == 0
                 assert st.clipboard.paste_stack == [img_id] && st.clipboard.stack_revision == before_rev
@@ -422,6 +424,8 @@ test "clipboard delete, clear unpinned, and pin save before unlinking when write
                 app_refresh_clip_keep_at(mut st, .None, 500)
                 ClipStoreSpyCtl.reset(true)
                 app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 40)
+                assert st.overlay.confirm_clear_clips == .Some(2) && ClipStoreSpyCtl.snapshot().writes.len() == 0
+                app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 41)
                 assert st.clipboard.items.len() == 1 && st.clipboard.items[0].id == pin_id
                 assert st.selected == 0 && st.scroll_y == 0.0
                 assert st.overlay.toast == "Cleared unpinned"
@@ -454,6 +458,8 @@ test "clipboard delete, clear unpinned, and pin succeed in demo mode without tou
                 assert st.clipboard.items.len() == 2 && st.overlay.toast == "Deleted"
 
                 app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 40)
+                assert st.overlay.confirm_clear_clips == .Some(1)
+                app_exec_clip_action(mut st, host, RowActionKind.ClearClips, 41)
                 assert st.clipboard.items.len() == 1 && st.clipboard.items[0].id == pin_id
                 assert st.overlay.toast == "Cleared unpinned"
 

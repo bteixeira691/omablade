@@ -73,6 +73,7 @@ priv fn app_copy_clip(mut st: LauncherState, host: HostHandle, ci: u64, dismiss:
 
 /// Copy the selected Clipboard row and hide a live panel when the copy succeeds.
 priv fn app_copy_selected_clip_and_hide(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if st.overlay.confirm_clear_clips is .Some { let _ = app_clear_system_confirm(mut st) }
     let ci = clip_selected_item_idx(st) ?? return ()
     app_copy_clip(mut st, host, ci, true, now_ns)
 }
