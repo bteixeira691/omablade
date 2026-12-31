@@ -277,6 +277,7 @@ uint64_t blood_ui_present_frame(
     uint64_t flags, uint64_t sidebar_w_milli
 );
 uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight);
+uint64_t blood_ui_set_font_family(uint64_t host, const uint8_t *spec, uint64_t spec_len);
 uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
 uint64_t blood_ui_clipboard_read(uint64_t host, uint8_t *out, uint64_t cap);
 uint64_t blood_ui_clipboard_write(uint64_t host, const uint8_t *text, uint64_t len);

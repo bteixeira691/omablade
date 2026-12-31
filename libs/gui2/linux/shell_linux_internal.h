@@ -175,6 +175,7 @@ typedef struct LinuxShell {
     bool       has_knobs;
     GlassKnobs glass;      // the last blood_ui_set_glass, kept across GPU rebuilds
     bool       has_glass;
+    uint32_t   family_gen; // the interface font the icon atlas was drawn with
 
     SbImeState          ime;
     struct SbHotkeyMgr *hk;

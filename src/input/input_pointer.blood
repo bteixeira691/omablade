@@ -738,6 +738,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             app_reload_omarchy_theme(mut st, host)
             app_sync_appearance(mut st, host)
         }
+        HostMenuEvent.FontChanged => app_remeasure_text(mut st, host)
         HostMenuEvent.StorageReady => app_storage_read(mut st, mut vs, host, now_ns)
         HostMenuEvent.UninstallScanReady => app_uninstall_on_scan_ready(mut st, host)
         HostMenuEvent.UninstallDone => app_uninstall_on_done(mut st, mut vs, host, now_ns)

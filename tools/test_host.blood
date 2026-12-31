@@ -399,8 +399,10 @@ priv fn run_linux_in(cc_prog: str, work: str) needs { std.sys.Env, std.sys.Fs, s
         "libs/gui2/linux/os_linux_sysmon.c", "libs/gui2/linux/os_linux_wm.c", "libs/gui2/linux/watch_linux_scan.c",
     ], fl.wl_xcb, ["-lpthread", "-lm"])?
     run_suite_parts(cc, mut counts, "text_linux_test",
-        ["tests/text_linux_test.c", "libs/gui2/linux/text_linux.c", "libs/gui2/linux/text_linux_fallback.c"], fl.text, ["-lm"])?
+        ["tests/text_linux_test.c", "libs/gui2/linux/text_linux.c", "libs/gui2/linux/text_linux_family.c", "libs/gui2/linux/text_linux_fallback.c"], fl.text, ["-lpthread", "-lm"])?
     run_suite(cc, mut counts, "corner_radius_linux_test", ["tests/corner_radius_linux_test.c", "-lm"])?
+    run_suite_parts(cc, mut counts, "font_family_linux_test",
+        ["tests/font_family_linux_test.c", "libs/gui2/linux/text_linux_family.c", "libs/gui2/linux/text_linux_fallback.c"], fl.text, ["-lpthread", "-lm"])?
     run_suite(cc, mut counts, "theme_linux_test", ["tests/theme_linux_test.c", "-lpthread"])?
     run_suite(cc, mut counts, "watch_linux_test", ["tests/watch_linux_test.c", "-lpthread"])?
     run_suite_parts(cc, mut counts, "wayland_backdrop_linux_test", ["tests/wayland_backdrop_linux_test.c"], fl.wl_xcb, ["-lm"])?

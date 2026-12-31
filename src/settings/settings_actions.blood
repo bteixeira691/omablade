@@ -165,6 +165,8 @@ priv fn app_settings_step(mut st: LauncherState, host: HostHandle, forward: bool
         app_step_ui_scale(mut st, host, forward, now_ns)
     } else if row == SettingRow.CornerRadius {
         app_step_corner_radius(mut st, host, forward, now_ns)
+    } else if row == SettingRow.FontFamily {
+        app_step_font_family(mut st, host, forward, now_ns)
     } else if row == SettingRow.LabsFocusedSearch {
         app_toggle_labs_focused_search(mut st, host, now_ns)
     } else if row == SettingRow.Glass {
@@ -199,7 +201,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         return ()
     }
     match row {
-        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.CornerRadius | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => app_settings_step(mut st, host, true, now_ns)
+        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.CornerRadius | SettingRow.FontFamily | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => app_settings_step(mut st, host, true, now_ns)
         SettingRow.AppIcon => app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.AppIcon, SettingRow.AppIcon)
         SettingRow.Widgets => app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.Widgets, SettingRow.Widgets)
         SettingRow.GlassKnobs => if st.platform.is_windows() { app_settings_step_backdrop(mut st, host, true, now_ns) } else { st.panel.knobs_open = host_toggle_knobs(host, 2); st.dirty = true }

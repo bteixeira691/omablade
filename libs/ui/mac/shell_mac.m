@@ -4059,6 +4059,11 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
     return ok ? 1u : 0u;
 }
 
+uint64_t blood_ui_set_font_family(uint64_t host, const uint8_t *spec, uint64_t spec_len) {
+    (void)host; (void)spec; (void)spec_len;
+    return 0;
+}
+
 uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     BORROW_SHELL(s, host);
     if (!s || !s->metal || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
