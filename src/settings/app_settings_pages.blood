@@ -142,6 +142,7 @@ priv fn settings_ignored_edit(st: LauncherState) -> Option<(str, u64, u64)> {
 priv fn settings_page_input_edit(st: LauncherState) -> Option<(str, u64, u64)> {
     match st.panel.settings.page {
         SettingsPage.OpenCodeUrl { editor } => .Some((editor.draft.clone(), editor.cursor, editor.anchor))
+        SettingsPage.WebSearchUrl { editor } => .Some((editor.draft.clone(), editor.cursor, editor.anchor))
         SettingsPage.AiModel { editor } => .Some((editor.draft.clone(), editor.cursor, editor.anchor))
         _ => settings_ignored_edit(st)
     }
@@ -223,7 +224,7 @@ priv fn app_ignored_page_set_caret(mut st: LauncherState, caret: u64, anchor: u6
 }
 
 priv fn app_settings_page_input_set_caret(mut st: LauncherState, caret: u64, anchor: u64) {
-    if st.panel.settings.page is SettingsPage.OpenCodeUrl { .. } | SettingsPage.AiModel { .. } {
+    if st.panel.settings.page is SettingsPage.OpenCodeUrl { .. } | SettingsPage.WebSearchUrl { .. } | SettingsPage.AiModel { .. } {
         let page = std.mem.replace(mut st.panel.settings.page, SettingsPage.None)
         st.panel.settings.page = match move page {
             SettingsPage.OpenCodeUrl { editor } => {
@@ -231,6 +232,12 @@ priv fn app_settings_page_input_set_caret(mut st: LauncherState, caret: u64, anc
                 ed.cursor = ti_clamp(ed.draft, caret)
                 ed.anchor = ti_clamp(ed.draft, anchor)
                 SettingsPage.OpenCodeUrl { editor: ed }
+            }
+            SettingsPage.WebSearchUrl { editor } => {
+                let ed = editor
+                ed.cursor = ti_clamp(ed.draft, caret)
+                ed.anchor = ti_clamp(ed.draft, anchor)
+                SettingsPage.WebSearchUrl { editor: ed }
             }
             SettingsPage.AiModel { editor } => {
                 let ed = editor
@@ -471,6 +478,7 @@ priv fn app_settings_page_key(mut st: LauncherState, host: HostHandle, key: u32,
         SettingsPage.None => ()
         SettingsPage.IgnoredApps { .. } | SettingsPage.IgnoredPatterns { .. } | SettingsPage.FileIncludeFolders { .. } | SettingsPage.FileIgnorePatterns { .. } => app_ignored_page_key(mut st, host, key, mods, now_ns)
         SettingsPage.OpenCodeUrl { editor } => app_oc_url_key(mut st, host, editor.clone(), key, KeyMods.from_bits(mods), now_ns)
+        SettingsPage.WebSearchUrl { editor } => app_browser_search_key(mut st, host, editor.clone(), key, KeyMods.from_bits(mods), now_ns)
         SettingsPage.AiModel { editor } => app_ai_model_key(mut st, host, editor.clone(), key, KeyMods.from_bits(mods), now_ns)
         SettingsPage.OpenCodePassword { .. } => app_oc_password_key(mut st, host, key, (mods & MOD_CMD) != 0, now_ns)
         SettingsPage.Hyperkey { .. } => app_hyperkey_page_key(mut st, host, key, mods, now_ns)
@@ -489,6 +497,8 @@ priv fn app_settings_page_text(mut st: LauncherState, ch: i32) -> bool {
     if !settings_has_page(st) { return false }
     if st.panel.settings.page is SettingsPage.OpenCodeUrl { editor } {
         if ch >= ' ' && ch != 0x7f { app_oc_url_insert(mut st, editor.clone(), std.text.from_scalar(ch.to_u32())) }
+    } else if st.panel.settings.page is SettingsPage.WebSearchUrl { editor } {
+        if ch >= ' ' && ch != 0x7f { app_web_search_insert(mut st, editor.clone(), std.text.from_scalar(ch.to_u32())) }
     } else if st.panel.settings.page is SettingsPage.AiModel { editor } {
         if ch >= ' ' { app_ai_model_insert(mut st, editor.clone(), std.text.from_scalar(ch.to_u32())) }
     } else if st.panel.settings.page is SettingsPage.OpenCodePassword { draft, .. } {
@@ -524,6 +534,7 @@ priv fn app_settings_page_click(mut st: LauncherState, host: HostHandle, px: f32
             }
         }
         SettingsPage.OpenCodeUrl { editor } => app_oc_url_click(mut st, editor.clone(), px, py)
+        SettingsPage.WebSearchUrl { editor } => app_browser_search_click(mut st, editor.clone(), px, py)
         SettingsPage.AiModel { editor } => app_ai_model_click(mut st, editor.clone(), px, py, now_ns)
         SettingsPage.OpenCodePassword { has_existing, .. } => {
             if has_existing && hit_test_settings_pw_clear(px, py) { app_oc_password_commit(mut st, host, "", now_ns) }

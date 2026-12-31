@@ -4,9 +4,9 @@
 namespace switchblade
 
 @derive(Eq, Copy)
-pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs }
+pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, WebSearch }
 
-priv const SETTING_ROW_COUNT: u64 = 55
+priv const SETTING_ROW_COUNT: u64 = 56
 
 pub struct SettingMeta {
     pub row: SettingRow
@@ -29,6 +29,7 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
         .LabsFocusedSearch => SettingMeta { row: SettingRow.LabsFocusedSearch, support: PlatformSupport.All, slug: "default_panel", title: "Default Panel", symbol: "rectangle.expand.vertical", section: SettingsSection.Appearance, keywords: "appearance default panel expand expanded open startup focused search compact capsule spotlight", linux_keywords: "appearance default panel expand expanded open startup focused search compact capsule bar", cycles: true }
         .Glass => SettingMeta { row: SettingRow.Glass, support: PlatformSupport.MacAndWindows, slug: "glass", title: "Glass", symbol: "circle.lefthalf.filled", section: SettingsSection.Appearance, keywords: "theme preset mist dusk obsidian carbon solid custom appearance", linux_keywords: "", cycles: true }
         .GlassKnobs => SettingMeta { row: SettingRow.GlassKnobs, support: PlatformSupport.MacAndWindows, slug: "glass_knobs", title: "Glass Knobs", symbol: "slider.horizontal.3", section: SettingsSection.Labs, keywords: "tune blur opacity frost rim appearance labs", linux_keywords: "", cycles: false }
+        .WebSearch => SettingMeta { row: SettingRow.WebSearch, support: PlatformSupport.All, slug: "web_search", title: "Web Search", symbol: "globe", section: SettingsSection.Search, keywords: "web search browser firefox chrome google duckduckgo kagi brave startup engine query url template search", linux_keywords: "", cycles: false }
         .Widgets => SettingMeta { row: SettingRow.Widgets, support: PlatformSupport.All, slug: "widgets", title: "Widgets", symbol: "square.grid.2x2", section: SettingsSection.Appearance, keywords: "widgets root strip cards customize reorder stock crypto price symbol weather schedule timer clipboard now playing opencode appearance", linux_keywords: "", cycles: false }
         .LoginItem => SettingMeta { row: SettingRow.LoginItem, support: PlatformSupport.MacAndWindows, slug: "login_item", title: "Launch at Login", symbol: "arrow.up.forward.app", section: SettingsSection.General, keywords: "launch at login start startup boot open automatically general", linux_keywords: "", cycles: false }
         .DockIcon => SettingMeta { row: SettingRow.DockIcon, support: PlatformSupport.MacOnly, slug: "dock_icon", title: "Show Dock Icon", symbol: "dock.rectangle", section: SettingsSection.General, keywords: "dock icon app switcher general", linux_keywords: "", cycles: false }
@@ -81,13 +82,13 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
 }
 
 /// Every row in list order: grouped by tab, and within a tab the everyday choices first.
-priv const SETTING_ROWS: [SettingRow; 55] = [
+priv const SETTING_ROWS: [SettingRow; 56] = [
     SettingRow.LoginItem, SettingRow.MenuBarIcon, SettingRow.DockIcon, SettingRow.MeetingNotifications,
     SettingRow.SnippetsAutoExpand, SettingRow.DefaultCurrency, SettingRow.EmojiSkinTone, SettingRow.WindowGaps,
     SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.ScreenShare, SettingRow.ImportLauncher,
     SettingRow.FilesInSearch, SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns, SettingRow.ClipInSearch,
     SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost, SettingRow.Applications, SettingRow.Aliases,
-    SettingRow.FallbackCommands, SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent,
+    SettingRow.FallbackCommands, SettingRow.WebSearch, SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent,
     SettingRow.UiScale, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.AppIcon,
     SettingRow.SummonHotkey, SettingRow.CmdTabSwitcher, SettingRow.Hyperkey, SettingRow.HotkeyToggleVisibility,
     SettingRow.ClipboardHistory, SettingRow.ClipEnterAction, SettingRow.LinkPreviews, SettingRow.ClipRetention,
@@ -292,6 +293,7 @@ priv fn app_refresh_permissions(mut st: LauncherState, host: HostHandle, now_ns:
 pub struct SettingsSnapshot {
     pub platform: Platform = Platform.MacOS
     pub rows: Vec<SettingRow>
+    pub web_search_label: str = "google.com"
     /// The tabs the platform shows and the active one; `filtering` means `rows` are search results
     /// from every tab, so no tab reads as active.
     pub tabs: Vec<SettingsSection> = []
@@ -428,6 +430,7 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         hidden_apps_n: settings_hidden_apps(st),
         aliases_n: st.overrides.aliases.len(),
         fallbacks_label: fallback_summary(app_fallback_items(st)),
+        web_search_label: browser_search_label(st.catalog.quicklinks.clone(), st.overrides.browser_search_url.clone()),
         snippets_auto_expand: snippet_auto_expand_enabled(st.platform, st.overrides),
         clip_recording: st.clipboard.recording,
         clip_retention: st.overrides.clip_retention.label(),
@@ -722,6 +725,7 @@ priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, 
         SettingRow.Applications => app_open_apps_page(mut st)
         SettingRow.Aliases => app_open_aliases_page(mut st)
         SettingRow.FallbackCommands => app_open_fallbacks_page(mut st)
+        SettingRow.WebSearch => app_open_browser_search_page(mut st)
         SettingRow.ImportLauncher => if !st.is_live() { app_set_toast(mut st, "Import disabled in demo", now_ns) } else { app_import(mut st, mut vs, host, false, now_ns) }
         SettingRow.LoginItem => app_toggle_login_item(mut st, host, now_ns)
         SettingRow.DockIcon => app_toggle_dock_icon(mut st, host, now_ns)

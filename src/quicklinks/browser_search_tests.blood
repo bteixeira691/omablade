@@ -116,7 +116,7 @@ test "browser search emits a pinned inline Root row and launches the chosen brow
     assert acts[1].kind is RowActionKind.CopyUrl
     assert !acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.EditQuicklink || a.kind is RowActionKind.DeleteQuicklink })
 
-    let link = browser_search_row_quicklink(row, builtin_quicklinks())
+    let link = browser_search_row_quicklink(row, builtin_quicklinks(), "")
     assert link.url == BROWSER_SEARCH_URL && link.app == row.quicklink_browser && link.name == "Firefox" && link.keyword == "firefox"
     if quicklink_launch_cmd(row.url, row.quicklink_browser, Platform.Linux, cat, "/home/demo") is .Some(cmd) {
         assert cmd.prog == "gio" && cmd.args.len() == 3
@@ -213,20 +213,84 @@ test "browser search follows the editable g quicklink URL and falls back safely"
     let cat = bs_real_catalog()
     let ctx = RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux }
     let links = builtin_quicklinks()
-    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    assert browser_search_url(links.clone(), "") == BROWSER_SEARCH_URL
     links[0].url = "https://duckduckgo.com/?q={query}"
-    assert browser_search_url(links.clone()) == "https://duckduckgo.com/?q={query}"
+    assert browser_search_url(links.clone(), "") == "https://duckduckgo.com/?q={query}"
     let rows = build_root_rows(cat.clone(), SearchIndex.from_entries([]), [], [], links.clone(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox: niri config", SearchScope.Root, ctx)
     assert rows.len() >= 1 && row_is_browser_search(rows[0])
     assert rows[0].url == "https://duckduckgo.com/?q=niri%20config"
-    let link = browser_search_row_quicklink(rows[0], links.clone())
+    let link = browser_search_row_quicklink(rows[0], links.clone(), "")
     assert link.url == "https://duckduckgo.com/?q={query}" && link.app == rows[0].quicklink_browser
     assert quicklink_expanded_allowed(link.url, rows[0].url)
 
+    // The explicit Web Search setting wins over the `g` quicklink.
+    assert browser_search_url(links.clone(), "https://kagi.com/search?q={query}") == "https://kagi.com/search?q={query}"
+    assert browser_search_url(links.clone(), "https://kagi.com/static") == "https://duckduckgo.com/?q={query}"
+    let ov = OverrideStore.decode_tsv("BSU\thttps://kagi.com/search?q={query}\n")
+    assert ov.browser_search_url == "https://kagi.com/search?q={query}"
+    assert OverrideStore.encode_tsv(ov).contains("BSU\thttps://kagi.com/search?q={query}\n")
+    let bad_ov = OverrideStore.decode_tsv("BSU\thttps://kagi.com/static\n")
+    assert bad_ov.browser_search_url == ""
+    let rows_kagi = build_root_rows(cat.clone(), SearchIndex.from_entries([]), [], [], links.clone(), [], [], [], UsageStore.new(), ov, "firefox: niri config", SearchScope.Root, ctx)
+    assert rows_kagi.len() >= 1 && rows_kagi[0].url == "https://kagi.com/search?q=niri%20config"
+    assert browser_search_label(links.clone(), "https://kagi.com/search?q={query}") == "kagi.com"
+
     links[0].url = "https://example.com/static"
-    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    assert browser_search_url(links.clone(), "") == BROWSER_SEARCH_URL
     links[0].url = "ftp://example.com/?q={query}"
-    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    assert browser_search_url(links.clone(), "") == BROWSER_SEARCH_URL
     let empty: Vec<Quicklink> = []
-    assert browser_search_url(empty) == BROWSER_SEARCH_URL
+    assert browser_search_url(empty, "") == BROWSER_SEARCH_URL
+}
+
+test "Settings Web Search edits, validates, and resets the browser search URL" {
+    provide { std.sys.Host, AppTest } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        let st = test_launcher(ViewMode.Settings, true)
+        st.visible = true
+        st.catalog.quicklinks = builtin_quicklinks()
+        assert settings_snapshot(st).web_search_label == "google.com"
+        app_open_browser_search_page(mut st)
+        assert st.panel.settings.page is SettingsPage.WebSearchUrl { .. }
+        let initial = match st.panel.settings.page {
+            SettingsPage.WebSearchUrl { editor } => editor.draft.clone()
+            _ => ""
+        }
+        assert initial == BROWSER_SEARCH_URL
+        assert tabs_snapshot(mut vs, st).audit_warnings.len() == 0
+
+        app_handle_key(mut st, mut vs, host, 'a', MOD_CMD, 100)
+        app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, 0, 101)
+        let url = "https://duckduckgo.com/?q={query}"
+        for i: u64 in 0..url.len() {
+            app_handle_text(mut st, mut vs, host, url.byte(i).to_i32(), 110)
+        }
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 120)
+        assert st.overrides.browser_search_url == url
+        assert st.overlay.toast == "Web Search set to duckduckgo.com"
+        assert st.panel.settings.page is SettingsPage.None
+        assert settings_snapshot(st).web_search_label == "duckduckgo.com"
+
+        app_open_browser_search_page(mut st)
+        app_handle_key(mut st, mut vs, host, 'a', MOD_CMD, 200)
+        app_handle_key(mut st, mut vs, host, KEY_BACKSPACE, 0, 201)
+        let bad_url: Vec<i32> = ['h', 't', 't', 'p', ':', '/', '/', 'b', 'a', 'd']
+        for ch in bad_url {
+            app_handle_text(mut st, mut vs, host, ch, 210)
+        }
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 220)
+        assert st.panel.settings.page is SettingsPage.WebSearchUrl { .. }
+        let note = match st.panel.settings.page {
+            SettingsPage.WebSearchUrl { editor } => editor.note.clone()
+            _ => ""
+        }
+        assert std.text.contains(note, "{query}")
+        assert st.overrides.browser_search_url == url
+
+        app_handle_key(mut st, mut vs, host, 'r', MOD_CMD, 230)
+        assert st.overrides.browser_search_url == ""
+        assert st.overlay.toast == "Web Search reset to default"
+        assert st.panel.settings.page is SettingsPage.None
+    }
 }

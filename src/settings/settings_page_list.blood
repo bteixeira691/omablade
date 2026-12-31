@@ -43,7 +43,7 @@ priv fn settings_page_list(page: SettingsPage) -> Option<(ListViewport, f32)> {
         SettingsPage.Fallbacks { items, scroll, .. } => .Some((fallbacks_page_viewport(items.len()), scroll))
         SettingsPage.Applications { items, scroll, .. } => .Some((apps_page_viewport(items.len()), scroll))
         SettingsPage.Currency { query, scroll, extra, .. } => .Some((currency_page_viewport(currency_matches(query, extra).len()), scroll))
-        SettingsPage.None | SettingsPage.OpenCodeUrl { .. } | SettingsPage.OpenCodePassword { .. } | SettingsPage.Hyperkey { .. } => .None
+        SettingsPage.None | SettingsPage.OpenCodeUrl { .. } | SettingsPage.WebSearchUrl { .. } | SettingsPage.OpenCodePassword { .. } | SettingsPage.Hyperkey { .. } => .None
     }
 }
 

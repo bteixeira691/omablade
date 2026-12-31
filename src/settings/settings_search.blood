@@ -166,7 +166,7 @@ priv fn row_from_setting_rc(r: SettingRow, platform: Platform, pinned: bool, rc:
     DisplayRow {
         kind: DisplayRowKind.Pane,
         title: r.title_for(platform).clone(),
-        subtitle: "Switchblade Settings › ${r.section().title()}",
+        subtitle: "Omablade Settings › ${r.section().title()}",
         kind_label: "App Setting",
         copy_text: "",
         uri_key: "setting:${r.slug()}",

@@ -1,0 +1,132 @@
+/// Settings › Search › Web Search: the URL template browser-prefixed searches and Tab completion
+/// use (`firefox: niri config`). Empty keeps the `g` quicklink template, then Google.
+namespace switchblade
+
+priv const WEB_SEARCH_URL_MAX_BYTES: u64 = 511
+
+pub struct WebSearchEditor {
+    pub saved: str = ""
+    pub draft: str = ""
+    pub cursor: u64 = 0
+    pub anchor: u64 = 0
+    pub note: str = ""
+}
+
+priv fn app_set_web_search_editor(mut st: LauncherState, move editor: WebSearchEditor) {
+    st.panel.settings.page = SettingsPage.WebSearchUrl { editor }
+    st.dirty = true
+}
+
+priv fn app_open_browser_search_page(mut st: LauncherState) {
+    let saved = st.overrides.browser_search_url.clone()
+    let effective = browser_search_url(st.catalog.quicklinks.clone(), saved.clone())
+    app_set_web_search_editor(mut st, WebSearchEditor {
+        saved: saved.clone(),
+        draft: effective.clone(),
+        cursor: effective.len(),
+        anchor: effective.len(),
+    })
+}
+
+priv fn app_web_search_insert(mut st: LauncherState, move ed: WebSearchEditor, text: str) {
+    let (draft, cursor, anchor) = ti_replace_sel(ed.draft, ed.cursor, ed.anchor, text)
+    if draft.len() > WEB_SEARCH_URL_MAX_BYTES {
+        ed.note = "URL is too long (max $WEB_SEARCH_URL_MAX_BYTES bytes)."
+    } else {
+        ed.draft = draft
+        ed.cursor = cursor
+        ed.anchor = anchor
+        ed.note = ""
+    }
+    app_set_web_search_editor(mut st, ed)
+}
+
+priv fn app_commit_browser_search_url(mut st: LauncherState, host: HostHandle, move next_url: str, msg: str, now_ns: u64) needs { AppServices, std.sys.Fs } {
+    st.overrides.browser_search_url = next_url
+    host_haptic(host, HapticKind.Alignment)
+    app_save_overrides_toast(mut st, msg, now_ns)
+    st.dirty = true
+}
+
+priv fn app_browser_search_key(mut st: LauncherState, host: HostHandle, move ed: WebSearchEditor, key: u32, m: KeyMods, now_ns: u64) needs { AppServices, std.sys.Fs } {
+    let reset = m.only_cmd() && key == 'r' && ed.saved.len() > 0
+    if key == KEY_ESCAPE {
+        app_close_settings_page(mut st)
+        return ()
+    }
+    if reset {
+        app_close_settings_page(mut st)
+        app_commit_browser_search_url(mut st, host, "", "Web Search reset to default", now_ns)
+        return ()
+    }
+    if key == KEY_RETURN {
+        let trimmed = std.text.trim(ed.draft)
+        if trimmed.len() == 0 {
+            app_close_settings_page(mut st)
+            if ed.saved.len() > 0 {
+                app_commit_browser_search_url(mut st, host, "", "Web Search reset to default", now_ns)
+            }
+            return ()
+        }
+        if browser_search_template_valid(trimmed) {
+            let label = browser_search_template_host(trimmed)
+            app_close_settings_page(mut st)
+            app_commit_browser_search_url(mut st, host, trimmed, "Web Search set to $label", now_ns)
+            return ()
+        } else {
+            ed.note = "Enter an http(s) URL containing {query}"
+        }
+    } else if m.only_cmd() && key == 'v' {
+        let pasted = std.text.trim(host_read_paste_line(host))
+        if pasted.len() > 0 { app_web_search_insert(mut st, ed, pasted) }
+        return ()
+    } else if m.only_cmd() && key == 'c' {
+        let text = ti_selected_text(ed.draft, ed.cursor, ed.anchor)
+        if text.len() > 0 { app_copy_to_clipboard(mut st, host, text, "Copied URL", now_ns) }
+        return ()
+    } else {
+        match ti_field_key(mut st, host, ed.draft, ed.cursor, ed.anchor, WEB_SEARCH_URL_MAX_BYTES, key, m, now_ns) {
+            TiKeyResult.Moved { caret, anchor } => {
+                ed.cursor = caret
+                ed.anchor = anchor
+            }
+            TiKeyResult.Edited { text, caret, anchor } => {
+                ed.draft = text
+                ed.cursor = caret
+                ed.anchor = anchor
+                ed.note = ""
+            }
+            TiKeyResult.Ignored | TiKeyResult.Handled => return ()
+        }
+    }
+    app_set_web_search_editor(mut st, ed)
+}
+
+priv fn app_browser_search_click(mut st: LauncherState, move ed: WebSearchEditor, px: f32, py: f32) needs { TextMeasure } {
+    let r = settings_page_input_rect()
+    if !hit_test_rect(r, 0.0, px, py) { return () }
+    let pos = settings_field_caret_at(ed.draft, ed.cursor, r, px)
+    ed.cursor = pos
+    ed.anchor = pos
+    app_set_web_search_editor(mut st, ed)
+}
+
+priv fn render_settings_browser_search_page(mut vs: LauncherViewState, ed: WebSearchEditor, toast: str, clip: ui.Rect) needs { TextMeasure } {
+    let configured = ed.saved.len() > 0
+    let status = if configured { "Custom URL" } else { "Default" }
+    view_emit_settings_page_header(mut vs, "Web Search", status, clip)
+    view_emit_settings_edit(mut vs, settings_page_input_rect(), ed.draft, "https://duckduckgo.com/?q={query}", ed.cursor, ed.anchor, clip)
+    view_emit_settings_note(mut vs, ed.note, "Browser queries (firefox: niri config) use this URL; {query} is the search text.", clip)
+    let line = ui.Rect { x: SETTINGS_PAGE_X, y: 164.0, w: SETTINGS_PAGE_W, h: 20.0 }
+    view_text(mut vs, line, clip, "Search in any browser", size: TYPE_LABEL, weight: 1, ink: Ink.Title)
+    view_text(mut vs, line.offset(0.0, 26.0), clip, "Type fire, press Tab to fill firefox: , then type your query.", size: TYPE_LABEL)
+    view_text(mut vs, line.offset(0.0, 58.0), clip, "Examples", size: TYPE_UI, weight: 1, ink: Ink.Quiet)
+    view_text(mut vs, line.offset(0.0, 82.0), clip, "Google    https://www.google.com/search?q={query}", size: TYPE_LABEL)
+    view_text(mut vs, line.offset(0.0, 108.0), clip, "DuckDuckGo    https://duckduckgo.com/?q={query}", size: TYPE_LABEL)
+    view_text(mut vs, line.offset(0.0, 134.0), clip, "Kagi    https://kagi.com/search?q={query}", size: TYPE_LABEL)
+    let hints: Vec<FooterHint> = []
+    if configured { hints.push(FooterHint { label: "Reset", keys: ["⌘", "R"] }) }
+    hints.push(FooterHint { label: "Cancel", keys: ["⎋"] })
+    hints.push(FooterHint { label: "Save", keys: ["↵"], primary: true })
+    view_emit_footer(mut vs, FooterLeft { symbol: "globe", label: "Web Search" }, toast, hints, clip)
+}

@@ -110,6 +110,8 @@ pub enum SettingsPage {
     /// stored, and why the last save was refused. The draft is drawn and reported only as bullets.
     /// The OpenCode server URL editor (never reads the clipboard on open or Return).
     OpenCodeUrl { editor: OcUrlEditor },
+    /// Settings › Search › Web Search URL template editor.
+    WebSearchUrl { editor: WebSearchEditor },
     OpenCodePassword { draft: str, has_existing: bool, note: str },
     AiModel { editor: AiModelEditor },
     /// The Hyperkey editor: a snapshot of `OverrideStore.hyperkey`, the selected row, why Hyperkey
