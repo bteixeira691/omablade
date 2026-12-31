@@ -247,6 +247,7 @@ test "Weather renders cleanly in Dark and Light themes on macOS and Linux" {
                 st.platform = platform
                 st.weather = WeatherState.demo()
                 st.panel.glass = GlassConfig.for_preset_in(GlassPreset.Dusk, th)
+                st.overrides.appearance = if th is Theme.Light { AppearanceMode.Light } else { AppearanceMode.Dark }
                 let vs = LauncherViewState.new()
                 render_launcher(mut vs, st, FrameOptions { mode: .Weather, platform, headless: true }, 1797553260, 1000000000)
                 let snap = build_ui_snapshot(st, vs)

@@ -238,7 +238,7 @@ test "Protected commands cannot be hidden via store, TSV, Root actions, or Setti
         assert al_find(snap, "settings:cmd:settings") is .Some(UiElement { role: UiRole.Row, value: "Always shown", checked: .None, .. })
         assert !tabs_has_ref(snap, "settings:cmd:alias:0")
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 120)
-        assert !OverrideStore.is_hidden(st.overrides, "cmd:settings") && st.overlay.toast == "Switchblade Settings is always shown"
+        assert !OverrideStore.is_hidden(st.overrides, "cmd:settings") && st.overlay.toast == "Omablade Settings is always shown"
     }
 }
 
