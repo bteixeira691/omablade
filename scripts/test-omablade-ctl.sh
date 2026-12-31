@@ -95,6 +95,17 @@ cat > "$STUB_BIN/hyprctl" <<'SH'
 #!/usr/bin/env bash
 exit 0
 SH
+cat > "$STUB_BIN/gh" <<'SH'
+#!/usr/bin/env bash
+if [[ -n ${OMABLADE_GH_LOG:-} ]]; then
+  printf '%s\n' "$*" >> "$OMABLADE_GH_LOG"
+fi
+if [[ ${1:-} == attestation && ${2:-} == verify ]]; then
+  [[ -n ${OMABLADE_TEST_FAIL_ATTEST:-} && -f ${OMABLADE_TEST_FAIL_ATTEST:-} ]] && exit 1
+  exit 0
+fi
+exit 0
+SH
 chmod 0755 "$STUB_BIN"/*
 STUB_PATH="$STUB_BIN:$BASE_PATH"
 TEST_PATH="$STUB_PATH"
@@ -1297,8 +1308,11 @@ test_prebuilt_install() {
   write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
   make_release_asset "$release" "$version" "$prebuilt"
   OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  gh_log="$CASE_DIR/gh-prebuilt.log"
+  OMABLADE_GH_LOG="$gh_log" OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
   assert_eq "$(sha256 "$prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
     "verified prebuilt binary not installed"
+  assert_contains "$gh_log" "attestation verify" "prebuilt provenance verification ran"
   assert_eq "$(sha256 "$prebuilt")" \
     "$(receipt_field "$h/.local/state/omablade/install.state" sha256)" \
     "install state prebuilt hash mismatch"
@@ -1329,6 +1343,29 @@ test_prebuilt_install() {
     "bad checksum did not fall back to source build"
   assert_eq "$(sha256 "$CASE_REPO/.build/switchblade")" \
     "$(sha256 "$h/.local/bin/omablade")" "source fallback binary mismatch"
+
+  # 12b2 unverified provenance fails closed and falls back to the source build.
+  new_case test12-bad-attest
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  new_home bad-attest
+  h=$CASE_HOME
+  rm -f "$CASE_REPO/.build/switchblade"
+  install_source_build_stub "$CASE_REPO"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-omablade"
+  write_prebuilt_binary "$prebuilt" "$version" "# prebuilt-release"
+  make_release_asset "$release" "$version" "$prebuilt"
+  touch "$CASE_DIR/fail-attest"
+  gh_log="$CASE_DIR/gh.log"
+  OMABLADE_GH_LOG="$gh_log" OMABLADE_TEST_FAIL_ATTEST="$CASE_DIR/fail-attest" \
+    OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  assert_str_contains "$LAST_ERR" "prebuilt build provenance verification failed" \
+    "bad attestation warning"
+  assert_contains "$h/.local/bin/omablade" "# source-build-stub" \
+    "bad attestation did not fall back to source build"
+  assert_contains "$gh_log" "attestation verify" "gh attestation command"
+  assert_contains "$gh_log" "--signer-workflow bteixeira691/omablade/.github/workflows/omablade-release.yml" \
+    "signer workflow pin"
 
   # 12c prebuilt version mismatch fails verification and falls back to source build.
   new_case test12-bad-version
