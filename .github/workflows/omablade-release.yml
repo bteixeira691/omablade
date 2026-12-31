@@ -1,17 +1,12 @@
 name: Omablade Release
 
-# Builds the prebuilt Linux x86_64 Omablade release tarball on tags
-# omablade-v* and publishes it as a GitHub release. A manual dispatch builds
-# the tarball and publishes only when inputs.publish is true.
+# Builds and publishes the prebuilt Linux x86_64 Omablade release tarball when
+# commits reach the production branch (merge dev into production). A manual
+# dispatch builds the tarball artifact for verification but never publishes.
 on:
   push:
-    tags: ['omablade-v*']
+    branches: [production]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Create or update the GitHub release for this version
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -104,7 +99,7 @@ jobs:
             exit 1
           fi
       - name: Attest release tarball provenance
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/production'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/dist/omablade-${{ steps.version.outputs.version }}-linux-x64.tar.gz
@@ -116,7 +111,7 @@ jobs:
 
   release:
     needs: build-linux
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish == true)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
