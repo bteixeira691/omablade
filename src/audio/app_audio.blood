@@ -148,8 +148,17 @@ priv fn app_audio_scrub(mut st: LauncherState, mut vs: LauncherViewState, host: 
     st.dirty = true
 }
 
+priv fn audio_unavailable_toast(a: AudioState, fallback: str) -> str {
+    if a.error.len() > 0 { a.error.clone() } else { fallback.clone() }
+}
+
 /// Set the default output's volume to `pct` and toast the level it reads back at.
 priv fn app_audio_set_volume(mut st: LauncherState, host: HostHandle, pct: u32, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if st.live.audio.error.len() > 0 {
+        let msg = st.live.audio.error.clone()
+        app_set_toast(mut st, msg, now_ns)
+        return ()
+    }
     if !st.live.audio.has_volume {
         app_set_toast(mut st, "This output has no volume control", now_ns)
         return ()
@@ -159,12 +168,20 @@ priv fn app_audio_set_volume(mut st: LauncherState, host: HostHandle, pct: u32, 
         if !st.is_live() {
             AudioState.set_volume_local(mut st.live.audio, pct)
         } else {
-            let _ = host_audio_set_volume(pct)
+            if !host_audio_set_volume(pct) {
+                app_audio_reload(mut st)
+                let msg = audio_unavailable_toast(st.live.audio, "Couldn't change volume")
+                app_set_toast(mut st, msg, now_ns)
+                return ()
+            }
             if audio_volume_detent_haptic(prev, pct) is .Some(hk) {
                 host_haptic(host, hk)
             }
             app_audio_reload(mut st)
         }
+    } else if st.is_live() && !st.live.audio.loaded {
+        app_set_toast(mut st, "Couldn't change volume", now_ns)
+        return ()
     }
     app_set_toast(mut st, "Volume ${AudioState.volume_label(st.live.audio)}", now_ns)
 }
@@ -174,11 +191,23 @@ priv fn app_audio_step_volume(mut st: LauncherState, host: HostHandle, delta: i6
 }
 
 priv fn app_audio_toggle_mute(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if st.live.audio.error.len() > 0 {
+        let msg = st.live.audio.error.clone()
+        app_set_toast(mut st, msg, now_ns)
+        if st.mode is ViewMode.Audio { host_announce(host, st.overlay.toast) }
+        return ()
+    }
     let want = !st.live.audio.muted
     if !st.is_live() {
         st.live.audio.muted = want
     } else {
-        let _ = host_audio_set_mute(want)
+        if !host_audio_set_mute(want) {
+            app_audio_reload(mut st)
+            let msg = audio_unavailable_toast(st.live.audio, "Couldn't change mute")
+            app_set_toast(mut st, msg, now_ns)
+            if st.mode is ViewMode.Audio { host_announce(host, st.overlay.toast) }
+            return ()
+        }
         host_haptic(host, HapticKind.LevelChange)
         app_audio_reload(mut st)
     }
@@ -236,7 +265,8 @@ priv fn app_exec_audio_action(mut st: LauncherState, mut vs: LauncherViewState, 
         RowActionKind.AudioOpenBluetooth => app_enter_mode(mut st, mut vs, host, ViewMode.Bluetooth)
         RowActionKind.AudioRefresh => {
             app_audio_reload(mut st)
-            app_set_toast(mut st, "Refreshed audio devices", now_ns)
+            let msg = audio_unavailable_toast(st.live.audio, "Refreshed audio devices")
+            app_set_toast(mut st, msg, now_ns)
         }
         _ => ()
     }

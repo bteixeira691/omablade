@@ -519,6 +519,7 @@ priv fn app_try_query_edit_key(
     }
 
     if word_ctrl && n > 0 && (key == 'a' || key == 'e' || key == 'b' || key == 'f') {
+        if st.mode is ViewMode.Emoji && !mods.shift && (key == 'b' || key == 'f') { return false }
         let target: u64 = if key == 'a' { 0 }
             else if key == 'e' { n }
             else if key == 'b' { ti_prev_char(st.query, st.input.query_cursor) }
@@ -627,7 +628,8 @@ priv fn app_text_fields(st: LauncherState, vs: LauncherViewState) -> Vec<TextFie
     }
     if st.overlay.actions.recording() { return out }
     if st.overlay.actions.open {
-        push_text_field(mut out, actions_search_rect(st.overlay.actions), "Filter actions")
+        let (pw, ph) = app_panel_size(st)
+        push_text_field(mut out, actions_search_rect_in(st.overlay.actions, pw, ph), "Filter actions")
         return out
     }
     if template_form_open(st) {
@@ -674,7 +676,7 @@ priv fn app_text_fields(st: LauncherState, vs: LauncherViewState) -> Vec<TextFie
             SettingsPage.OpenCodePassword { has_existing, .. } => push_text_field(mut out, settings_pw_input_rect(has_existing), "Password")
             SettingsPage.Applications { .. } => push_opt_text_field(mut out, vs.mode_search, "Search applications")
             SettingsPage.Currency { .. } => push_opt_text_field(mut out, vs.mode_search, "Search currencies")
-            SettingsPage.Aliases { .. } | SettingsPage.Fallbacks { .. } | SettingsPage.Hyperkey { .. } => ()
+            SettingsPage.Aliases { .. } | SettingsPage.Fallbacks { .. } | SettingsPage.Hyperkey { .. } | SettingsPage.Group { .. } => ()
         }
         ViewMode.Quicklinks => {
             if ql_picker_open(st) {
@@ -683,6 +685,7 @@ priv fn app_text_fields(st: LauncherState, vs: LauncherViewState) -> Vec<TextFie
                 push_text_field(mut out, ql_editor_field_rect(QuicklinkField.Keyword), "Keyword")
                 push_text_field(mut out, ql_editor_field_rect(QuicklinkField.Name), "Name")
                 push_text_field(mut out, ql_editor_field_rect(QuicklinkField.Url), "Link")
+                push_text_field(mut out, ql_editor_field_rect(QuicklinkField.Label), "Action Label")
             } else {
                 push_opt_text_field(mut out, vs.mode_search, "Search")
             }

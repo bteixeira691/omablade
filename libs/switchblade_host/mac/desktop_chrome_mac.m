@@ -690,6 +690,7 @@ uint64_t switchblade_mac_request_permission(uint64_t host, uint64_t kind) {
         return cal == 0uLL ? switchblade_mac_schedule_request(h, 90uLL, 1uLL) : switchblade_mac_open_calendar_settings();
     }
     if (kind == 3uLL) return gui2_contacts_manage_access(h);
+    if (kind == 4uLL) return gui2_media_manage_access(h);
     return 0;
 }
 

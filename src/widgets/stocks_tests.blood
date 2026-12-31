@@ -156,3 +156,51 @@ test "stock prices, deltas, volumes, and chart times follow the region (#1448)" 
     assert vt_find_run(sv, "15:30") is .Some
     assert vt_find_run(sv, "42,8M") is .Some
 }
+
+test "stock row does not copy the ticker while loading or after failure (#1472)" {
+    let loading_row = stock_build_root_row(StockQuote { status: StockStatus.Loading, symbol: "TSLA" }, "TSLA")
+    let error_row = stock_build_root_row(StockQuote { status: StockStatus.Error, symbol: "TSLA", error_msg: "Quote unavailable" }, "TSLA")
+    assert loading_row.copy_text == "" && row_primary_label(loading_row) == "Fetch"
+    assert error_row.copy_text == "" && row_primary_label(error_row) == "Fetch"
+    assert build_stock_root_actions(true)[0].kind is RowActionKind.RefreshQuote
+    assert build_stock_root_actions(false)[0].kind is RowActionKind.CopyResult
+
+    provide { std.sys.Host, HttpSimStore, AppTest } { provide { Http.Sim } {
+        let st = test_launcher(ViewMode.Root, false)
+        let vs = LauncherViewState.new()
+        let host = HostHandle { raw: 1 }
+        let q = st_dollar("TSLA")
+        st.visible = true
+        app_commit_query_edit(mut st, mut vs, host, (q, 5, 5))
+        assert st.rows.len() >= 1 && st.rows[0].copy_text == ""
+        assert app_copy_shortcut_action(st, false) is .None
+        let in_flight = HttpSimControl.requests().len()
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 1_500_000_000)
+        assert st.overlay.toast == ""
+        assert HttpSimControl.requests().len() == in_flight
+
+        let answered: u64 = 0
+        for round in 0..2 {
+            let reqs = HttpSimControl.requests()
+            for i in answered..reqs.len() { HttpSimControl.push_event(sim_http_err(reqs[i].req_id, "network_error"), false) }
+            answered = reqs.len()
+            app_http_on_ready(mut st, mut vs, host, 2_000_000_000 + round)
+        }
+        assert st.live.stocks.quote.status is StockStatus.Error
+        assert st.rows[0].copy_text == ""
+        assert app_copy_shortcut_action(st, false) is .None
+        app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.CopyResult, 2_500_000_000)
+        assert st.overlay.toast == ""
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 3_000_000_000)
+        assert st.overlay.toast == ""
+        assert HttpSimControl.requests().len() > answered
+
+        // A loaded quote still copies its formatted price.
+        let ready = stock_demo_quote("AMZN", StockRange.D1, 1000)
+        st.rows[0] = stock_build_root_row(ready, "AMZN")
+        assert st.rows[0].copy_text == "$262.47"
+        assert app_copy_shortcut_action(st, false) is .Some(RowActionKind.CopyResult)
+        app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.CopyResult, 4_000_000_000)
+        assert st.overlay.toast == "Copied $262.47"
+    } }
+}

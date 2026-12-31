@@ -2,9 +2,11 @@
 /// source skip gate, and the helpers that apply limits and sweep orphaned preview files.
 namespace switchblade
 
-/// How long unpinned clips stay: 7 days, 30 days, 3 months (default), 1 year, or forever.
+/// How long unpinned clips stay: 1 hour, 1 day, 7 days, 30 days, 3 months (default), 1 year, or forever.
 @derive(Eq, Copy)
 pub enum ClipRetention {
+    Hour,
+    Day,
     Week,
     Month,
     Quarter,
@@ -37,6 +39,7 @@ pub enum ClipEnterAction {
     Copy,
 }
 
+/// Stable `overrides.tsv` (`R\t`) encoding; keep 0..4 unchanged for existing files.
 @budget(max_heap_allocs: 0)
 pub fn ClipRetention.ix(r: ClipRetention) -> u64 {
     match r {
@@ -45,6 +48,8 @@ pub fn ClipRetention.ix(r: ClipRetention) -> u64 {
         ClipRetention.Quarter => 2,
         ClipRetention.Year => 3,
         ClipRetention.Forever => 4,
+        ClipRetention.Hour => 5,
+        ClipRetention.Day => 6,
     }
 }
 
@@ -55,19 +60,43 @@ pub fn ClipRetention.from_ix(i: u64) -> ClipRetention {
         1 => ClipRetention.Month,
         3 => ClipRetention.Year,
         4 => ClipRetention.Forever,
+        5 => ClipRetention.Hour,
+        6 => ClipRetention.Day,
         _ => ClipRetention.Quarter,
     }
 }
 
 @budget(max_heap_allocs: 0)
 pub fn ClipRetention.step(r: ClipRetention, fwd: bool) -> ClipRetention {
-    ClipRetention.from_ix(if fwd { (r.ix() + 1) % 5 } else { (r.ix() + 4) % 5 })
+    if fwd {
+        match r {
+            ClipRetention.Hour => ClipRetention.Day,
+            ClipRetention.Day => ClipRetention.Week,
+            ClipRetention.Week => ClipRetention.Month,
+            ClipRetention.Month => ClipRetention.Quarter,
+            ClipRetention.Quarter => ClipRetention.Year,
+            ClipRetention.Year => ClipRetention.Forever,
+            ClipRetention.Forever => ClipRetention.Hour,
+        }
+    } else {
+        match r {
+            ClipRetention.Hour => ClipRetention.Forever,
+            ClipRetention.Day => ClipRetention.Hour,
+            ClipRetention.Week => ClipRetention.Day,
+            ClipRetention.Month => ClipRetention.Week,
+            ClipRetention.Quarter => ClipRetention.Month,
+            ClipRetention.Year => ClipRetention.Quarter,
+            ClipRetention.Forever => ClipRetention.Year,
+        }
+    }
 }
 
 /// The retention window in seconds; `Forever` is 0.
 @budget(max_heap_allocs: 0)
 pub fn ClipRetention.secs(r: ClipRetention) -> i64 {
     match r {
+        ClipRetention.Hour => 3_600,
+        ClipRetention.Day => 86_400,
         ClipRetention.Week => 604_800,
         ClipRetention.Month => 2_592_000,
         ClipRetention.Quarter => 7_776_000,
@@ -78,6 +107,8 @@ pub fn ClipRetention.secs(r: ClipRetention) -> i64 {
 
 pub fn ClipRetention.label(r: ClipRetention) -> str {
     match r {
+        ClipRetention.Hour => "1 Hour",
+        ClipRetention.Day => "1 Day",
         ClipRetention.Week => "7 Days",
         ClipRetention.Month => "30 Days",
         ClipRetention.Quarter => "3 Months",
@@ -494,7 +525,7 @@ priv fn clip_would_drop(h: ClipboardHistory, retention: ClipRetention, max_items
 
 /// Apply the overrides' clipboard policy using already-loaded image byte sizes.
 /// Returns true when disk state matches memory so callers with `Fs` may sweep orphaned preview art.
-priv fn app_clip_apply_limits_loaded(mut st: LauncherState, now_s: i64, refreshed: u64) -> bool needs { Store, std.sys.Clock } {
+priv fn app_clip_apply_limits_loaded(mut st: LauncherState, now_s: i64, refreshed: u64) -> bool needs { Store, KeyStore, crypto.Crypto, std.sys.Clock } {
     st.panel.settings.pending_clip_prune = false
     st.clipboard.retention = st.overrides.clip_retention
     st.clipboard.max_items = st.overrides.clip_max_items
@@ -511,14 +542,52 @@ priv fn app_clip_apply_limits_loaded(mut st: LauncherState, now_s: i64, refreshe
         true
     }
     if st.mode is ViewMode.Clipboard { app_refresh_clip_keep_local(mut st, Option<ClipId>.None, now_s) }
+    if (st.mode is ViewMode.Root || st.mode is ViewMode.Widgets) && st.live.widgets_cfg.is_enabled(WidgetKind.Clipboard) {
+        app_sync_live_widgets(mut st, now_s)
+    }
     if saved { app_flush_stale_clip_import_undo(mut st) }
     st.dirty = true
     saved
 }
 
+/// Prune unpinned clips past the active retention window using wall-clock `now_s`, even when
+/// nothing new was copied (including across system sleep). Skips non-live runs, deferred
+/// Settings limit edits, and locked, unreadable, or partially decoded stores (fail-closed).
+priv fn app_clip_prune_expired(mut st: LauncherState, now_s: i64) -> bool needs { Store, KeyStore, crypto.Crypto, std.sys.Clock } {
+    if !st.is_live() || st.panel.settings.pending_clip_prune { return false }
+    if st.clipboard.retention.secs() <= 0 || st.clipboard.items.len() == 0 { return false }
+    if !clip_sweep_allowed(st.clipboard) { return false }
+    if clip_encrypt_active(st) && st.rt.clip_enc_key.len() != CLIP_ENC_KEY_LEN { return false }
+    let keep = app_selected_clip_id(st)
+    let pruned = ClipboardHistory.prune_expired(mut st.clipboard, now_s)
+    if pruned == 0 { return false }
+    paste_deck_sync_total(mut st.overlay.paste_deck, st.clipboard.paste_stack.len())
+    if app_save_clipboard(st) {
+        app_unlink_evicted_clip_files(mut st)
+    }
+    if st.mode is ViewMode.Clipboard {
+        app_refresh_clip_keep_local(mut st, keep, now_s)
+    }
+    if (st.mode is ViewMode.Root || st.mode is ViewMode.Widgets) && st.live.widgets_cfg.is_enabled(WidgetKind.Clipboard) {
+        app_sync_live_widgets(mut st, now_s)
+    }
+    st.dirty = true
+    true
+}
+
+/// Once-per-wall-second retention sweep for the event loop; also refreshes active Root search
+/// results when an expired clip disappears while the panel is open.
+priv fn app_clip_prune_tick(mut st: LauncherState, host: HostHandle, now_s: i64) needs { AppServices, std.sys.Clock } {
+    if now_s == st.live.last_clip_prune_s { return () }
+    st.live.last_clip_prune_s = now_s
+    if app_clip_prune_expired(mut st, now_s) && st.mode is ViewMode.Root && st.overrides.clip_in_search && st.query.len() > 0 {
+        app_rebuild_rows(mut st, host)
+    }
+}
+
 /// Apply a stepped clipboard limit immediately when it keeps every clip; otherwise defer pruning
 /// until leaving Settings and return a warning toast naming how many clips will be removed.
-priv fn app_settings_stage_clip_limits(mut st: LauncherState, now_s: i64) -> str needs { Store, std.sys.Fs, std.sys.Clock } {
+priv fn app_settings_stage_clip_limits(mut st: LauncherState, now_s: i64) -> str needs { Store, KeyStore, crypto.Crypto, std.sys.Fs, std.sys.Clock } {
     let refreshed = ClipboardHistory.refresh_image_bytes(mut st.clipboard)
     let drop_n = clip_would_drop(st.clipboard, st.overrides.clip_retention, st.overrides.clip_max_items, st.overrides.clip_max_bytes, now_s)
     if drop_n > 0 {
@@ -533,14 +602,14 @@ priv fn app_settings_stage_clip_limits(mut st: LauncherState, now_s: i64) -> str
 }
 
 /// Flush a deferred clipboard-limit prune once the user leaves Settings or hides the panel.
-priv fn app_settings_flush_clip_limits(mut st: LauncherState) needs { Store, std.sys.Clock } {
+priv fn app_settings_flush_clip_limits(mut st: LauncherState) needs { Store, KeyStore, crypto.Crypto, std.sys.Clock } {
     if !st.panel.settings.pending_clip_prune { return () }
     let _ = app_clip_apply_limits_loaded(mut st, now_epoch_s(), 0)
 }
 
 /// Sync the clipboard policy from the overrides, prune and evict to it, drop evicted files, save
 /// when anything went, and sweep orphaned preview art.
-priv fn app_clip_apply_limits(mut st: LauncherState, host: HostHandle, now_s: i64) needs { Store, std.sys.Fs, std.sys.Clock } {
+priv fn app_clip_apply_limits(mut st: LauncherState, host: HostHandle, now_s: i64) needs { Store, KeyStore, crypto.Crypto, std.sys.Fs, std.sys.Clock } {
     let _ = host
     let refreshed = ClipboardHistory.refresh_image_bytes(mut st.clipboard)
     if app_clip_apply_limits_loaded(mut st, now_s, refreshed) {
@@ -574,19 +643,28 @@ priv fn clip_sweep_allowed(h: ClipboardHistory) -> bool {
 /// Removes cached PNG files in clip-images and link-previews that no remaining clip references.
 priv fn app_clip_cache_sweep(st: LauncherState) needs { Store, std.sys.Fs } {
     if st.home.len() == 0 || !clip_sweep_allowed(st.clipboard) { return () }
+    if !(clip_migrate_marker_read(st.home) is ClipMigrateIntent.None) { return () }
     let live = clip_referenced_paths(st.clipboard.items)
     if st.catalog.last_import.file == "clipboard.tsv" {
         for p in st.catalog.last_import.deferred_unlinks {
             live.insert_str_view(p, true)
         }
     }
-    let dirs: Vec<str> = [host_data_path(st.home, "clip-images"), app_link_preview_cache_dir(st.home)]
+    let img_dir = host_data_path(st.home, "clip-images")
+    let guard_missing_idx = st.clipboard.index_missing
+    let dirs: Vec<str> = [img_dir.clone(), app_link_preview_cache_dir(st.home)]
     for dir in dirs {
         if dir.len() == 0 { continue }
+        let is_img_dir = dir == img_dir
+        // When clipboard.tsv was absent on load, keep recoverable encrypted images intact.
+        if is_img_dir && guard_missing_idx && clip_encrypt_active(st) { continue }
         for e in (std.sys.Fs.list(dir) ?? []) {
             if std.text.ends_with(e.name, ".png") {
                 let full = "$dir/${e.name}"
                 if !live.contains_str(full) && preview_unlink_ok(full, dir) {
+                    if is_img_dir && guard_missing_idx && !(clip_file_is_encrypted(full) is .Ok(.Some(false))) {
+                        continue
+                    }
                     host_unlink_file(full)
                 }
             }

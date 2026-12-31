@@ -3,8 +3,11 @@
 //   - #1384: NSTextInputClient replacementRange deletes replaced text before preedit/commit
 //   - #1385: Control chords reach the IME while composing, and the app when not composing
 //   - #1386: color emoji glyphs in text runs preserve luminance polarity in light appearance
+//   - #1515: 1:1 glyph projection on rounded drawable sizes and UV clamping against gutter bleed
+//   - subpixel glyph atlas: 4 distinct bins at 2.0x/2.6x and nearest-quarter-pixel rounding with carry
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
+#import <Metal/Metal.h>
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -352,13 +355,445 @@ static void test_emoji_text_polarity(void) {
     blood_ui_close(h);
 }
 
+typedef struct {
+    id<MTLBuffer> buf;
+    dispatch_semaphore_t done;
+    uint32_t w;
+    uint32_t h;
+    bool ok;
+} GlyphCapCtx;
+
+static void glyph_cap_post_pass(void *ctx, void *dev_p, void *cb_p, void *tex_p,
+                                uint32_t w_pt, uint32_t h_pt, float scale) {
+    (void)dev_p; (void)w_pt; (void)h_pt; (void)scale;
+    GlyphCapCtx *c = (GlyphCapCtx *)ctx;
+    id<MTLCommandBuffer> cb = (__bridge id<MTLCommandBuffer>)cb_p;
+    id<MTLTexture> tex = (__bridge id<MTLTexture>)tex_p;
+    if (!c->buf || tex.width != c->w || tex.height != c->h) return;
+    id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder];
+    if (!bl) return;
+    [bl copyFromTexture:tex sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0)
+             sourceSize:MTLSizeMake(c->w, c->h, 1)
+               toBuffer:c->buf destinationOffset:0
+  destinationBytesPerRow:(NSUInteger)c->w * 4u
+destinationBytesPerImage:(NSUInteger)c->w * (NSUInteger)c->h * 4u];
+    [bl endEncoding];
+    dispatch_semaphore_t done = c->done;
+    c->ok = true;
+    [cb addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull fin) {
+        (void)fin;
+        dispatch_semaphore_signal(done);
+    }];
+}
+
+static void seed_atlas_with_glyph(UiMetal *m, const char *utf8, float pt_start, int count) {
+    uint32_t len = (uint32_t)strlen(utf8);
+    TextRun runs[16];
+    assert(count <= 16);
+    for (int i = 0; i < count; i++) {
+        memset(&runs[i], 0, sizeof(runs[i]));
+        runs[i].rect = (blood_f32x4){ 4.0f, 4.0f, 200.0f, 120.0f };
+        runs[i].byte_len = len;
+        runs[i].size_milli = (uint16_t)lroundf((pt_start + (float)i) * 16.0f);
+        runs[i].rgba[0] = runs[i].rgba[1] = runs[i].rgba[2] = runs[i].rgba[3] = 255u;
+    }
+    uint64_t ok = ui_metal_render_frame(
+        m, NULL, 0, NULL, 0, NULL, 0, runs, (uint32_t)count,
+        (const uint8_t *)utf8, len, NULL, 0, NULL, 0, NULL, 0,
+        false, 0.0f, UI_METAL_OFFSCREEN);
+    assert(ok != 0);
+}
+
+static void render_layer_capture(UiMetal *m, CAMetalLayer *layer, uint32_t dw, uint32_t dh,
+                                 const TextRun *runs, uint32_t run_count,
+                                 const char *text, uint8_t *out) {
+    layer.framebufferOnly = NO;
+    layer.drawableSize = CGSizeMake(dw, dh);
+    size_t nb = (size_t)dw * (size_t)dh * 4u;
+    GlyphCapCtx cap = {
+        .buf = [layer.device newBufferWithLength:nb options:MTLResourceStorageModeShared],
+        .done = dispatch_semaphore_create(0),
+        .w = dw,
+        .h = dh,
+        .ok = false,
+    };
+    assert(cap.buf && cap.done);
+    ui_metal_set_post_pass(m, glyph_cap_post_pass, &cap);
+    uint64_t us = ui_metal_render_frame(
+        m, NULL, 0, NULL, 0, NULL, 0, runs, run_count,
+        (const uint8_t *)text, strlen(text), NULL, 0, NULL, 0, NULL, 0,
+        false, 0.0f, UI_METAL_WINDOW);
+    ui_metal_set_post_pass(m, NULL, NULL);
+    assert(us != 0 && cap.ok);
+    long waited = dispatch_semaphore_wait(cap.done, dispatch_time(DISPATCH_TIME_NOW, 5LL * NSEC_PER_SEC));
+    assert(waited == 0);
+    memcpy(out, cap.buf.contents, nb);
+}
+
+static void test_glyph_target_px_and_gutter_clamp(void) {
+    // Part 1: 750x460 at ui_scale = 1.15 on 2x Retina produces phys_w = round(750 * 1.15f) = 862,
+    // so drawableSize is 1724x1058 while viewport_pt * scale is 1725x1058. Glyphs crossing the
+    // midpoint seam must stay 1:1 with the 1725x1058 reference and never bleed stale gutter ink.
+    const uint32_t W = 750u, H = 460u;
+    const float sc = 2.0f * 1.15f;
+    const uint32_t rw = 1725u, rh = 1058u;
+    const char *sample = "copenhagen theme";
+    TextRun runs[3];
+    memset(runs, 0, sizeof(runs));
+    const float xs[3] = { 360.0f, 328.0f, 374.0f };
+    const float ys[3] = { 100.0f, 140.0f, 220.0f };
+    for (int i = 0; i < 3; i++) {
+        runs[i].rect = (blood_f32x4){ xs[i], ys[i], 200.0f, 21.0f };
+        runs[i].byte_len = (uint32_t)strlen(sample);
+        runs[i].size_milli = 14u * 16u;
+        runs[i].rgba[0] = runs[i].rgba[1] = runs[i].rgba[2] = runs[i].rgba[3] = 255u;
+    }
+
+    size_t rnb = (size_t)rw * rh * 4u;
+    uint8_t *ref = malloc(rnb);
+    assert(ref);
+    UiMetal *mref = ui_metal_create(NULL, W, H, sc, true);
+    assert(mref);
+    assert(ui_metal_render_frame(mref, NULL, 0, NULL, 0, NULL, 0, runs, 3,
+                                 (const uint8_t *)sample, strlen(sample),
+                                 NULL, 0, NULL, 0, NULL, 0, false, 0.0f, UI_METAL_OFFSCREEN) != 0);
+    assert(ui_metal_read_pixels(mref, ref, rnb) == rnb);
+    ui_metal_destroy(mref);
+
+    CAMetalLayer *layer = [CAMetalLayer layer];
+    layer.frame = CGRectMake(0, 0, W, H);
+    UiMetal *m = ui_metal_create((__bridge void *)layer, W, H, 2.0f, false);
+    assert(m);
+    // Coat the first atlas shelf with solid full-block ink (U+2588), then trigger a scale reset
+    // so the uncleared private atlas gutters retain stale non-zero coverage.
+    seed_atlas_with_glyph(m, "\xE2\x96\x88", 28.0f, 16);
+    ui_metal_resize(m, W, H, sc);
+
+    bool part1_ok = true;
+    const uint32_t dims[3][2] = { { 1724u, 1058u }, { 1726u, 1058u }, { 1724u, 1057u } };
+    for (int d = 0; d < 3; d++) {
+        uint32_t dw = dims[d][0], dh = dims[d][1];
+        uint8_t *got = malloc((size_t)dw * dh * 4u);
+        assert(got);
+        render_layer_capture(m, layer, dw, dh, runs, 3, sample, got);
+        uint32_t cw = rw < dw ? rw : dw;
+        uint32_t ch = rh < dh ? rh : dh;
+        uint64_t lit = 0, diff = 0;
+        for (uint32_t y = 0; y < ch; y++) {
+            for (uint32_t x = 0; x < cw; x++) {
+                const uint8_t *a = ref + ((size_t)y * rw + x) * 4u;
+                const uint8_t *b = got + ((size_t)y * dw + x) * 4u;
+                if (a[3] > 0) lit++;
+                if (memcmp(a, b, 4u) != 0) diff++;
+            }
+        }
+        if (diff != 0) {
+            fprintf(stderr, "target_px %ux%u mismatch: lit=%llu diff=%llu\n",
+                    dw, dh, (unsigned long long)lit, (unsigned long long)diff);
+        }
+        if (!(lit > 1000u && diff == 0u)) part1_ok = false;
+        free(got);
+    }
+    ui_metal_destroy(m);
+    free(ref);
+
+    // Part 2: A divergent mid-resize drawable (1490 vs 1500, beyond rounding tolerance) keeps
+    // viewport_pt * scale projection, yet glyph_fs UV clamping must still prevent stale gutter
+    // ink from bleeding into any glyph edge.
+    const uint32_t dw = 1490u, dh = 920u;
+    const char *padded = "  copenhagen theme  ";
+    enum { NR = 120 };
+    TextRun sweep[NR];
+    memset(sweep, 0, sizeof(sweep));
+    for (int i = 0; i < NR; i++) {
+        sweep[i].rect = (blood_f32x4){ 10.0f + (float)i * 4.37f, 10.0f + (float)(i % 20) * 21.0f, 200.0f, 21.0f };
+        sweep[i].byte_len = (uint32_t)strlen(padded);
+        sweep[i].size_milli = 14u * 16u;
+        sweep[i].rgba[0] = sweep[i].rgba[1] = sweep[i].rgba[2] = 255u;
+        sweep[i].rgba[3] = 64u;
+    }
+    size_t dnb = (size_t)dw * dh * 4u;
+    uint8_t *dirty_px = malloc(dnb);
+    uint8_t *hollow_px = malloc(dnb);
+    assert(dirty_px && hollow_px);
+
+    CAMetalLayer *ld = [CAMetalLayer layer];
+    ld.frame = CGRectMake(0, 0, W, H);
+    UiMetal *md = ui_metal_create((__bridge void *)ld, W, H, 1.5f, false);
+    assert(md);
+    seed_atlas_with_glyph(md, "\xE2\x96\x88", 30.0f, 16); // solid U+2588
+    ui_metal_resize(md, W, H, 2.0f);
+    render_layer_capture(md, ld, dw, dh, sweep, NR, padded, dirty_px);
+    ui_metal_destroy(md);
+
+    CAMetalLayer *lh = [CAMetalLayer layer];
+    lh.frame = CGRectMake(0, 0, W, H);
+    UiMetal *mh = ui_metal_create((__bridge void *)lh, W, H, 1.5f, false);
+    assert(mh);
+    seed_atlas_with_glyph(mh, "\xE2\x96\xA1", 40.0f, 16); // hollow U+25A1
+    ui_metal_resize(mh, W, H, 2.0f);
+    render_layer_capture(mh, lh, dw, dh, sweep, NR, padded, hollow_px);
+    ui_metal_destroy(mh);
+
+    uint64_t bleed = 0, dlit = 0;
+    for (size_t i = 0; i < dnb; i += 4u) {
+        if (dirty_px[i + 3u] > 0) dlit++;
+        if (memcmp(dirty_px + i, hollow_px + i, 4u) != 0) bleed++;
+    }
+    if (bleed != 0) {
+        fprintf(stderr, "divergent drawable gutter bleed: lit=%llu bleed=%llu\n",
+                (unsigned long long)dlit, (unsigned long long)bleed);
+    }
+    assert(part1_ok && dlit > 5000u && bleed == 0u);
+    free(dirty_px);
+    free(hollow_px);
+}
+static double render_subpx_glyph(UiMetal *m, float x_pt, float shift_pt, float loose,
+                                 uint32_t pw, uint32_t ph, uint8_t *out, double *out_mass) {
+    size_t nb = (size_t)pw * ph * 4u;
+    TextRun tr = { .rect = { x_pt, 4.0f, 24.0f, 24.0f }, .byte_len = 1u, .size_milli = 14u * 16u,
+                   .rgba = { 255u, 255u, 255u, 255u }, .shift = { shift_pt, 0.0f }, .loose = loose };
+    assert(ui_metal_render_frame(m, NULL, 0, NULL, 0, NULL, 0, &tr, 1, (const uint8_t *)"n", 1u,
+                                 NULL, 0, NULL, 0, NULL, 0, false, 0.0f, UI_METAL_OFFSCREEN) != 0);
+    assert(ui_metal_read_pixels(m, out, nb) == nb);
+    double sx = 0.0, sw = 0.0;
+    for (uint32_t y = 0; y < ph; y++) {
+        for (uint32_t x = 0; x < pw; x++) {
+            uint8_t r = out[((size_t)y * pw + x) * 4u + 2u];
+            if (r > 0u) { sx += (double)x * r; sw += r; }
+        }
+    }
+    if (out_mass) *out_mass = sw;
+    return sw > 0.0 ? sx / sw : -1.0;
+}
+
+static void test_glyph_subpixel_bins_and_rounding(void) {
+    const uint32_t W = 40u, H = 32u;
+    const float scales[2] = { 2.0f, 2.6f };
+    for (int s = 0; s < 2; s++) {
+        float sc = scales[s];
+        uint32_t pw = (uint32_t)llround((double)W * sc), ph = (uint32_t)llround((double)H * sc);
+        size_t nb = (size_t)pw * ph * 4u;
+        UiMetal *m = ui_metal_create(NULL, W, H, sc, true);
+        assert(m);
+        uint8_t *bins[5] = { 0 };
+        double cx[5] = { 0 }, mass[5] = { 0 };
+        for (int b = 0; b < 5; b++) {
+            bins[b] = malloc(nb);
+            assert(bins[b]);
+            float x_pt = (16.0f + 0.25f * (float)b + (s == 0 ? 0.0f : 0.01f)) / sc;
+            cx[b] = render_subpx_glyph(m, x_pt, 0.0f, 0.0f, pw, ph, bins[b], &mass[b]);
+            assert(mass[b] > 0.0 && fabs(mass[b] - mass[0]) < 0.15 * mass[0]);
+        }
+        int distinct = 0;
+        for (int i = 0; i < 4; i++)
+            for (int j = i + 1; j < 4; j++)
+                if (memcmp(bins[i], bins[j], nb) != 0) distinct++;
+        assert(distinct == 6);
+        for (int b = 0; b < 4; b++) assert(cx[b + 1] > cx[b] + 0.05);
+        assert(cx[3] - cx[0] > 0.50 && cx[3] - cx[0] < 0.95);
+        for (uint32_t y = 0; y < ph; y++) // 17.0 px equals 16.0 px shifted right by 1 px
+            assert(memcmp(bins[0] + (size_t)y * pw * 4u, bins[4] + ((size_t)y * pw + 1u) * 4u,
+                          (size_t)(pw - 1u) * 4u) == 0);
+        if (s == 0) {
+            uint8_t *got = malloc(nb);
+            assert(got);
+            const struct { float x, sh; int want; } cases[] = {
+                { 8.025f, 0.0f, 0 }, { 8.0625f, 0.0f, 1 }, { 8.10f, 0.0f, 1 },
+                { 8.43f, 0.0f, 3 },  { 8.4375f, 0.0f, 4 }, { 8.45f, 0.0f, 4 },
+                { -0.05f, 8.0f, 0 }, { -1e-20f, 8.0f, 0 }, { -0.10f, 8.5f, 3 },
+            };
+            for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+                (void)render_subpx_glyph(m, cases[i].x, cases[i].sh, 0.0f, pw, ph, got, NULL);
+                assert(memcmp(got, bins[cases[i].want], nb) == 0);
+            }
+            double lcx = render_subpx_glyph(m, 8.45f, 0.0f, 1.0f, pw, ph, got, NULL);
+            assert(fabs((lcx - cx[4]) - (-0.10)) < 0.08);
+            double hm = 1.0;
+            (void)render_subpx_glyph(m, 1e38f, 0.0f, 0.0f, pw, ph, got, &hm);
+            assert(hm == 0.0);
+            (void)render_subpx_glyph(m, -1e38f, 0.0f, 0.0f, pw, ph, got, &hm);
+            assert(hm == 0.0);
+            free(got);
+        }
+        for (int b = 0; b < 5; b++) free(bins[b]);
+        ui_metal_destroy(m);
+    }
+}
+
+static void test_panel_resizable_bounds_and_edges(void) {
+    NSRect vf = NSMakeRect(0, 25, 1440, 875);
+    NSSize mn = NSZeroSize, mx = NSZeroSize;
+    NSRect lim = NSZeroRect;
+
+    panel_resize_bounds(vf, 750, 460, 1.0f, &mn, &mx, &lim);
+    assert(mn.width == 750.0 && mn.height == 460.0);
+    assert(mx.width == 1408.0 && mx.height == 843.0);
+    assert(NSMinX(lim) == 16.0 && NSMinY(lim) == 41.0);
+    assert(NSMaxX(lim) == 1424.0 && NSMaxY(lim) == 884.0);
+
+    // UI scale presets (90%, 115%, 130%) scale minSize while keeping screen maxSize in screen pt.
+    panel_resize_bounds(vf, 750, 460, 0.9f, &mn, &mx, NULL);
+    assert(mn.width == 675.0 && mn.height == 414.0 && mx.width == 1408.0);
+    panel_resize_bounds(vf, 750, 460, 1.15f, &mn, &mx, NULL);
+    assert(mn.width == round(750.0 * (double)1.15f) && mn.height == round(460.0 * (double)1.15f));
+    panel_resize_bounds(vf, 750, 460, 1.3f, &mn, &mx, NULL);
+    assert(mn.width == round(750.0 * (double)1.3f) && mn.height == round(460.0 * (double)1.3f));
+
+    // Tiny screen never produces max < min.
+    panel_resize_bounds(NSMakeRect(0, 0, 600, 400), 750, 460, 1.0f, &mn, &mx, NULL);
+    assert(mx.width == 750.0 && mx.height == 460.0);
+
+    // L-shaped edge/corner hit-testing (unflipped window coords: y = 0 bottom, y = h top).
+    NSSize sz = NSMakeSize(750, 460);
+    assert(panel_resize_edge_at(sz, NSMakePoint(375, 230)) == 0u);
+    assert(panel_resize_edge_at(sz, NSMakePoint(14, 14)) == 0u);
+    assert(panel_resize_edge_at(sz, NSMakePoint(14, 446)) == 0u);
+    assert(panel_resize_edge_at(sz, NSMakePoint(736, 14)) == 0u);
+    assert(panel_resize_edge_at(sz, NSMakePoint(4, 230)) == UI_EDGE_LEFT);
+    assert(panel_resize_edge_at(sz, NSMakePoint(746, 230)) == UI_EDGE_RIGHT);
+    assert(panel_resize_edge_at(sz, NSMakePoint(375, 456)) == UI_EDGE_TOP);
+    assert(panel_resize_edge_at(sz, NSMakePoint(375, 4)) == UI_EDGE_BOTTOM);
+    assert(panel_resize_edge_at(sz, NSMakePoint(-4, 230)) == UI_EDGE_LEFT);
+    assert(panel_resize_edge_at(sz, NSMakePoint(-12, 230)) == 0u);
+    assert(panel_resize_edge_at(sz, NSMakePoint(4, 14)) == (UI_EDGE_LEFT | UI_EDGE_BOTTOM));
+    assert(panel_resize_edge_at(sz, NSMakePoint(14, 4)) == (UI_EDGE_LEFT | UI_EDGE_BOTTOM));
+    assert(panel_resize_edge_at(sz, NSMakePoint(746, 12)) == (UI_EDGE_RIGHT | UI_EDGE_BOTTOM));
+    assert(panel_resize_edge_at(sz, NSMakePoint(4, 448)) == (UI_EDGE_LEFT | UI_EDGE_TOP));
+    assert(panel_resize_edge_at(sz, NSMakePoint(746, 456)) == (UI_EDGE_RIGHT | UI_EDGE_TOP));
+
+    // Drag clamping (inward to min, outward to screen limit, opposite edge pinned).
+    panel_resize_bounds(vf, 750, 460, 1.0f, &mn, &mx, &lim);
+    NSRect start = NSMakeRect(345, 300, 750, 460);
+    NSRect shrunk = panel_resize_frame_for_drag(start, UI_EDGE_RIGHT | UI_EDGE_BOTTOM, -200, 200, mn, mx, lim);
+    assert(NSEqualRects(shrunk, start));
+    NSRect grown_br = panel_resize_frame_for_drag(start, UI_EDGE_RIGHT | UI_EDGE_BOTTOM, 900, -900, mn, mx, lim);
+    assert(NSMinX(grown_br) == 345.0 && NSMaxY(grown_br) == 760.0);
+    assert(NSMaxX(grown_br) == 1424.0 && NSMinY(grown_br) == 41.0);
+    NSRect grown_tl = panel_resize_frame_for_drag(start, UI_EDGE_LEFT | UI_EDGE_TOP, -900, 900, mn, mx, lim);
+    assert(NSMaxX(grown_tl) == 1095.0 && NSMinY(grown_tl) == 300.0);
+    assert(NSMinX(grown_tl) == 16.0 && NSMaxY(grown_tl) == 884.0);
+
+    // Restore keeps saved top-center anchor on the same screen, or current top-center on another.
+    NSRect restored = panel_resize_restore_frame(start, grown_br, true, NSMakeSize(750, 460), vf);
+    assert(NSEqualRects(restored, start));
+    NSRect other_vf = NSMakeRect(1440, 0, 1920, 1080);
+    NSRect on_other = NSMakeRect(1800, 200, 1000, 600);
+    NSRect restored_other = panel_resize_restore_frame(start, on_other, true, NSMakeSize(750, 460), other_vf);
+    assert(NSMidX(restored_other) == NSMidX(on_other) && NSMaxY(restored_other) == NSMaxY(on_other));
+    assert(NSWidth(restored_other) == 750.0 && NSHeight(restored_other) == 460.0);
+}
+
+static void test_panel_resizable_toggle_and_restore(void) {
+    NSRect vf = NSMakeRect(0, 25, 1440, 875);
+    const NSWindowStyleMask pmask = NSWindowStyleMaskBorderless |
+        NSWindowStyleMaskNonactivatingPanel | NSWindowStyleMaskFullSizeContentView;
+    // Start from a compact 56 pt panel centered at x = 345, top = 760.
+    NSRect compact = NSMakeRect(345, 704, 750, 56);
+    UiPanel *panel = [[UiPanel alloc] initWithContentRect:compact styleMask:pmask
+                                                 backing:NSBackingStoreBuffered defer:NO];
+    panel.opaque = NO;
+    panel.backgroundColor = [NSColor clearColor];
+    NSView *root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 750, 56)];
+    root.wantsLayer = YES;
+    panel.contentView = root;
+
+    MacShell s = {0};
+    pthread_mutex_init(&s.mu, NULL);
+    pthread_cond_init(&s.cv, NULL);
+    s.tb.numer = 1;
+    s.tb.denom = 1;
+    s.is_panel = true;
+    s.scale = 2.0f;
+    s.ui_scale = 1.0f;
+    s.w_pt = 750u;
+    s.h_pt = 56u;
+    s.window = panel;
+
+    // Non-panel and overlay shells reject panel resizing.
+    s.is_panel = false;
+    assert(apply_panel_resizable(&s, true, 750, 460, vf) == 0u);
+    s.is_panel = true;
+    s.is_overlay = true;
+    assert(apply_panel_resizable(&s, true, 750, 460, vf) == 0u);
+    s.is_overlay = false;
+
+    // Enable: adds NSWindowStyleMaskResizable without a titlebar, expands compact -> 750x460.
+    assert(apply_panel_resizable(&s, true, 750, 460, vf) == 1u);
+    assert(s.panel_resizable && s.has_saved_panel_frame);
+    assert((panel.styleMask & NSWindowStyleMaskResizable) != 0);
+    assert((panel.styleMask & NSWindowStyleMaskTitled) == 0);
+    assert(panel.opaque == NO);
+    assert(panel.minSize.width == 750.0 && panel.minSize.height == 460.0);
+    assert(panel.maxSize.width == 1408.0 && panel.maxSize.height == 843.0);
+    assert(NSEqualRects(panel.frame, NSMakeRect(345, 300, 750, 460)));
+    assert(s.w_pt == 750u && s.h_pt == 460u);
+
+    // Drag bottom-right corner outward past screen edge: clamps and queues EV_RESIZE.
+    s.left_drag_owner = 3u;
+    s.resize_edges = UI_EDGE_RIGHT | UI_EDGE_BOTTOM;
+    s.resize_start_mouse = NSMakePoint(1095, 300);
+    s.resize_start_frame = panel.frame;
+    panel_step_resize_drag(&s, NSMakePoint(1900, -200), vf);
+    assert(NSMaxX(panel.frame) == 1424.0 && NSMinY(panel.frame) == 41.0);
+    assert(s.w_pt == 1079u && s.h_pt == 719u);
+    assert(s.inbox_head != s.inbox_tail);
+    HostEvent ev = s.inbox[s.inbox_head];
+    assert(ev.kind == 2u && ev.a == 1079 * 16 && ev.b == 719 * 16);
+
+    // Disable (even mid-drag): clears mask, minSize, drag latch, and restores top-center anchor.
+    assert(apply_panel_resizable(&s, false, 750, 460, vf) == 1u);
+    assert(!s.panel_resizable && !s.has_saved_panel_frame);
+    assert(s.resize_edges == 0u && s.left_drag_owner == 0u);
+    assert(s.min_w_pt == 0.0f && s.min_h_pt == 0.0f);
+    assert((panel.styleMask & NSWindowStyleMaskResizable) == 0);
+    assert(panel.minSize.width == 0.0 && panel.minSize.height == 0.0);
+    assert(NSEqualRects(panel.frame, NSMakeRect(345, 300, 750, 460)));
+    assert(s.w_pt == 750u && s.h_pt == 460u);
+
+    // Repeated disable is a no-op and does not disturb a compact 56 pt frame.
+    [panel setFrame:compact display:NO];
+    s.h_pt = 56u;
+    assert(apply_panel_resizable(&s, false, 750, 460, vf) == 1u);
+    assert(NSEqualRects(panel.frame, compact) && s.h_pt == 56u);
+
+    // Scaled (115%) enable sets scaled minSize and restores scaled frame centered on saved anchor.
+    s.ui_scale = 1.15f;
+    CGFloat sw = round(750.0 * (double)1.15f);
+    CGFloat sh = round(460.0 * (double)1.15f);
+    NSRect scaled_start = NSMakeRect(round(720.0 - sw * 0.5), 760.0 - sh, sw, sh);
+    [panel setFrame:scaled_start display:NO];
+    s.w_pt = 750u;
+    s.h_pt = 460u;
+    assert(apply_panel_resizable(&s, true, 750, 460, vf) == 1u);
+    assert(panel.minSize.width == sw && panel.minSize.height == sh);
+    s.left_drag_owner = 3u;
+    s.resize_edges = UI_EDGE_RIGHT;
+    s.resize_start_mouse = NSMakePoint(NSMaxX(scaled_start), 500);
+    s.resize_start_frame = scaled_start;
+    panel_step_resize_drag(&s, NSMakePoint(NSMaxX(scaled_start) + 230, 500), vf);
+    assert(s.w_pt == 950u && s.h_pt == 460u);
+    assert(apply_panel_resizable(&s, false, 750, 460, vf) == 1u);
+    assert(NSEqualRects(panel.frame, scaled_start) && s.w_pt == 750u && s.h_pt == 460u);
+
+    s.window = nil;
+    pthread_cond_destroy(&s.cv);
+    pthread_mutex_destroy(&s.mu);
+}
+
+#include "shell_mac_quit_test_cases.h"
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication].activationPolicy = NSApplicationActivationPolicyProhibited;
+        test_quit_lifecycle();
         test_reopen_summon_hotkey();
         test_accent_replacement_range();
         test_ime_ctrl_while_composing();
         test_emoji_text_polarity();
+        test_glyph_target_px_and_gutter_clamp();
+        test_glyph_subpixel_bins_and_rounding();
+        test_panel_resizable_bounds_and_edges();
+        test_panel_resizable_toggle_and_restore();
         printf("shell_mac_test: ok\n");
     }
     return 0;

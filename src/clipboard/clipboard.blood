@@ -58,6 +58,8 @@ pub struct ClipEntry {
     pub rtf: str = ""
     /// HTML copied with the text, "" when there was none or it was over `CLIP_RICH_MAX_BYTES`.
     pub html: str = ""
+    /// Session-only resolved local image path for a plain-text clip; never persisted or evicted.
+    pub preview_image_path: str = ""
 }
 
 /// Opt-in clipboard ring kept newest first; display filters float pinned entries to the top.
@@ -77,6 +79,12 @@ pub struct ClipboardHistory {
     pub skipped_rows: u64 = 0
     /// True when an existing `clipboard.tsv` could not be read (blocks saves and orphan cache sweep).
     pub read_failed: bool = false
+    /// Non-empty when `clipboard.tsv` is encrypted and could not be unlocked (also sets `read_failed`).
+    pub locked_reason: str = ""
+    /// True when `clipboard.tsv` on disk uses the `SBCE1\0` encrypted envelope.
+    pub encrypted_on_disk: bool = false
+    /// True when `clipboard.tsv` was absent on disk at load (keeps encrypted orphan images intact).
+    pub index_missing: bool = false
 }
 
 priv fn clip_kind_label(k: ClipKind) -> str {

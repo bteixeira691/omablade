@@ -36,14 +36,16 @@ priv fn in_panel_drag_band(px: f32, py: f32) -> bool {
 }
 
 /// True when a control inside the header/footer drag band owns (`px`, `py`).
-priv fn drag_band_hit_control(st: LauncherState, vs: LauncherViewState, px: f32, py: f32) -> bool {
+priv fn drag_band_hit_control(st: LauncherState, vs: LauncherViewState, px: f32, py: f32) -> bool needs { TextMeasure } {
     if (hit_test_footer_hint(vs, px, py) is .Some) || view_hover_sig(vs, px, py, true) != 0 {
         return true
     }
     if st.mode is ViewMode.Root {
         hit_test_scope_pill(vs, px, py) || (screenshots_is_active(st) && (hit_test_screenshots_view_toggle(px, py) is .Some)) || (st.panel.knobs_open && (hit_test_footer_knobs(px, py) || (hit_test_footer_glass(px, py, st.panel.glass, st.panel.glass_slots) is Option.Some)))
     } else if st.mode is ViewMode.Camera {
-        hit_test_camera_device_pill(px, py, cam_device_label(st.live.cam, st.overlay.toast).len())
+        let (pw, ph) = app_panel_size(st)
+        let is_live = st.live.cam.status is CameraStatus.Live
+        hit_test_camera_device_pill_in(px, py, pw, ph, cam_device_label(st.live.cam, st.overlay.toast), is_live, is_live && CameraState.has_scan(st.live.cam), st.platform)
     } else if st.mode is ViewMode.Dictionary {
         hit_test_dict_back_pill(px, py, st.dict.history.len() > 0)
     } else {
@@ -129,7 +131,7 @@ priv fn footer_hint_key(mode: ViewMode, label: str) -> (u32, u32) {
         ViewMode.Settings => match label {
             "Change" => (KEY_RIGHT, 0)
             "Section" => (KEY_TAB, 0)
-            "Done" | "Cancel" => (KEY_ESCAPE, 0)
+            "Back" | "Done" | "Cancel" => (KEY_ESCAPE, 0)
             "Remove Last" | "Delete Alias" => (KEY_BACKSPACE, 0)
             "Undo" => ('z', MOD_CMD)
             "Retry" | "Reset" => ('r', MOD_CMD)
@@ -273,8 +275,14 @@ priv fn app_handle_footer_hint_click(mut st: LauncherState, mut vs: LauncherView
 priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, px: f32, py: f32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
     // A press whose release never arrived.
     app_pin_drag_cancel(mut st, mut vs, now_ns)
+    vs.file_drag = .None
     vs.sb_drag = .None
     vs.text_drag = .None
+    if is_context_click(st.platform, mods) {
+        app_handle_context_click(mut st, mut vs, host, px, py, now_ns)
+        vs.text_click = .None
+        return ()
+    }
     if !(st.overlay.card is PanelCard.None) {
         app_handle_card_click(mut st, host, px, py, now_ns)
     } else if alias_editor_open(st) {
@@ -282,12 +290,13 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
     } else if st.overlay.actions.recording() {
         app_recorder_click(mut st, mut vs, host, px, py, now_ns)
     } else if st.overlay.actions.open {
-        if hit_test_actions_popover(px, py, st.overlay.actions) is .Some(a_idx) {
+        let (pw, ph) = app_panel_size(st)
+        if hit_test_actions_popover_in(px, py, st.overlay.actions, pw, ph) is .Some(a_idx) {
             let act_kind = st.overlay.actions.filtered[a_idx].kind
             let act_payload = st.overlay.actions.filtered[a_idx].payload_idx
             ActionsMenuState.close(mut st.overlay.actions)
             app_dispatch_picked_action(mut st, mut vs, host, act_kind, act_payload, now_ns)
-        } else if !hit_test_actions_box(px, py, st.overlay.actions) {
+        } else if !hit_test_actions_box_in(px, py, st.overlay.actions, pw, ph) {
             ActionsMenuState.close(mut st.overlay.actions)
         }
         st.dirty = true
@@ -331,7 +340,7 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
         app_back_step(mut st, mut vs, host)
     } else if !drag_band_hit_control(st, vs, px, py) && (app_try_query_click(mut st, mut vs, host, px, py, mods, now_ns) || app_try_settings_page_search_click(mut st, mut vs, px, py, mods, now_ns)) {
         ()
-    } else if in_panel_drag_band(px, py) && !drag_band_hit_control(st, vs, px, py) && host_start_drag(host) {
+    } else if !(st.mode is ViewMode.Camera) && in_panel_drag_band(px, py) && !drag_band_hit_control(st, vs, px, py) && host_start_drag(host) {
         ()
     } else if hit_test_footer_hint(vs, px, py) is .Some(hint_lbl) {
         let _ = app_handle_footer_hint_click(mut st, mut vs, host, hint_lbl, now_ns)
@@ -387,7 +396,9 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                 } else if hit_test_list_row(root_viewport(st), px, py, st.scroll_y) is .Some(row_i) {
                     // A row that can be dragged waits for the release to act.
                     let cmd = (mods & MOD_CMD) != 0
-                    if !app_pin_drag_press(mut st, mut vs, row_i, py, cmd, now_ns) { app_activate_root_row(mut st, mut vs, host, row_i, cmd, now_ns) }
+                    let pin_held = app_pin_drag_press(mut st, mut vs, row_i, py, cmd, now_ns)
+                    let file_held = app_file_drag_press(st, mut vs, row_i, px, py, cmd, pin_held)
+                    if !pin_held && !file_held { app_activate_root_row(mut st, mut vs, host, row_i, cmd, now_ns) }
                 }
             }
             ViewMode.Clipboard => {
@@ -418,15 +429,19 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
             }
             ViewMode.Emoji => app_emoji_click(mut st, mut vs, host, px, py, mods, now_ns)
             ViewMode.Camera => {
+                let (pw, ph) = app_panel_size(st)
                 let is_live = st.live.cam.status is CameraStatus.Live
-                if camera_shows_primer(st.live.cam.status) && hit_test_perm_primer_btn(px, py) {
+                let has_scan = is_live && CameraState.has_scan(st.live.cam)
+                if camera_shows_primer(st.live.cam.status) && hit_test_perm_primer_btn_in(px, py, pw, ph) {
                     let _ = app_camera_perm_action(mut st, host)
-                } else if is_live && CameraState.has_scan(st.live.cam) && hit_test_camera_scan_pill(px, py) {
+                } else if has_scan && hit_test_camera_scan_pill_in(px, py, pw, ph) {
                     app_camera_activate_scan(mut st, host, now_ns)
-                } else if is_live && hit_test_camera_snap_btn(px, py) {
+                } else if is_live && hit_test_camera_snap_btn_in(px, py, pw, ph, has_scan, st.platform) {
                     app_snap_camera(mut st, host, CameraSnapMode.CopyOnly, now_ns)
-                } else if hit_test_camera_actions_btn(px, py, is_live) || hit_test_camera_device_pill(px, py, cam_device_label(st.live.cam, st.overlay.toast).len()) {
+                } else if hit_test_camera_actions_btn_in(px, py, pw, ph, is_live, st.platform) || hit_test_camera_device_pill_in(px, py, pw, ph, cam_device_label(st.live.cam, st.overlay.toast), is_live, has_scan, st.platform) {
                     app_open_actions(mut st, host)
+                } else if px >= 8.0 && px <= pw - 8.0 && py >= 8.0 && py <= ph - 8.0 {
+                    let _ = host_start_drag(host)
                 }
             }
             ViewMode.Dictionary => app_dict_handle_click(mut st, host, px, py)
@@ -498,7 +513,7 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                 }
             }
             ViewMode.Audio => {
-                if st.live.audio.has_volume && hit_test_rect(audio_volume_hit_rect(), 0.0, px, py) {
+                if st.live.audio.loaded && st.live.audio.has_volume && hit_test_rect(audio_volume_hit_rect(), 0.0, px, py) {
                     let f = audio_volume_fraction(px)
                     vs.audio_scrub = .Some(AudioScrub { fraction: f })
                     app_audio_set_volume(mut st, host, audio_scrub_pct(f), now_ns)
@@ -543,14 +558,14 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
 }
 
 /// Sync the active glass to the native window with `theme.toml` overrides applied, without mutating saved state.
-priv fn app_sync_glass(st: LauncherState, host: HostHandle) needs { Panel } {
-    host_sync_glass(host, app_custom_theme(st).apply_glass(st.panel.glass), st.panel.glass_slots)
+priv fn app_sync_glass(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    st.panel.glass_backdrop_applied = host_sync_glass(host, app_custom_theme(st).apply_glass(st.panel.glass), st.panel.glass_slots)
 }
 
 priv fn app_apply_glass_preset(mut st: LauncherState, host: HostHandle, g: GlassConfig) needs { AppServices } {
     st.panel.glass = g
     let _ = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
-    app_sync_glass(st, host)
+    app_sync_glass(mut st, host)
     app_clear_toast(mut st)
     st.dirty = true
 }
@@ -572,14 +587,14 @@ priv fn app_sync_appearance(mut st: LauncherState, host: HostHandle) needs { Pan
         || tinted.rim_r != st.panel.glass.rim_r || tinted.rim_g != st.panel.glass.rim_g || tinted.rim_b != st.panel.glass.rim_b
         || tinted.fill_alpha != st.panel.glass.fill_alpha || tinted.pill_fill != st.panel.glass.pill_fill || tinted.pill_rim != st.panel.glass.pill_rim
     if glass_changed { st.panel.glass = tinted }
-    app_sync_glass(st, host)
+    app_sync_glass(mut st, host)
     st.dirty = true
 }
 
 priv fn app_persist_glass_slot(mut st: LauncherState, host: HostHandle, slot_num: u64, now_ns: u64) needs { AppServices } {
     let slot_ok = save_glass_slot(st.home, st.panel.glass_slots, slot_num, st.panel.glass)
     let cfg_ok = save_glass_config(st.home, st.panel.glass_slots, st.panel.glass)
-    app_sync_glass(st, host)
+    app_sync_glass(mut st, host)
     app_set_toast(mut st, if slot_ok && cfg_ok { "Saved to Custom $slot_num" } else { "Couldn't save Custom $slot_num" }, now_ns)
 }
 
@@ -708,7 +723,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         HostMenuEvent.WindowsReady => app_windows_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.BluetoothReady => app_bluetooth_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.AudioReady => app_audio_on_ready(mut st, host)
-        HostMenuEvent.HotkeyStatus => app_on_summon_hotkey_status(mut st, ev.b != 0, if ev.b != 0 { host_read_summon_hotkey(host) } else { "" })
+        HostMenuEvent.HotkeyStatus => app_on_hotkey_status_event(mut st, host, ev.b)
         HostMenuEvent.EjectFailed => if ev.b > 0 { app_notify_hud(mut st, host, eject_disks_failed_toast(ev.b.to_u64()), AUDIO_TOAST_TTL_MS, now_ns) }
         HostMenuEvent.MenuItemsReady => app_menu_items_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.ContactsReady => app_contacts_on_ready(mut st, host)
@@ -736,6 +751,10 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
                 if st.mode is ViewMode.Root || st.mode is ViewMode.Widgets { app_sync_live_widgets(mut st, now_s) }
                 st.dirty = true
             }
+            if st.platform.is_macos() && st.is_live() && (st.mode is ViewMode.Settings || st.mode is ViewMode.Widgets) {
+                app_refresh_permissions(mut st, host, now_ns)
+                st.dirty = true
+            }
         }
         HostMenuEvent.RunningAppsChanged => app_on_running_apps_changed(mut st, mut vs, host)
         HostMenuEvent.AppsReady => app_on_apps_ready(mut st, mut vs, host, now_ns)
@@ -752,7 +771,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
 }
 
 /// Apply completed link-preview wire records (`OK\t...` / `ERR\t...`) to clipboard history.
-priv fn app_apply_link_preview_records(mut st: LauncherState, mut vs: LauncherViewState, recs: Vec<str>, now_s: i64) needs { Store, std.sys.Clock } {
+priv fn app_apply_link_preview_records(mut st: LauncherState, mut vs: LauncherViewState, recs: Vec<str>, now_s: i64) needs { Store, KeyStore, crypto.Crypto, std.sys.Clock } {
     let _ = vs
     let any_updated = false
     for rec in recs {

@@ -37,6 +37,12 @@ if [ ! -f "$BLOOD" ]; then
 fi
 ensure_std_store || { echo "build-windows.sh: stdlib setup failed." >&2; exit 1; }
 
+# Blood defaults to x86-64-v3 (AVX2/BMI) on x86_64; target x86-64-v2 so older
+# CPUs (such as Ivy Bridge) do not crash with 0xc000001d, while keeping BLOOD_CPU overridable.
+case "$(uname -m)" in
+  x86_64|amd64) export BLOOD_CPU="${BLOOD_CPU:-x86-64-v2}" ;;
+esac
+
 if [ -z "${BLOOD_CC:-}" ]; then
   if command -v clang >/dev/null 2>&1; then
     BLOOD_CC="$(command -v clang)"
@@ -138,7 +144,7 @@ BUILD_FLAGS=()
 if [ "$RELEASE_MODE" = "0" ] && [ "${SWITCHBLADE_DEV_BUILD:-0}" = "1" ]; then
   BUILD_FLAGS+=(--dev)
 fi
-"$BLOOD" --db "$DB" build "${BUILD_FLAGS[@]}" switchblade.main -o "$OUT"
+run_blood --db "$DB" build "${BUILD_FLAGS[@]}" switchblade.main -o "$OUT"
 if [ -d "$DB_U/objs" ]; then touch "$C_STAMP"; fi
 rm -f "$OUT.publish.lock"
 

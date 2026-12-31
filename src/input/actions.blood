@@ -140,6 +140,7 @@ pub enum RowActionKind {
     OpenWidgets,
     FollowPrice,
     EditPrice,
+    AllowNowPlaying,
     AudioSetDefault,
     AudioSetBoth,
     AudioToggleMute,

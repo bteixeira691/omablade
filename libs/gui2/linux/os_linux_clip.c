@@ -6,6 +6,7 @@
 #include "os_linux_clip_watch.h"
 #include "os_linux_paste.h"
 #include "wl_clip_offer.h"
+#include "clip_blob_mem.h"
 
 // ============================================================================
 // Clipboard (wl-clipboard -> xclip -> xsel) + PNG image clipboard + auto paste-back
@@ -125,12 +126,20 @@ static uint64_t linux_read_clipboard_text(uint8_t *buf, uint64_t cap,
     Gui2LinuxChildOpts opts = { .timeout_ms = 150, .merge_stderr = false, .drain_to_eof = false };
     int code = 127;
     size_t got = gui2_linux_run_child((char *const *)argv, &opts, (char *)raw, raw_cap, &code);
-    if (code == 124 || (code != 0 && got + 1u < raw_cap)) { free(raw); return 0; }
+    if (code == 124 || (code != 0 && got + 1u < raw_cap)) {
+        if (got > 0) explicit_bzero(raw, got);
+        free(raw);
+        return 0;
+    }
     // TOCTOU guard: a password manager may have republished a concealed clip inside the 120 ms
     // inspect window. Re-read TARGETS now and discard the bytes rather than record a secret.
     g_clip_snap.until_ns = 0;
     ClipTypesSnap after = linux_clipboard_inspect(be);
-    if (!after.valid || after.concealed) { free(raw); return 0; }
+    if (!after.valid || after.concealed) {
+        if (got > 0) explicit_bzero(raw, got);
+        free(raw);
+        return 0;
+    }
 
     bool raw_trunc = (got > max_out);
     bool truncated = raw_trunc;
@@ -145,12 +154,15 @@ static uint64_t linux_read_clipboard_text(uint8_t *buf, uint64_t cap,
         truncated = raw_trunc || (n < got);
     }
     buf[n] = '\0';
+    if (got > 0) explicit_bzero(raw, got);
     free(raw);
     if (out_truncated) *out_truncated = truncated;
     if (got == 0 && code == 0 && out_empty_ok) *out_empty_ok = true;
     return (uint64_t)n;
 }
 
+// Matches CLIP_POLL_CAP in src/clipboard/clipboard.blood (262144 + 4 UTF-8 + 1 NUL).
+#define OS_LIN_CLIP_POLL_CAP        262149u
 // Matches macOS CLIP_IMG_MAX_COMPRESSED_BYTES and the write-side PNG limit.
 #define OS_LIN_CLIP_IMG_MAX_BYTES   (16u * 1024u * 1024u)
 #define OS_LIN_CLIP_IMG_TIMEOUT_MS  1500
@@ -268,7 +280,11 @@ static uint64_t linux_finish_polled_png(uint64_t host, uint8_t *img, size_t n,
     char dir[512]; os_lin_cstr_from_slice(dir, sizeof(dir), d, dl);
     char out_path[768];
     snprintf(out_path, sizeof(out_path), "%s/clip-%016llx.png", dir, (unsigned long long)h);
-    if (!gui2_linux_write_private_bytes(out_path, img, n)) {
+    size_t out_plen = strlen(out_path);
+    bool saved = (sb_clip_blob_capture_enabled() && sb_clip_blob_is_clip_image_path(out_path, out_plen))
+        ? sb_clip_blob_put(out_path, out_plen, img, n)
+        : gui2_linux_write_private_bytes(out_path, img, n);
+    if (!saved) {
         free(img);
         return 0;
     }
@@ -301,6 +317,7 @@ uint64_t switchblade_mac_read_clipboard_for_paste(uint64_t host, uint8_t *buf, u
 }
 
 uint64_t switchblade_mac_clipboard_sync(uint64_t host) {
+    (void)host;
     ClipBackend be = pick_clip_read_backend();
     g_last_clip_hash = 0;
     g_last_clip_oversize = false;
@@ -325,16 +342,19 @@ uint64_t switchblade_mac_clipboard_sync(uint64_t host) {
         g_clip_snap = (ClipTypesSnap){ 0 };
         return 1;
     }
-    // Match the 64 KiB poll buffer so existing >4 KiB clips are skipped on startup.
-    const size_t sync_cap = 65536u;
+    // Match CLIP_POLL_CAP so paused or startup clips up to the poll limit hash identically to poll.
+    const size_t sync_cap = OS_LIN_CLIP_POLL_CAP;
     uint8_t *tmp = (uint8_t *)malloc(sync_cap);
     if (tmp) {
-        uint64_t n = switchblade_mac_read_clipboard(host, tmp, sync_cap);
-        if (n > 0) g_last_clip_hash = os_lin_fnv1a_bytes(tmp, (size_t)n);
+        bool truncated = false;
+        uint64_t n = linux_read_clipboard_text(tmp, sync_cap, NULL, &truncated);
+        if (truncated) g_last_clip_oversize = true;
+        else if (n > 0) g_last_clip_hash = os_lin_fnv1a_bytes(tmp, (size_t)n);
+        explicit_bzero(tmp, sync_cap);
         free(tmp);
     }
     // Also seed g_last_img_hash so an existing PNG on the clipboard is skipped on startup.
-    if (be == CLIP_BACKEND_WL || be == CLIP_BACKEND_XCLIP) {
+    if (!g_last_clip_oversize && (be == CLIP_BACKEND_WL || be == CLIP_BACKEND_XCLIP)) {
         ClipTypesSnap snap = linux_clipboard_inspect(be);
         if (snap.valid && !snap.concealed && snap.has_png) {
             size_t n = 0;
@@ -526,29 +546,32 @@ static uint64_t linux_write_clipboard_image(const uint8_t *p, uint64_t pl, pid_t
     ClipBackend be = pick_clip_write_backend();
     if (be != CLIP_BACKEND_WL && be != CLIP_BACKEND_XCLIP) return 0;
     char path[1024]; os_lin_cstr_from_slice(path, sizeof(path), p, pl);
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return 0;
-    struct stat st;
-    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-        (uint64_t)st.st_size > OS_LIN_CLIP_IMG_MAX_BYTES) {
-        close(fd);
-        return 0;
-    }
-    size_t want = (size_t)st.st_size;
-    uint8_t *buf = (uint8_t *)malloc(want);
-    if (!buf) { close(fd); return 0; }
     size_t got = 0;
-    while (got < want) {
-        ssize_t r = read(fd, buf + got, want - got);
-        if (r < 0) {
-            if (errno == EINTR) continue;
-            break;
+    uint8_t *buf = sb_clip_blob_copy(path, strlen(path), &got);
+    if (!buf) {
+        int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) return 0;
+        struct stat st;
+        if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+            (uint64_t)st.st_size > OS_LIN_CLIP_IMG_MAX_BYTES) {
+            close(fd);
+            return 0;
         }
-        if (r == 0) break;
-        got += (size_t)r;
+        size_t want = (size_t)st.st_size;
+        buf = (uint8_t *)malloc(want);
+        if (!buf) { close(fd); return 0; }
+        while (got < want) {
+            ssize_t r = read(fd, buf + got, want - got);
+            if (r < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (r == 0) break;
+            got += (size_t)r;
+        }
+        close(fd);
+        if (got != want) { free(buf); return 0; }
     }
-    close(fd);
-    if (got != want) { free(buf); return 0; }
     char *argv_wl[] = { (char *)"wl-copy", (char *)"--type", (char *)"image/png", NULL };
     char *argv_xc[] = { (char *)"xclip", (char *)"-i", (char *)"-selection", (char *)"clipboard", (char *)"-t", (char *)"image/png", NULL };
     char *const *argv = (be == CLIP_BACKEND_WL) ? argv_wl : argv_xc;
@@ -667,7 +690,7 @@ uint64_t switchblade_mac_ax_paste_back_image(uint64_t h, const uint8_t *p, uint6
     if (tool == PASTE_TOOL_NONE) return 0;
     pid_t writer_pid = -1;
     if (!linux_write_clipboard_image(p, pl, &writer_pid)) return 0;
-    return spawn_delayed_ctrl_v(h, tool, 0uLL, writer_pid);
+    return spawn_delayed_image_paste(h, tool, writer_pid);
 }
 
 uint64_t switchblade_mac_ax_paste_back_file(uint64_t h, const uint8_t *p, uint64_t pl) {
@@ -708,3 +731,4 @@ int os_lin_clip_watch_prepare(int *io_timeout_ms) { return os_lin_clip_watch_pre
 bool os_lin_clip_watch_finish(short revents) { return os_lin_clip_watch_finish_for(&g_clip_gate, revents); }
 
 #include "os_linux_selection.h"
+#include "os_linux_ai_pin.h"

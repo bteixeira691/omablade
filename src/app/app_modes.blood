@@ -10,7 +10,7 @@ priv fn clip_selected_item_idx(st: LauncherState) -> Option<u64> {
 
 priv const CLIP_SAVE_FAILED_TOAST: str = "Could not save clipboard history"
 
-priv fn app_after_clip_used(mut st: LauncherState, cid: ClipId, toast: str, now_ns: u64) needs { Store, std.sys.Clock } {
+priv fn app_after_clip_used(mut st: LauncherState, cid: ClipId, toast: str, now_ns: u64) needs { Store, KeyStore, crypto.Crypto, std.sys.Clock } {
     let _ = ClipboardHistory.promote(mut st.clipboard, cid, now_epoch_s())
     let _ = app_save_clipboard(st)
     app_refresh_clip_keep(mut st, .Some(cid))
@@ -92,24 +92,14 @@ priv fn app_exec_clip_action(mut st: LauncherState, host: HostHandle, action: Ro
                 app_set_toast(mut st, "Image file missing", now_ns)
             }
         }
-        RowActionKind.CopyResult => {
-            let is_img = ckind is ClipKind.Image
-            let ok = if is_img {
-                let ipath = st.clipboard.items[ci].image_path.clone()
-                host_write_clipboard_image(host, ipath)
-            } else {
-                app_copy_clip_text(st, host, ci)
-            }
-            if ok {
-                host_haptic(host, HapticKind.Alignment)
-                app_after_clip_used(mut st, cid, if is_img { "Copied image" } else { "Copied clip" }, now_ns)
-            } else {
-                app_set_toast(mut st, if is_img { "Image file missing" } else { "Couldn’t copy to clipboard" }, now_ns)
-            }
-        }
+        RowActionKind.CopyResult => app_copy_clip(mut st, host, ci, false, now_ns)
         RowActionKind.QuickLook => {
             if live_io && (ckind is ClipKind.Image) {
-                if !app_quicklook_toggle(mut st, host, st.clipboard.items[ci].image_path) { app_set_toast(mut st, "Image file missing", now_ns) }
+                if clip_encrypt_active(st) {
+                    app_set_toast(mut st, "Quick Look is unavailable while clipboard encryption is on", now_ns)
+                } else if !app_quicklook_toggle(mut st, host, st.clipboard.items[ci].image_path) {
+                    app_set_toast(mut st, "Image file missing", now_ns)
+                }
             }
         }
         RowActionKind.CopyOcrText => if ckind is ClipKind.Image {
@@ -579,6 +569,8 @@ priv fn app_toggle_widget(mut st: LauncherState, idx: u64, now_ns: u64) needs { 
     let name = widget_slot_title(st, slot_i)
     let msg = if !now_on {
         "Hidden $name widget"
+    } else if st.live.widgets_cfg.slots[slot_i].kind is WidgetKind.NowPlaying && now_playing_needs_perm_hint(st) {
+        "Enabled $name · Allow in Settings › Permissions"
     } else if widget_slot_overflowed(st, slot_i) {
         "Enabled $name · Move up to show"
     } else {
@@ -625,6 +617,9 @@ priv fn find_command_row_ix(rows: Vec<DisplayRow>, uri_key: str) -> Option<u64> 
 /// Root widget strip (shown on empty Root and as a live preview inside ViewMode.Widgets).
 priv fn app_sync_live_widgets(mut st: LauncherState, now_s: i64) {
     WidgetConfig.sync_plugins(mut st.live.widgets_cfg, st.live.plugin_root.plugin_widgets)
+    if st.is_live() {
+        WeatherState.relabel_for_now(mut st.weather, now_s)
+    }
     let empty_root = root_is_empty(st)
     let show_strip = empty_root || st.mode is ViewMode.Widgets
     // A result can insert a card ahead of the one under keyboard focus.

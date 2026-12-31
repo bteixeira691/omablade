@@ -36,12 +36,16 @@ pub struct HostRuntimeState {
     pub updater: UpdateState = UpdateState.new_off()
     /// Previous version when a one-time What's New upgrade notice is pending (empty otherwise).
     pub whats_new_from: str = ""
+    /// Cached 32-byte AES-256-GCM key for encrypted clipboard history (wiped on disable/shutdown).
+    pub clip_enc_key: Vec<u8> = []
 }
 
 /// Panel chrome, summon/blur focus lifecycle, delayed ⌘1..⌘9 hold, global hotkey, and TCC permissions.
 pub struct PanelSessionState {
     pub reduced_motion: bool = false
     pub glass: GlassConfig = GlassConfig {}
+    /// Whether the native host accepted the last Windows DWM backdrop (false on Windows 10 / pre-22H2).
+    pub glass_backdrop_applied: bool = true
     pub system_dark: bool = true
     /// Current Omarchy theme colors; drives the palette and panel glass while Appearance is System.
     pub omarchy: OmarchyTheme = OmarchyTheme {}
@@ -58,6 +62,8 @@ pub struct PanelSessionState {
     pub active_hotkey_registered: bool = true
     /// Desktop-assigned summon hotkey label (e.g. Wayland GlobalShortcuts trigger_description), or "" when none.
     pub assigned_summon_trigger: str = ""
+    /// Desktop-assigned custom hotkey labels (e.g. Wayland GlobalShortcuts trigger_description).
+    pub assigned_custom_triggers: Vec<AssignedHotkeyTrigger> = []
     /// True on a live Hyprland Wayland session, where GlobalShortcuts registers shortcuts without assigning a key (#917).
     pub summon_hyprland: bool = false
     /// True when the user's Hyprland config contains an Omablade toggle binding.
@@ -260,7 +266,9 @@ pub struct LiveWidgetsState {
     pub demo_created: Vec<ScheduleEvent> = []
     pub asked_notify: bool = false
     pub last_clip_poll_ns: u64 = 0
+    pub last_clip_prune_s: i64 = 0
     pub link_sel_id: ClipId = ClipId { raw: 0 }
+    pub clip_img_sel_id: ClipId = ClipId { raw: 0 }
     pub link_sel_since_ns: u64 = 0
     pub link_in_flight_url: str = ""
     pub link_budget_window_ns: u64 = 0

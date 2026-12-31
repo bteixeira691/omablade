@@ -357,7 +357,11 @@ priv fn app_oc_url_key(mut st: LauncherState, host: HostHandle, move ed: OcUrlEd
     app_set_oc_url_editor(mut st, ed)
 }
 
-priv fn app_oc_url_click(mut st: LauncherState, move ed: OcUrlEditor, px: f32, py: f32) needs { TextMeasure } {
+priv fn app_oc_url_click(mut st: LauncherState, host: HostHandle, move ed: OcUrlEditor, px: f32, py: f32, now_ns: u64) needs { TextMeasure, Clipboard } {
+    if hit_test_rect(settings_oc_url_cli_rect(), 0.0, px, py) {
+        app_activate_opencode_cli_hint(mut st, host, now_ns)
+        return ()
+    }
     let r = settings_page_input_rect()
     if !hit_test_rect(r, 0.0, px, py) { return () }
     let pos = settings_field_caret_at(ed.draft, ed.cursor, r, px)

@@ -130,7 +130,9 @@ _Static_assert(EV_QUIT == UI_INBOX_EV_QUIT, "EV_QUIT must match UI_INBOX_EV_QUIT
 #define BENCH_MAX         4096u
 #define TICK_NS                   UI_WIN_TICK_NS
 #define FRAME_LATENCY_POLL_CAP_MS UI_WIN_FRAME_LATENCY_POLL_CAP_MS
-#define WM_APP_WAKE       (WM_APP + 1u)
+#define WM_APP_WAKE         (WM_APP + 1u)
+#define WM_APP_RECORDER_WIN (WM_APP + 2u)
+#define WM_APP_RECORDER_KEY (WM_APP + 3u)
 
 #ifndef DWMWA_TRANSITIONS_FORCEDISABLED
 #define DWMWA_TRANSITIONS_FORCEDISABLED 3
@@ -615,6 +617,7 @@ typedef struct WinShell {
     bool              custom_headless;
     bool              prefer_warp;
     bool              hidden;
+    bool              hidden_trim_pending;
     bool              has_presented;
     bool              cloaked;
     bool              cloak_disabled_transitions;
@@ -669,6 +672,8 @@ typedef struct WinShell {
     DWORD             saved_style;
     HCURSOR           hcursor;
     uint32_t          last_mods;
+    bool              recorder_active;
+    bool              recorder_win_held;
     uint16_t          pending_high_surrogate;
     uint16_t          consumed_keys; // Bitmask of win_consumable_key_bit() for suppressed initial presses.
     int32_t           pending_char_key;
@@ -1056,6 +1061,12 @@ static uint32_t win_current_mods(void) {
     return m;
 }
 
+static inline uint32_t win_shell_mods(const WinShell *s) {
+    uint32_t m = win_current_mods();
+    if (s && s->recorder_active && s->recorder_win_held) m |= UI_MOD_CTRL;
+    return m;
+}
+
 // Win32 WM_KEYDOWN/WM_SYSKEYDOWN/WM_CHAR/WM_UNICHAR set bit 30 (previous key state down) and
 // bit 31 (KF_UP transition to released; e.g. Alt+Numpad WM_CHAR from WM_SYSKEYUP). Require
 // bit 30 set and bit 31 clear so only held-down repeats carry UI_MOD_REPEAT.
@@ -1125,6 +1136,40 @@ static_assert(VK_OEM_1 == UI_WIN_VK_OEM_1 && VK_OEM_PLUS == UI_WIN_VK_OEM_PLUS
               && VK_OEM_5 == UI_WIN_VK_OEM_5 && VK_OEM_6 == UI_WIN_VK_OEM_6
               && VK_OEM_7 == UI_WIN_VK_OEM_7,
               "Win32 VK_OEM_* values must match shortcut_win_core.h");
+static_assert(MOD_ALT == UI_WIN_HK_MOD_ALT && MOD_CONTROL == UI_WIN_HK_MOD_CONTROL
+              && MOD_SHIFT == UI_WIN_HK_MOD_SHIFT && MOD_WIN == UI_WIN_HK_MOD_WIN
+              && VK_NONAME == UI_WIN_VK_NONAME,
+              "Win32 MOD_* and VK_NONAME values must match shortcut_win_core.h");
+
+// Inject the unassigned 0xE8 mask key (down + up) into the still-focused external window's input
+// queue while Alt is held, before queueing UI_EV_HOTKEY or switching foreground. RegisterHotKey
+// swallows the chord's non-modifier key, so without an intervening key-down/up the foreground app
+// (e.g. Chromium, Firefox, or DefWindowProc) treats the later Alt release as a bare Alt tap.
+static void win_maybe_mask_alt_hotkey(const WinShell *s, HWND hwnd, uint32_t win_mods) {
+    if (!s || s->headless || (win_mods & MOD_ALT) == 0u) return;
+    bool alt_down = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    HWND fg = GetForegroundWindow();
+    bool fg_is_self = (fg == NULL || fg == hwnd);
+    if (!fg_is_self) {
+        DWORD fg_pid = 0u;
+        if (GetWindowThreadProcessId(fg, &fg_pid) != 0u && fg_pid == GetCurrentProcessId()) {
+            fg_is_self = true;
+        }
+    }
+    if (!ui_win_should_mask_alt_hotkey(win_mods, alt_down, s->headless, fg_is_self, s->recorder_active)) {
+        return;
+    }
+    INPUT in[2];
+    memset(in, 0, sizeof(in));
+    in[0].type = INPUT_KEYBOARD;
+    in[0].ki.wVk = (WORD)UI_WIN_MASK_VK;
+    in[0].ki.dwExtraInfo = (ULONG_PTR)UI_WIN_INJECT_TAG;
+    in[1].type = INPUT_KEYBOARD;
+    in[1].ki.wVk = (WORD)UI_WIN_MASK_VK;
+    in[1].ki.dwFlags = KEYEVENTF_KEYUP;
+    in[1].ki.dwExtraInfo = (ULONG_PTR)UI_WIN_INJECT_TAG;
+    (void)SendInput(2u, in, (int)sizeof(INPUT));
+}
 
 static int32_t win_vk_base_scalar(uint32_t vk) {
     if (vk >= 'A' && vk <= 'Z') return (int32_t)(vk + 32u);
@@ -2197,6 +2242,53 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             ui_shell_wake_clear(&s->core.wake);
             return 0;
 
+        case WM_APP_RECORDER_WIN: {
+            bool held = (wp != 0u) && s->recorder_active && !s->hidden
+                && (s->focused || GetForegroundWindow() == hwnd);
+            s->recorder_win_held = held;
+            maybe_push_mods(s, win_shell_mods(s), mono_ns());
+            return 0;
+        }
+
+        case WM_APP_RECORDER_KEY: {
+            if (!s->recorder_active || s->hidden) return 0;
+            uint32_t vk = (uint32_t)(wp & 0xFFu);
+            if (ui_win_is_mask_vk(vk)) return 0;
+            uint64_t ts = mono_ns();
+            uint32_t mods = (uint32_t)((wp >> 8) & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL));
+            bool is_up = (((uintptr_t)lp >> 31) & 1u) != 0u;
+            int32_t sc = win_lparam_scancode(lp);
+            maybe_push_mods(s, mods, ts);
+            win_clear_pending_char(s);
+            if (is_up) {
+                int32_t key = ui_win_vk_to_key(vk);
+                if (key == 0) key = win_vk_base_scalar(vk);
+                if (key != 0) {
+                    (void)push_event_shell(s, (HostEvent){
+                        .kind = UI_EV_KEY_UP,
+                        .mods = mods,
+                        .a = key,
+                        .b = sc,
+                        .t_ns = ts,
+                    });
+                }
+                return 0;
+            }
+            uint32_t ev_mods = mods | win_repeat_mod(lp);
+            int32_t key = ui_win_vk_to_key(vk);
+            if (key == 0) key = win_vk_shortcut_scalar(vk, sc, mods);
+            if (key != 0) {
+                (void)push_event_shell(s, (HostEvent){
+                    .kind = EV_KEY,
+                    .mods = ev_mods,
+                    .a = key,
+                    .b = hotkey_keycode(vk, lp),
+                    .t_ns = ts,
+                });
+            }
+            return 0;
+        }
+
         case WM_CLOSE:
             (void)push_event_shell(s, (HostEvent){ .kind = EV_QUIT, .t_ns = mono_ns() });
             return 0;
@@ -2222,8 +2314,11 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                         s->nc_hover = 0;
                         s->nc_pressed = 0;
                         s->nc_mouse_tracked = false;
-                    } else if (s->cloaked && s->has_presented) {
-                        set_shell_cloaked(s, false);
+                    } else {
+                        s->hidden_trim_pending = false;
+                        if (s->cloaked && s->has_presented) {
+                            set_shell_cloaked(s, false);
+                        }
                     }
                 }
             }
@@ -2620,6 +2715,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
                 if (!same_pid && !is_ime && (s->focused || (s->is_panel && !s->hidden && !non_act))) {
                     uint64_t ts = mono_ns();
                     s->focused = false;
+                    s->recorder_win_held = false;
                     maybe_push_mods(s, 0u, ts);
                     (void)push_event_shell(s, (HostEvent){ .kind = UI_EV_BLUR, .t_ns = ts });
                 }
@@ -2659,6 +2755,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             s->pending_high_surrogate = 0u;
             s->consumed_keys = 0u;
             win_clear_pending_char(s);
+            s->recorder_win_held = false;
             maybe_push_mods(s, 0u, ts);
             if (s->focused) {
                 s->focused = false;
@@ -2710,7 +2807,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             if (GetCapture() == hwnd) ReleaseCapture();
             return def_window_proc_unborrowed(&wb, hwnd, msg, wp, lp);
 
-        // Primary button only until the host event wire carries button identity (matches macOS/X11/Wayland).
+        // Primary button sends EV_DOWN/EV_UP; secondary press sends EV_DOWN with UI_MOD_RIGHT_BUTTON.
         case WM_LBUTTONDOWN: {
             if (!win_shell_non_activating(s)) {
                 win_ensure_shell_focus(s);
@@ -2740,6 +2837,24 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
             (void)push_event_shell(s, (HostEvent){
                 .kind = EV_UP,
                 .mods = win_current_mods(),
+                .a = clamp_fp16(x_pt),
+                .b = clamp_fp16(y_pt),
+                .t_ns = mono_ns(),
+            });
+            return 0;
+        }
+
+        case WM_RBUTTONDOWN: {
+            if (!win_shell_non_activating(s)) {
+                win_ensure_shell_focus(s);
+                if (!win_shell_alive(s)) return 0;
+            }
+            float es = effective_scale(s);
+            double x_pt = (double)win_lparam_x(lp) / (double)es;
+            double y_pt = (double)win_lparam_y(lp) / (double)es;
+            (void)push_event_shell(s, (HostEvent){
+                .kind = EV_DOWN,
+                .mods = win_current_mods() | UI_MOD_RIGHT_BUTTON,
                 .a = clamp_fp16(x_pt),
                 .b = clamp_fp16(y_pt),
                 .t_ns = mono_ns(),
@@ -2808,11 +2923,12 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
-            uint64_t ts = mono_ns();
             uint32_t vk = (uint32_t)wp;
-            uint32_t mods = win_current_mods();
+            if (ui_win_is_mask_vk(vk)) return 0;
+            uint64_t ts = mono_ns();
+            uint32_t mods = win_shell_mods(s);
             maybe_push_mods(s, mods, ts);
-            bool altgr = win_is_altgr_vk(vk, lp);
+            bool altgr = !(s->recorder_active && s->recorder_win_held) && win_is_altgr_vk(vk, lp);
             int32_t sc = win_lparam_scancode(lp);
             bool is_repeat = win_repeat_mod(lp) != 0u;
             uint32_t ev_mods = mods | (is_repeat ? UI_MOD_REPEAT : 0u);
@@ -2887,9 +3003,10 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_KEYUP:
         case WM_SYSKEYUP: {
-            uint64_t ts = mono_ns();
             uint32_t vk = (uint32_t)wp;
-            uint32_t mods = win_current_mods();
+            if (ui_win_is_mask_vk(vk)) return 0;
+            uint64_t ts = mono_ns();
+            uint32_t mods = win_shell_mods(s);
             int32_t sc = win_lparam_scancode(lp);
             maybe_push_mods(s, mods, ts);
             if (s->pending_char_sc == sc) win_clear_pending_char(s);
@@ -2913,7 +3030,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_CHAR: {
-            uint32_t mods = win_current_mods();
+            uint32_t mods = win_shell_mods(s);
             bool altgr = win_is_altgr_char(mods, (uint32_t)wp);
             if (!ui_win_should_accept_char(mods, altgr)) {
                 if (s->pending_char_sc == win_lparam_scancode(lp)) win_clear_pending_char(s);
@@ -2938,7 +3055,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
 
         case WM_UNICHAR: {
             if (wp == UNICODE_NOCHAR) return TRUE;
-            uint32_t mods = win_current_mods();
+            uint32_t mods = win_shell_mods(s);
             bool altgr = win_is_altgr_char(mods, (uint32_t)wp);
             if (!ui_win_should_accept_char(mods, altgr)) {
                 if (s->pending_char_sc == win_lparam_scancode(lp)) win_clear_pending_char(s);
@@ -2962,6 +3079,7 @@ static LRESULT CALLBACK blood_win_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM
         }
 
         case WM_HOTKEY:
+            win_maybe_mask_alt_hotkey(s, hwnd, (uint32_t)LOWORD(lp));
             (void)push_event_shell(s, (HostEvent){
                 .kind = UI_EV_HOTKEY,
                 .a = (int32_t)wp,
@@ -3804,6 +3922,37 @@ uint64_t blood_win_present_diag(uint64_t host, uint8_t *buf, uint64_t cap) {
     return ui_gpu_format_present_diag(s->gpu, (char *)buf, (size_t)cap);
 }
 
+uint64_t blood_win_set_recorder_active(uint64_t host, uint64_t enabled) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    bool on = enabled != 0uLL;
+    s->recorder_active = on;
+    if (!on && s->recorder_win_held) {
+        s->recorder_win_held = false;
+        maybe_push_mods(s, win_current_mods(), mono_ns());
+    }
+    return 1uLL;
+}
+
+uint64_t blood_win_post_recorder_win(uint64_t host, uint32_t held) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd) return 0uLL;
+    return PostMessageW(s->hwnd, WM_APP_RECORDER_WIN, held != 0u ? 1u : 0u, 0) ? 1uLL : 0uLL;
+}
+
+uint64_t blood_win_post_recorder_key(uint64_t host, uint32_t vk, uint32_t scan, uint32_t extended,
+                                     uint32_t mods, uint32_t down, uint32_t repeat) {
+    BORROW_SHELL(s, host);
+    if (!s || s->headless || !s->hwnd || vk > 0xFFu) return 0uLL;
+    const uint32_t mod_mask = UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL;
+    WPARAM wp = (WPARAM)((vk & 0xFFu) | ((mods & mod_mask) << 8));
+    uintptr_t lp_bits = (((uintptr_t)(scan & 0xFFu)) << 16)
+        | (extended != 0u ? ((uintptr_t)1u << 24) : 0u)
+        | (repeat != 0u ? ((uintptr_t)1u << 30) : 0u)
+        | (down == 0u ? ((uintptr_t)1u << 31) : 0u);
+    return PostMessageW(s->hwnd, WM_APP_RECORDER_KEY, wp, (LPARAM)lp_bits) ? 1uLL : 0uLL;
+}
+
 uint32_t blood_win_set_window_opacity(void *hwnd, float alpha) {
     if (!hwnd || isnan(alpha)) return 0u;
     if (alpha < 0.0f) alpha = 0.0f;
@@ -4367,6 +4516,8 @@ uint64_t blood_ui_adopt(uint64_t host) {
     s->consumed_keys = 0u;
     win_clear_pending_char(s);
     s->last_mods = 0u;
+    s->recorder_active = false;
+    s->recorder_win_held = false;
     s->ime_cursor = (UiImeCursor){ 0 };
     s->ime_preedit_len = 0u;
     s->ime_preedit[0] = '\0';
@@ -4421,6 +4572,10 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
     if (want_hidden) {
         if (s->hidden) return 0uLL;
         s->hidden = true;
+        if (s->recorder_win_held) {
+            s->recorder_win_held = false;
+            maybe_push_mods(s, 0u, mono_ns());
+        }
         s->animating = false;
         s->frame_fallback_ns = 0uLL;
         s->pending_activate = false;
@@ -4437,12 +4592,15 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
         // to true before calling blood_ui_set_visible(1) and therefore reveal immediately.
         if (s->is_panel) s->has_presented = false;
         if (s->cloaked) set_shell_cloaked(s, false);
+        s->hidden_trim_pending = false;
+        if (s->gpu && !s->in_present) ui_gpu_trim(s->gpu);
         return 1uLL;
     }
 
     bool was_hidden = s->hidden;
     bool non_act = win_shell_non_activating(s);
     s->hidden = false;
+    s->hidden_trim_pending = false;
     if (was_hidden && !s->has_presented) set_shell_cloaked(s, true);
     else if (s->cloaked && s->has_presented) set_shell_cloaked(s, false);
     HWND show_hwnd = s->hwnd;
@@ -4669,7 +4827,7 @@ static uint64_t poll_internal(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf
     if (empty && !explicit_wake && s->wake_event) (void)ResetEvent(s->wake_event);
     ReleaseSRWLockExclusive(&s->mu);
 
-    bool drive_ticks = s->animating || (s->live_frame_limit > 0 && !s->live_quit_sent);
+    bool drive_ticks = (s->animating && !s->hidden) || (s->live_frame_limit > 0 && !s->live_quit_sent);
     if (drive_ticks) {
         if (s->next_tick_ns == 0uLL) s->next_tick_ns = now;
         if (s->frame_fallback_ns == 0uLL) s->frame_fallback_ns = now + UI_WIN_FRAME_LATENCY_POLL_CAP_NS;
@@ -4677,7 +4835,16 @@ static uint64_t poll_internal(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf
     bool frame_ready_woke = false;
     bool sibling_pending = empty && !explicit_wake && any_live_inbox_pending();
     if (empty && !explicit_wake && !sibling_pending && !ui_shell_core_is_closing(&s->core)) {
-        DWORD timeout = wait_ms > 2000uLL ? 2000u : (DWORD)wait_ms;
+        // Trim once after a frame presented while hidden (e.g. start_hidden frame 0) only after
+        // returning to an idle poll, so a pre-show present followed by blood_ui_set_visible(1)
+        // clears hidden_trim_pending without dropping its targets.
+        if (s->hidden_trim_pending && !s->in_present) {
+            s->hidden_trim_pending = false;
+            if (s->hidden && s->gpu) ui_gpu_trim(s->gpu);
+        }
+        // Honor longer idle waits (e.g. 10 s / 60 s while hidden) instead of waking every 2 s;
+        // hotkeys, messages, cross-thread events and close all signal MsgWaitForMultipleObjectsEx.
+        DWORD timeout = wait_ms > 60000uLL ? 60000u : (DWORD)wait_ms;
         HANDLE frame_ev = NULL;
         if (drive_ticks) {
             if (!s->hidden && (!s->hwnd || !IsIconic(s->hwnd))) {
@@ -6072,6 +6239,7 @@ uint64_t blood_ui_present_frame(
         bool reveal_ready = false;
         if (us > 0uLL) {
             s->reveal_fail_count = 0u;
+            if (s->hidden) s->hidden_trim_pending = true;
             if (caller_non_empty) {
                 s->has_presented = true;
                 reveal_ready = true;

@@ -328,8 +328,8 @@ test "stopwatch and alarms: Root rows, widget strip, keyboard flow, and snapshot
         idle_st.visible = false
         idle_st.live.timers = TimersState.new()
         let _ = TimersState.start_alarm(mut idle_st.live.timers, TimerKind.Alarm, 1000 + 7200, "Later", 1000)
-        assert app_base_wait_ms(idle_st, false, false, 1000, 1_000_000_000) == 60000
-        assert app_base_wait_ms(idle_st, false, false, 1000 + 7190, 1_000_000_000) == 10004
+        assert app_base_wait_ms(idle_st, false, false, 1000, 1_000_000_000, 0) == 60000
+        assert app_base_wait_ms(idle_st, false, false, 1000 + 7190, 1_000_000_000, 0) == 10004
     }
 }
 
@@ -562,5 +562,45 @@ test "alarms: multiple items due together are labeled by kind and name" {
         let _ = TimersState.start(mut cds, 1000, "Tea", 1000)
         let _ = TimersState.start(mut cds, 1000, "Eggs", 1000)
         assert timers_tick_and_notify(mut cds, host, RunMode.Synthetic, 2000) == "2 timers finished"
+    }
+}
+
+test "timers: 1 Hz wake tracks wall-clock phase across roll bursts (#1645)" {
+    assert wall_subsec_ms(0) == 0
+    assert wall_subsec_ms(5_732_330_999_999) == 330
+    assert wall_subsec_ms(5_732_999_000_000) == 999
+    assert wall_subsec_ms(-1_000_000) == 999
+    assert wall_subsec_ms(-250_000_000) == 750
+
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let st = test_launcher(ViewMode.Timers, true)
+            st.headless = false
+            st.visible = true
+            app_start_timer_spec(mut st, host, TimerSpec { secs: 900, label: "Focus" }, 5732, 8_295_000_000)
+
+            // Wall boundary sits at monotonic 295 ms (arbitrary per-boot offset).
+            // Simulate 6 consecutive seconds with a 320 ms roll burst after each tick.
+            let mono_ms: u64 = 9_299
+            let wall_ms: i64 = 5_733_004
+            for step in 0..6 {
+                let expected_s: i64 = 5733 + step.to_i64()
+                assert wall_ms / 1000 == expected_s
+                assert wall_ms % 1000 <= 10
+                // Roll animation runs for 320 ms, ending at mono ~619 ms / wall ~324 ms.
+                mono_ms = mono_ms + 320
+                wall_ms = wall_ms + 320
+                let act = WaitActivity { wall_subsec_ms: wall_subsec_ms(wall_ms * 1_000_000) }
+                let wait = app_wait_ms_for(st, act, wall_ms / 1000, mono_ms * 1_000_000)
+                assert wait == 680
+                mono_ms = mono_ms + wait
+                wall_ms = wall_ms + wait.to_i64()
+            }
+
+            // Near-boundary wakes clamp to 40 ms instead of sleeping a full extra second.
+            assert app_base_wait_ms(st, false, false, 5739, 15_000_000_000, 990) == 40
+            assert app_base_wait_ms(st, false, false, 5739, 15_000_000_000, 0) == 1004
+        }
     }
 }

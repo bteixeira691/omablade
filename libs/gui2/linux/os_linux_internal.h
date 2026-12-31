@@ -48,13 +48,46 @@ void     os_lin_write_all_fd(int fd, const void *buf, size_t len);
 int      os_lin_move_fd_above_stdio_cloexec(int fd);
 bool     os_lin_has_terminal(void);
 bool     os_lin_spawn_detached_exec(const char *exact_path, char *const argv[], const char *work_dir, bool in_terminal, size_t argc);
+bool     os_lin_spawn_detached_exec_scoped(const char *exact_path, char *const argv[], const char *work_dir, bool in_terminal, size_t argc, const char *scope_hint);
 bool     os_lin_spawn_detached_exec_env(const char *exact_path, char *const argv[], const char *work_dir, bool in_terminal, size_t argc, bool scrub_env, const char *env_arg, const char *env_sel);
 size_t   os_lin_sysmon_stat_from(const char *path, char *buf, size_t cap);
 size_t   os_lin_sysmon_battery_from(const char *root, char *buf, size_t cap);
 size_t   os_lin_sysmon_net_from(const char *proc_net_dev, const char *sys_net_root, char *buf, size_t cap);
 uint32_t os_lin_proc_cpu_x10_from(const char *proc_root, uint64_t pid, uint64_t now_ns);
 uint32_t os_lin_proc_cpu_x10(uint64_t pid, uint64_t now_ns);
+typedef struct {
+    char     app_id[128];
+    char     app_name[128];
+    uint64_t pid;       // > 0 when reported (X11 _NET_WM_PID, Hyprland, sway)
+    uint64_t window_id; // != 0 when reported (X11 Window, Hyprland address, sway node id)
+} OsLinActiveTarget;
+
 bool     os_lin_active_app(char *id_out, size_t id_sz, char *name_out, size_t name_sz);
+bool     os_lin_active_target(OsLinActiveTarget *out);
+
+static inline bool os_lin_desktop_has_cosmic(const char *list) {
+    if (!list || !list[0]) return false;
+    const char *p = list;
+    for (;;) {
+        const char *colon = strchr(p, ':');
+        const char *s = p;
+        const char *e = colon ? colon : p + strlen(p);
+        while (s < e && (*s == ' ' || *s == '\t')) s++;
+        while (e > s && (e[-1] == ' ' || e[-1] == '\t')) e--;
+        if ((size_t)(e - s) == 6u && strncasecmp(s, "cosmic", 6u) == 0) return true;
+        if (!colon) break;
+        p = colon + 1;
+    }
+    return false;
+}
+
+// Match COSMIC from XDG_CURRENT_DESKTOP, falling back to XDG_SESSION_DESKTOP only when
+// XDG_CURRENT_DESKTOP is unset or empty so a nested compositor keeps its own identity.
+static inline bool os_lin_is_cosmic_desktop(void) {
+    const char *cur = getenv("XDG_CURRENT_DESKTOP");
+    if (cur && cur[0] != '\0') return os_lin_desktop_has_cosmic(cur);
+    return os_lin_desktop_has_cosmic(getenv("XDG_SESSION_DESKTOP"));
+}
 int      os_lin_clip_watch_prepare(int *io_timeout_ms);
 bool     os_lin_clip_watch_finish(short revents);
 void     switchblade_http_shutdown(uint64_t host);

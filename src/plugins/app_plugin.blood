@@ -173,6 +173,7 @@ priv fn app_launch_wasm_plugin(
     command: str,
     no_view: bool,
     arg: str,
+    selection_override: Option<str>,
     now_ns: u64,
 ) needs { AppServices, std.sys.Clock } {
     if cmd.pack_id.to_u64() >= st.catalog.exts.packs.len() {
@@ -191,6 +192,7 @@ priv fn app_launch_wasm_plugin(
         tint: cmd.tint,
         no_view,
         arg: arg.clone(),
+        selection_override: selection_override.clone(),
     }
     if pack.wasm_path.len() == 0 {
         app_plugin_fail_launch(mut st, mut vs, host, meta, "Plugin has no resolved .wasm module path", now_ns)
@@ -251,7 +253,10 @@ priv fn app_plugin_spawn_bytes(
     let kv = if grants.store { plugin_load_kv(plugin_kv_path(st.home, meta.slug)) } else { plugin.host.PluginKv.new() }
     let secrets = if grants.secrets { plugin_load_kv(plugin_secrets_path(st.home, meta.slug)) } else { plugin.host.PluginKv.new() }
     let sel: Option<str> = if grants.selection {
-        let s = app_script_selection(st)
+        let s = match meta.selection_override {
+            .Some(explicit) => explicit.clone()
+            .None => app_script_selection(st)
+        }
         if s.len() > 0 { .Some(s) } else { .None }
     } else {
         .None
@@ -285,6 +290,7 @@ priv fn app_plugin_spawn_bytes(
         .Ok((inst, outcome)) => {
             st.live.plugin.next_timer_ms = inst.next_timer_ms()
             st.live.plugin.inst = .Some(move inst)
+            let prev_toast_gen = st.overlay.feedback.generation
             app_plugin_apply_outcome(mut st, host, outcome, now_ns, 0)
             if no_view {
                 if app_plugin_no_view_idle(st) {
@@ -296,7 +302,15 @@ priv fn app_plugin_spawn_bytes(
                 app_plugin_refresh_view(mut st, host, now_ns)
             }
             if !(st.mode is ViewMode.Plugin) {
+                let init_fail = if st.overlay.feedback.generation != prev_toast_gen && st.overlay.feedback.phase is ToastPhase.Failure {
+                    st.overlay.toast.clone()
+                } else { "" }
                 app_enter_mode(mut st, mut vs, host, ViewMode.Plugin)
+                if init_fail.len() > 0 {
+                    app_set_toast(mut st, init_fail, now_ns)
+                    st.overlay.feedback.phase = ToastPhase.Failure
+                    st.overlay.feedback.announce = true
+                }
             } else {
                 app_set_query_plain(mut st, "")
                 st.live.plugin.last_query = ""
@@ -360,6 +374,7 @@ priv fn app_plugin_apply_outcome(
     if secrets_dirty { app_plugin_persist_store(mut st, true) }
     let follow_ups: Vec<plugin.Event> = []
     let open_failed = false
+    let clip_failed = false
     let want_close = false
     for eff in outcome.effects {
         match eff {
@@ -398,15 +413,16 @@ priv fn app_plugin_apply_outcome(
             .ClipWrite { clip, ttl_ms } => {
                 let _ = ttl_ms
                 let cctx = PluginClipContext { slug: st.live.plugin.slug.clone(), title: st.live.plugin.title.clone(), instance_id: st.live.plugin.instance_id, grants: st.live.plugin.grants.clone(), is_root: false }
-                plugin_apply_clip_write(mut st, host, cctx, clip, now_ns)
+                if !plugin_apply_clip_write(mut st, host, cctx, clip, now_ns) { clip_failed = true }
             }
             .ClipPaste { req_id, clip, hide } => {
                 let cctx = PluginClipContext { slug: st.live.plugin.slug.clone(), title: st.live.plugin.title.clone(), instance_id: st.live.plugin.instance_id, grants: st.live.plugin.grants.clone(), is_root: false }
                 let (done, want_hide) = plugin_apply_clip_paste(mut st, host, cctx, req_id, clip, hide, now_ns)
-                if want_hide && !st.live.plugin.suspended { app_hide(mut st, host) }
+                if done is .Some(.PasteDone { result: .Err(_), .. }) { clip_failed = true }
+                if want_hide && !clip_failed && !st.live.plugin.suspended { app_hide(mut st, host) }
                 if done is .Some(ev) { follow_ups.push(ev) }
             }
-            .Toast { message } => app_plugin_toast(mut st, host, message, now_ns)
+            .Toast { message } => if !clip_failed { app_plugin_toast(mut st, host, message, now_ns) }
             .OpenUrl { url } => {
                 if !Extensions.open_url(url) {
                     open_failed = true
@@ -418,7 +434,7 @@ priv fn app_plugin_apply_outcome(
             .YieldRequested => st.live.plugin.yield_pending = true
         }
     }
-    if want_close && !open_failed && st.visible && !st.live.plugin.suspended {
+    if want_close && !open_failed && !clip_failed && st.visible && !st.live.plugin.suspended {
         app_hide(mut st, host)
     }
     for ev in outcome.pending_events {
@@ -578,7 +594,6 @@ priv fn app_plugin_on_http(
     if instance_id == 0 { return () }
     if st.live.plugin.instance_id != instance_id {
         app_plugin_root_on_http(mut st, host, instance_id, plugin_req_id, ev, now_ns)
-        app_plugin_hooks_on_http(mut st, host, instance_id, plugin_req_id, ev, now_ns)
         return ()
     }
     let is_terminal = !(ev.kind is HttpEventKind.Headers || ev.kind is HttpEventKind.Chunk)

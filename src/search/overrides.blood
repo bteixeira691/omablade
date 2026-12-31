@@ -163,6 +163,8 @@ pub struct OverrideStore {
     pub clip_in_search_set: bool = false
     /// Include files and folders in Root search (`FS` row). Search Files always shows them.
     pub files_in_search: bool = true
+    /// Index executables on PATH as Script Commands on Linux (`SP` row; defaults to false).
+    pub scripts_scan_path: bool = false
     /// The fiat code money converts to when a query names no target (`DC` row once explicitly chosen).
     pub default_currency: str = DEFAULT_CURRENCY
     pub default_currency_set: bool = false
@@ -189,6 +191,7 @@ pub struct OverrideStore {
     pub file_ignore_patterns: Vec<str> = []
     /// Skip high-confidence API keys, tokens, and private keys while recording (`IS` row only when false).
     pub ignore_secrets: bool = true
+    pub clip_encrypt: bool = false
     /// Panel startup and Labs flags (`F` = compact panel on open, `L` = spring expand; both default false).
     pub labs_focused_search: bool = false
     pub labs_focused_search_set: bool = false

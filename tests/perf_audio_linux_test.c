@@ -38,6 +38,7 @@ bool os_lin_active_app(char *id, size_t id_sz, char *name, size_t name_sz) {
     if (name && name_sz) name[0] = 0;
     return false;
 }
+bool os_lin_active_target(OsLinActiveTarget *out) { if (out) memset(out, 0, sizeof(*out)); return false; }
 
 // Minimal deterministic stubs for icon_linux_render.c symbols used by icon_linux.c.
 void sb_icon_cairo_rrect(cairo_t *cr, double x, double y, double w, double h, double r) {
@@ -655,6 +656,20 @@ static void test_audio_read(const char *root) {
     CHECK(count_lines(logp) == 2);
     unsetenv("SB_SRC_HANG");
 
+    // #1453: missing pactl reports an explicit ERROR row (not empty/loading) and rejects writes.
+    char nobin[256];
+    snprintf(nobin, sizeof(nobin), "%s/anobin", root);
+    CHECK(mkdir(nobin, 0700) == 0);
+    setenv("PATH", nobin, 1);
+    n = switchblade_mac_audio_read(buf, sizeof(buf));
+    CHECK(n > 0 && n < sizeof(buf));
+    buf[n] = 0;
+    CHECK(strcmp((char *)buf, "ERROR\tInstall pactl to control audio\n") == 0);
+    CHECK(switchblade_mac_audio_set_volume(50) == 0u);
+    CHECK(switchblade_mac_audio_set_mute(1) == 0u);
+    CHECK(switchblade_mac_audio_set_default(1, 0) == 0u);
+    setenv("PATH", bin, 1);
+
     printf("PASS test_audio_read\n");
 }
 
@@ -754,6 +769,7 @@ static void test_reduced_motion(const char *root) {
     printf("PASS test_reduced_motion\n");
 }
 
+#include "clip_sync_cap_test_cases.h"
 #include "wl_clip_offer_test_cases.h"
 
 int main(void) {
@@ -763,6 +779,7 @@ int main(void) {
     test_icon_atlas_grow();
     test_fc_face_index();
     test_clip_gen_gate(root);
+    test_clip_sync_cap(root);
     test_wl_data_device_offer_poll(root);
     test_clip_watch_hidden_wake(root);
     test_audio_read(root);

@@ -710,6 +710,7 @@ test "pinned image clips render both their thumbnail and a trailing pin indicato
             CatalogIndex.demo(),
             ix,
             FrameOptions { mode: ViewMode.Clipboard, headless: true, reduced_motion: true },
+            false,
             "",
             0.0,
             0,

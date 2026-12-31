@@ -27,6 +27,8 @@ Package {
         Dep { name: "switchblade_host", allow_ffi: true }
         Dep { name: "plugin" }
         Dep { name: "plugin.host" }
+        Dep { name: "crypto", source: .Blood }
+        Dep { name: "switchblade_crypto", allow_ffi: true }
     ]
     batches: [
         Batch { name: "switchblade", include: ["src/*.blood", "src/**/*.blood"], exclude: ["src/*_tests.blood", "src/**/*_tests.blood"] }

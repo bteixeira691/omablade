@@ -29,12 +29,13 @@ static void test_sentinel_and_hook_wanted(void) {
     assert(!sb_win_is_copilot_summon(SB_WIN_SUMMON_KEY_COPILOT, win_shift | SB_WIN_MOD_CMD));
     assert(!sb_win_is_copilot_summon(SB_WIN_SUMMON_KEY_COPILOT, win_shift | SB_WIN_MOD_ALT));
 
-    assert(!sb_win_keys_hook_wanted(false, false, false, 0u));
-    assert(sb_win_keys_hook_wanted(true, false, false, 0u));
-    assert(sb_win_keys_hook_wanted(false, true, false, 0u));
-    assert(sb_win_keys_hook_wanted(false, false, true, 0u));
-    assert(sb_win_keys_hook_wanted(false, false, false, SB_WIN_MOD_CMD));
-    assert(sb_win_keys_hook_wanted(true, true, true, SB_WIN_MOD_SHIFT));
+    assert(!sb_win_keys_hook_wanted(false, false, false, 0u, false));
+    assert(sb_win_keys_hook_wanted(true, false, false, 0u, false));
+    assert(sb_win_keys_hook_wanted(false, true, false, 0u, false));
+    assert(sb_win_keys_hook_wanted(false, false, true, 0u, false));
+    assert(sb_win_keys_hook_wanted(false, false, false, SB_WIN_MOD_CMD, false));
+    assert(sb_win_keys_hook_wanted(false, false, false, 0u, true));
+    assert(sb_win_keys_hook_wanted(true, true, true, SB_WIN_MOD_SHIFT, true));
 }
 
 static void test_copilot_press_repeat_release(void) {
@@ -413,6 +414,372 @@ static void test_win_shortcut_scalar(void) {
     assert(ui_win_resolve_shortcut_scalar(0, ctrl, UI_WIN_VK_OEM_4, 0x1A, '[') == 0);
 }
 
+static void test_double_tap_map_and_bank(void) {
+    SbDoubleTapMap map = {0};
+    assert(sb_double_tap_map_mask(&map) == 0u);
+    assert(!sb_double_tap_map_bind(&map, 0u, SB_DT_MOD_CMD));
+    assert(!sb_double_tap_map_bind(&map, 1u, 0u));
+    assert(!sb_double_tap_map_bind(&map, 1u, SB_DT_MOD_CMD | SB_DT_MOD_SHIFT));
+    assert(!sb_double_tap_map_unbind(&map, 0u));
+    assert(!sb_double_tap_map_unbind(&map, 100u));
+
+    assert(sb_double_tap_map_bind(&map, SB_DT_SUMMON_ID, SB_DT_MOD_CMD));
+    assert(sb_double_tap_map_bind(&map, 100u, SB_DT_MOD_SHIFT));
+    assert(sb_double_tap_map_bind(&map, 101u, SB_DT_MOD_ALT));
+    assert(sb_double_tap_map_mask(&map) == (SB_DT_MOD_CMD | SB_DT_MOD_SHIFT | SB_DT_MOD_ALT));
+
+    // Conflict with summon or another custom id is rejected without mutating the map.
+    assert(!sb_double_tap_map_bind(&map, 102u, SB_DT_MOD_CMD));
+    assert(!sb_double_tap_map_bind(&map, 100u, SB_DT_MOD_ALT));
+    assert(!sb_double_tap_map_bind(&map, SB_DT_SUMMON_ID, SB_DT_MOD_SHIFT));
+    assert(map.ids[sb_double_tap_slot(SB_DT_MOD_CMD)] == SB_DT_SUMMON_ID);
+    assert(map.ids[sb_double_tap_slot(SB_DT_MOD_SHIFT)] == 100u);
+    assert(map.ids[sb_double_tap_slot(SB_DT_MOD_ALT)] == 101u);
+
+    // Rebinding the same id moves its slot cleanly.
+    assert(sb_double_tap_map_bind(&map, 101u, SB_DT_MOD_CTRL));
+    assert(map.ids[sb_double_tap_slot(SB_DT_MOD_ALT)] == 0u);
+    assert(map.ids[sb_double_tap_slot(SB_DT_MOD_CTRL)] == 101u);
+
+    // Bank fires the matching hotkey id and cancels an earlier modifier when switching.
+    SbDoubleTapBank bank = {0};
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CMD, 100u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 150u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 200u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 240u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 300u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 340u) == 100u);
+
+    // Summon id 1 still fires independently, and Ctrl fires 101.
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CMD, 500u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 540u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CMD, 600u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 640u) == SB_DT_SUMMON_ID);
+
+    // Simultaneous chord cancels both slots until released.
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CMD, 800u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CMD | SB_DT_MOD_SHIFT, 830u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 860u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 890u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 930u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 960u) == 0u);
+
+    // Key counter cancels an active custom slot (not only slot 0).
+    uint32_t kc = 7u;
+    sb_double_tap_bank_reset(&bank);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 1100u) == 0u);
+    sb_double_tap_bank_on_key_counter(&bank, &kc, 8u);
+    assert(kc == 8u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 1140u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_SHIFT, 1200u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 1240u) == 0u);
+
+    // Extra modifier (Fn) cancels held slots and resets released ones.
+    sb_double_tap_bank_reset(&bank);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CTRL, 1400u) == 0u);
+    sb_double_tap_bank_on_extra_mod(&bank, SB_DT_MOD_CTRL);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 1440u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, SB_DT_MOD_CTRL, 1500u) == 0u);
+    assert(sb_double_tap_bank_on_mods(&bank, &map, 0u, 1540u) == 0u);
+
+    // Windows bank steps multiple slots and ignores Win (SB_WIN_MOD_CTRL) even if populated.
+    sb_double_tap_bank_reset(&bank);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LSHIFT, .down = true, .now_ms = 2000u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LSHIFT, .down = false, .now_ms = 2040u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_RSHIFT, .down = true, .now_ms = 2100u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_RSHIFT, .down = false, .now_ms = 2140u }) == 100u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LWIN, .down = true, .now_ms = 2300u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LWIN, .down = false, .now_ms = 2340u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LWIN, .down = true, .now_ms = 2400u }) == 0u);
+    assert(sb_win_double_tap_bank_step(&bank, &map, (SbWinDoubleTapEvent){ .vk = SB_WIN_VK_LWIN, .down = false, .now_ms = 2440u }) == 0u);
+
+    // Unbinding summon leaves custom slots active.
+    assert(sb_double_tap_map_unbind(&map, SB_DT_SUMMON_ID));
+    assert(sb_double_tap_map_mask(&map) == (SB_DT_MOD_SHIFT | SB_DT_MOD_CTRL));
+    sb_double_tap_map_clear(&map);
+    assert(sb_double_tap_map_mask(&map) == 0u);
+}
+
+static void assert_rec_pass(SbWinRecorderAction a) {
+    assert(!a.swallow && !a.emit_mods && !a.emit_key);
+}
+
+static void test_recorder_bare_win_and_chords(void) {
+    SbWinRecorderState st = { 0 };
+    const uint32_t vk_k = 0x4Bu;
+
+    // Disabled or unfocused: LWin passes through untouched.
+    assert_rec_pass(sb_win_recorder_step(&st, false, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }));
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = false,
+    }));
+    assert(!sb_win_recorder_has_pending(&st));
+
+    // Bare LWin down, repeat, up: swallowed, mods emitted only on edges, cleared on up.
+    SbWinRecorderAction a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && a.win_held && !a.emit_key && a.mods == SB_WIN_MOD_CTRL);
+    assert(sb_win_recorder_win_held(&st));
+
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    });
+    assert(a.swallow && !a.emit_mods && a.win_held && !a.emit_key);
+
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && !a.emit_key && a.mods == 0u);
+    assert(!sb_win_recorder_has_pending(&st));
+
+    // Bare RWin down/up and overlapping LWin + RWin.
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_RWIN, .down = true, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && a.win_held && a.mods == SB_WIN_MOD_CTRL);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    });
+    assert(a.swallow && !a.emit_mods && a.win_held);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_RWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && !a.emit_mods && a.win_held);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && a.mods == 0u);
+    assert(!sb_win_recorder_has_pending(&st));
+
+    // LWin + K: release K before Win (including auto-repeat).
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true,
+    });
+    assert(a.swallow && a.emit_key && a.key_down && !a.repeat && a.mods == SB_WIN_MOD_CTRL);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true,
+    });
+    assert(a.swallow && a.emit_key && a.key_down && a.repeat && a.mods == SB_WIN_MOD_CTRL);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_key && !a.key_down && a.mods == SB_WIN_MOD_CTRL);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && !sb_win_recorder_has_pending(&st));
+
+    // LWin + K: release Win before K; matching K up is still swallowed.
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true,
+    }).swallow);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && !sb_win_recorder_win_held(&st));
+    assert(sb_win_recorder_has_pending(&st));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_key && !a.key_down && a.mods == 0u);
+    assert(!sb_win_recorder_has_pending(&st));
+
+    // LWin + Shift + K: Shift passes through; K carries Win+Shift (and strips stray MOD_CTRL).
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LSHIFT, .down = true, .focused = true,
+    }));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true, .other_mods = SB_WIN_MOD_SHIFT,
+    });
+    assert(a.swallow && a.emit_key && a.key_down && a.mods == (SB_WIN_MOD_CTRL | SB_WIN_MOD_SHIFT));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = false, .focused = true, .other_mods = SB_WIN_MOD_SHIFT,
+    });
+    assert(a.swallow && a.emit_key && !a.key_down);
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LSHIFT, .down = false, .focused = true,
+    }));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && !sb_win_recorder_has_pending(&st));
+
+    // Bare Escape passes through cleanly to cancel; Win+Escape is swallowed as a Win chord.
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_ESCAPE, .down = true, .focused = true,
+    }));
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_ESCAPE, .down = false, .focused = true,
+    }));
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_ESCAPE, .down = true, .focused = true,
+    });
+    assert(a.swallow && a.emit_key && a.key_down && a.mods == SB_WIN_MOD_CTRL);
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_ESCAPE, .down = false, .focused = true,
+    }).swallow);
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    }).swallow);
+    assert(!sb_win_recorder_has_pending(&st));
+}
+
+static void test_recorder_deactivate_focus_and_guards(void) {
+    SbWinRecorderState st = { 0 };
+    const uint32_t vk_k = 0x4Bu;
+    const uint32_t vk_a = 0x41u;
+
+    // recorder_active = false while LWin and K are still held: no stuck modifier,
+    // orphaned K up and LWin up are swallowed once, and a fresh LWin down passes through.
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true,
+    }).swallow);
+    SbWinRecorderAction a = sb_win_recorder_step(&st, false, (SbWinRecorderEvent){
+        .vk = vk_k, .down = false, .focused = true,
+    });
+    assert(a.swallow && a.emit_mods && !a.win_held && !a.emit_key && a.mods == 0u);
+    assert(!sb_win_recorder_win_held(&st));
+    a = sb_win_recorder_step(&st, false, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && !a.emit_mods && !a.emit_key);
+    assert(!sb_win_recorder_has_pending(&st));
+    assert_rec_pass(sb_win_recorder_step(&st, false, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }));
+
+    // Explicit deactivate (hook message) while RWin is held drains only its orphaned key-up.
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_RWIN, .down = true, .focused = true,
+    }).swallow);
+    assert(sb_win_recorder_deactivate(&st));
+    assert(!sb_win_recorder_win_held(&st) && sb_win_recorder_has_pending(&st));
+    assert(!sb_win_recorder_deactivate(&st));
+    a = sb_win_recorder_step(&st, false, (SbWinRecorderEvent){
+        .vk = TEST_VK_RWIN, .down = false, .focused = true,
+    });
+    assert(a.swallow && !a.emit_mods && !sb_win_recorder_has_pending(&st));
+
+    // Focus lost while LWin is held: clears held Win, lets other app's key through,
+    // swallows orphaned LWin up, and lets a fresh LWin down through if up was missed.
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_a, .down = true, .focused = false,
+    });
+    assert(!a.swallow && a.emit_mods && !a.win_held && !a.emit_key);
+    assert(!sb_win_recorder_win_held(&st));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = false,
+    });
+    assert(a.swallow && !a.emit_mods && !sb_win_recorder_has_pending(&st));
+
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = false,
+    });
+    assert(!a.swallow && a.emit_mods && !a.win_held && !sb_win_recorder_has_pending(&st));
+
+    // Injected events are always ignored (including while Win is held).
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true, .injected = true,
+    }));
+    assert(!sb_win_recorder_has_pending(&st));
+    assert(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true,
+    }).swallow);
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = vk_k, .down = true, .focused = true, .injected = true,
+    }));
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true, .injected = true,
+    }));
+    assert(sb_win_recorder_win_held(&st));
+
+    // Plain Win+L passes through for winlogon; Win+Shift+L is captured as a chord.
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_L, .down = true, .focused = true,
+    }));
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_L, .down = false, .focused = true,
+    }));
+    a = sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = SB_WIN_VK_L, .down = true, .focused = true, .other_mods = SB_WIN_MOD_SHIFT,
+    });
+    assert(a.swallow && a.emit_key && a.key_down && a.mods == (SB_WIN_MOD_CTRL | SB_WIN_MOD_SHIFT));
+
+    // Configured Hyperkey trigger is never swallowed by the recorder.
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = 0x14u, .down = true, .focused = true, .is_hyper_key = true,
+    }));
+
+    // Full reset (desktop switch) clears held and pending drain state.
+    sb_win_recorder_reset(&st);
+    assert(!sb_win_recorder_has_pending(&st));
+
+    // Pre-held Win key (already down in OS before recording opened) and its key-up pass through.
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = true, .focused = true, .os_key_down = true,
+    }));
+    assert_rec_pass(sb_win_recorder_step(&st, true, (SbWinRecorderEvent){
+        .vk = TEST_VK_LWIN, .down = false, .focused = true,
+    }));
+    assert(!sb_win_recorder_has_pending(&st));
+}
+
+static void test_win_alt_hotkey_mask(void) {
+    const uint32_t alt = UI_WIN_HK_MOD_ALT, ctrl = UI_WIN_HK_MOD_CONTROL;
+    const uint32_t shift = UI_WIN_HK_MOD_SHIFT, win = UI_WIN_HK_MOD_WIN, norep = 0x4000u;
+    assert(UI_WIN_MASK_VK == 0xE8u && UI_WIN_VK_NONAME == 0xFCu && UI_WIN_INJECT_TAG == 0x5342484Bu);
+    assert(ui_win_is_mask_vk(UI_WIN_MASK_VK) && ui_win_is_mask_vk(UI_WIN_VK_NONAME));
+    assert(!ui_win_is_mask_vk(0u) && !ui_win_is_mask_vk(SB_WIN_VK_MENU) && !ui_win_is_mask_vk(' '));
+    assert(!ui_win_is_mask_vk(0xE7u) && !ui_win_is_mask_vk(0xE9u) && !ui_win_is_mask_vk(0xFFu));
+    const uint32_t mask[] = { alt, alt | shift, alt | norep, alt | shift | norep };
+    for (size_t i = 0; i < sizeof(mask) / sizeof(mask[0]); i++)
+        assert(ui_win_should_mask_alt_hotkey(mask[i], true, false, false, false));
+    const uint32_t skip[] = { 0u, ctrl, shift, win, ctrl | shift, win | shift, alt | ctrl,
+                              alt | win, alt | ctrl | shift, alt | win | shift, alt | ctrl | win };
+    for (size_t i = 0; i < sizeof(skip) / sizeof(skip[0]); i++)
+        assert(!ui_win_should_mask_alt_hotkey(skip[i], true, false, false, false));
+    assert(!ui_win_should_mask_alt_hotkey(alt, false, false, false, false));
+    assert(!ui_win_should_mask_alt_hotkey(alt, true, true, false, false));
+    assert(!ui_win_should_mask_alt_hotkey(alt, true, false, true, false));
+    assert(!ui_win_should_mask_alt_hotkey(alt, true, false, false, true));
+    assert(!ui_win_should_mask_alt_hotkey(alt | shift, false, false, false, false));
+    // Hook state machines ignore injected 0xE8 (never swallow, never trigger, cancel bare Alt tap).
+    assert(sb_win_vk_mod_bit(UI_WIN_MASK_VK) == 0u);
+    SbCopilotState cs = { .f23_down = true };
+    SbCopilotAction ca = sb_copilot_step(&cs, true, (SbCopilotEvent){ .vk = UI_WIN_MASK_VK, .down = true, .injected = true });
+    assert(!ca.swallow && !ca.send_mask && !ca.toggle && cs.f23_down);
+    SbWinRecorderState rs = { .lwin_down = true };
+    assert_rec_pass(sb_win_recorder_step(&rs, true, (SbWinRecorderEvent){ .vk = UI_WIN_MASK_VK, .down = true, .focused = true, .injected = true }));
+    assert(sb_win_recorder_win_held(&rs));
+    SbDoubleTapState ds = { .phase = SB_DT_FIRST_DOWN, .down_ms = 10u };
+    assert(!sb_win_double_tap_step(&ds, SB_WIN_MOD_ALT, (SbWinDoubleTapEvent){ .vk = UI_WIN_MASK_VK, .down = true, .injected = true, .now_ms = 20u }));
+    assert(ds.phase == SB_DT_WAIT_RELEASE);
+}
+
 int main(void) {
     test_sentinel_and_hook_wanted();
     test_copilot_press_repeat_release();
@@ -421,7 +788,11 @@ int main(void) {
     test_double_tap_timing_and_repeats();
     test_double_tap_chords_and_key_counter();
     test_win_double_tap_step();
+    test_double_tap_map_and_bank();
     test_win_shortcut_scalar();
+    test_win_alt_hotkey_mask();
+    test_recorder_bare_win_and_chords();
+    test_recorder_deactivate_focus_and_guards();
     printf("keys_win_core_test: ok\n");
     return 0;
 }

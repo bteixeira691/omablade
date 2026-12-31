@@ -511,20 +511,29 @@ uint64_t switchblade_mac_ctl_start(uint64_t h, const uint8_t *p, uint64_t pl) {
     if (atomic_load(&g_ctl_listen) >= 0) (void)switchblade_mac_ctl_stop(h);
     char path[sizeof(g_ctl_path)];
     os_lin_cstr_from_slice(path, sizeof(path), p, pl);
+    struct sockaddr_un addr; memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    if (strlen(path) >= sizeof(addr.sun_path)) return 0;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
     (void)os_lin_mkdir_parent_0700(path);
+    // Probe any existing socket with a non-blocking connect() so a live instance is never stolen;
+    // only unlink stale socket files (ECONNREFUSED / ENOENT).
     struct stat st;
     if (lstat(path, &st) == 0) {
-        if (!S_ISSOCK(st.st_mode) || st.st_uid != geteuid() || unlink(path) != 0) return 0;
+        if (!S_ISSOCK(st.st_mode) || st.st_uid != geteuid()) return 0;
+        int pfd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+        if (pfd < 0) return 0;
+        int cr = connect(pfd, (struct sockaddr *)&addr, sizeof(addr));
+        int cerr = errno;
+        close(pfd);
+        if (cr == 0 || (cerr != ECONNREFUSED && cerr != ENOENT)) return 0;
+        if (unlink(path) != 0 && errno != ENOENT) return 0;
     } else if (errno != ENOENT) {
         return 0;
     }
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return 0;
     (void)fchmod(fd, 0600);
-    struct sockaddr_un addr; memset(&addr, 0, sizeof(addr));
-    addr.sun_family = AF_UNIX;
-    if (strlen(path) >= sizeof(addr.sun_path)) { close(fd); return 0; }
-    snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
     if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) { close(fd); return 0; }
     (void)chmod(path, 0600);
     if (listen(fd, 8) != 0) { close(fd); unlink(path); return 0; }
