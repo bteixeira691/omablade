@@ -19,7 +19,7 @@ mkdir -p "$2"
 out=$(realpath "$2")
 repo_root=$(realpath "$(dirname "$0")/..")
 
-default_ver="0.0.1"
+default_ver="0.1.1"
 if [ -f "$repo_root/VERSION" ]; then
   default_ver=$(tr -d '[:space:]' < "$repo_root/VERSION")
 fi

@@ -83,7 +83,7 @@ if [ "$UNSIGNED" != "1" ]; then
   fi
 fi
 
-DEFAULT_VER="0.0.1"
+DEFAULT_VER="0.1.1"
 if [ -f "$ROOT/VERSION" ]; then
   DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 fi
