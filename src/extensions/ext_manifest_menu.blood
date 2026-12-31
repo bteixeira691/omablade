@@ -1,0 +1,35 @@
+/// Parent validation for `menu = true` extension commands (kept separate for the 800-line ceiling).
+namespace switchblade
+
+priv fn ext_validate_menu_parents(commands: Vec<ExtCommandSpec>, mut diags: Vec<ExtDiagnostic>) {
+    let menu_names: Map<str, bool> = Map.new()
+    let parent_names: Map<str, str> = Map.new()
+    for c in commands {
+        if c.name.len() > 0 && !menu_names.contains(c.name) {
+            menu_names.insert(c.name.clone(), c.menu)
+            parent_names.insert(c.name.clone(), c.parent.clone())
+        }
+    }
+    for c in commands {
+        if c.parent.len() == 0 || c.name.len() == 0 { continue }
+        if c.parent == c.name {
+            ext_push_err(mut diags, c.line, "ext.manifest.parent_cycle", "command '${c.name}' cannot be its own parent")
+        } else if !menu_names.contains(c.parent) {
+            ext_push_err(mut diags, c.line, "ext.manifest.unknown_parent", "command '${c.name}' parent '${c.parent}' is not a command in this manifest")
+        } else if !((try menu_names.get(c.parent)).ok() ?? false) {
+            ext_push_err(mut diags, c.line, "ext.manifest.invalid_parent", "command '${c.name}' parent '${c.parent}' is not a menu (set menu = true)")
+        } else {
+            let cur = c.parent.clone()
+            let steps: u64 = 0
+            let n = commands.len()
+            while cur.len() > 0 && steps <= n {
+                if cur == c.name {
+                    ext_push_err(mut diags, c.line, "ext.manifest.parent_cycle", "command '${c.name}' has a cyclic parent chain")
+                    break ()
+                }
+                cur = (try parent_names.get(cur)).ok() ?? ""
+                steps = steps + 1
+            }
+        }
+    }
+}

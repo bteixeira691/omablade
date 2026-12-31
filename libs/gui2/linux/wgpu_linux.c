@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "wgpu_linux_internal.h"
+#include "omarchy_linux.h"
 #include "shaders_wgsl.h"
 #include <math.h>
 #include <png.h>
@@ -387,8 +388,10 @@ Gui2LinuxGpu *gui2_linux_gpu_create(const Gui2LinuxSurfaceDesc *surf, uint32_t w
     g->height_pt = height_pt > 0 ? height_pt : 460;
     g->scale = valid_scale(scale, 2.0f);
     g->headless = (!surf || surf->kind == GUI2_LINUX_SURFACE_HEADLESS);
+    g->panel_backing = !g->headless;
     g->buffer_scale = (!g->headless && surf && surf->buffer_scale > 1u) ? surf->buffer_scale : 1u;
     g->light_bg = light_bg;
+    g->corner_limit = SB_STYLE_RADIUS_STOCK;
     g->target_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
 
     // Allow Vulkan drivers reporting conformance major version 0 (e.g. development Mesa /
@@ -557,6 +560,14 @@ void gui2_linux_gpu_resize(Gui2LinuxGpu *g, uint32_t width_pt, uint32_t height_p
     g->height_pt = height_pt > 0 ? height_pt : g->height_pt;
     g->scale = valid_scale(scale, g->scale);
     if (g->target_tex) sb_wgpu_configure_targets(g);
+}
+
+void gui2_linux_gpu_set_light_bg(Gui2LinuxGpu *g, bool light_bg) {
+    if (g) g->light_bg = light_bg;
+}
+
+void gui2_linux_gpu_set_panel_backing(Gui2LinuxGpu *g, bool enabled) {
+    if (g) g->panel_backing = enabled;
 }
 
 bool gui2_linux_gpu_metrics(Gui2LinuxGpu *g, uint16_t size_milli, uint8_t face, float out[4]) {

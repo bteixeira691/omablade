@@ -29,7 +29,7 @@ priv fn root_list_viewport_ex(count: u64, has_banner: bool) -> ListViewport {
 /// widget strip shows, and the list groups its pinned favorites above the suggestions.
 @budget(max_heap_allocs: 0)
 priv fn root_is_empty(st: LauncherState) -> bool {
-    st.mode is ViewMode.Root && st.query.len() == 0 && st.scope is SearchScope.Root && (st.input.active_arg is .None)
+    st.mode is ViewMode.Root && st.query.len() == 0 && st.scope is SearchScope.Root && (st.input.active_arg is .None) && st.catalog.ext_menu.len() == 0
 }
 
 priv const ROOT_SECTION_PINNED: str = "Pinned"
@@ -48,7 +48,7 @@ priv fn root_list_shape(st: LauncherState) -> RootListShape {
     if root_is_empty(st) {
         RootListShape.Empty
     } else if st.mode is ViewMode.Root && st.scope is SearchScope.Root && (st.input.active_arg is .None) {
-        RootListShape.Search
+        if st.catalog.ext_menu.len() > 0 && st.query.len() == 0 { RootListShape.Flat } else { RootListShape.Search }
     } else {
         RootListShape.Flat
     }

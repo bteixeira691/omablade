@@ -1,0 +1,4072 @@
+schema = 1
+slug = "omarchy"
+title = "Omarchy"
+subtitle = "Change themes, backgrounds, bars and system settings"
+icon = ""
+tint = "accent"
+
+[capabilities]
+exec = true
+
+[[commands]]
+name = "apps"
+title = "Apps"
+subtitle = "Omarchy"
+icon = "󰀻"
+keywords = ["app", "applications", "apps"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell omarchy.dock apps"]
+
+[[commands]]
+name = "appearance"
+title = "Appearance"
+subtitle = "Omarchy"
+menu = true
+icon = "󰏘"
+keywords = ["style", "appearance"]
+
+[[commands]]
+name = "trigger"
+title = "Trigger"
+subtitle = "Omarchy"
+menu = true
+icon = "󱓞"
+keywords = ["trigger"]
+
+[[commands]]
+name = "setup"
+title = "Setup"
+subtitle = "Omarchy"
+menu = true
+icon = ""
+keywords = ["settings", "setup"]
+
+[[commands]]
+name = "install"
+title = "Install"
+subtitle = "Omarchy"
+menu = true
+icon = "󰉉"
+keywords = ["install"]
+
+[[commands]]
+name = "remove"
+title = "Remove"
+subtitle = "Omarchy"
+menu = true
+icon = "󰭌"
+keywords = ["uninstall", "remove"]
+
+[[commands]]
+name = "update"
+title = "Update"
+subtitle = "Omarchy"
+menu = true
+icon = ""
+keywords = ["restart", "refresh", "update"]
+
+[[commands]]
+name = "learn"
+title = "Learn"
+subtitle = "Omarchy"
+menu = true
+icon = "󰧑"
+keywords = ["learn"]
+
+[[commands]]
+name = "system"
+title = "System"
+subtitle = "Omarchy"
+menu = true
+icon = ""
+keywords = ["power", "menu", "system"]
+
+[[commands]]
+name = "system-about"
+title = "About"
+subtitle = "System"
+parent = "system"
+icon = ""
+keywords = ["about", "system"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-about"]
+
+[[commands]]
+name = "system-screensaver"
+title = "Screensaver"
+subtitle = "System"
+parent = "system"
+icon = "󱄄"
+keywords = ["system", "screensaver"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-screensaver force"]
+
+[[commands]]
+name = "system-lock"
+title = "Lock"
+subtitle = "System"
+parent = "system"
+icon = ""
+keywords = ["system", "lock"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-system-lock"]
+
+[[commands]]
+name = "system-suspend"
+title = "Suspend"
+subtitle = "System"
+parent = "system"
+icon = "󰒲"
+keywords = ["system", "suspend"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "systemctl suspend"]
+
+[[commands]]
+name = "system-hibernate"
+title = "Hibernate"
+subtitle = "System"
+parent = "system"
+icon = "󰤁"
+keywords = ["system", "hibernate"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "systemctl hibernate"]
+
+[[commands]]
+name = "system-logout"
+title = "Logout"
+subtitle = "System"
+parent = "system"
+icon = "󰍃"
+keywords = ["system", "logout"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-system logout"]
+
+[[commands]]
+name = "system-reboot"
+title = "Reboot"
+subtitle = "System"
+parent = "system"
+icon = "󰜉"
+keywords = ["system", "reboot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-system reboot"]
+
+[[commands]]
+name = "system-firmware"
+title = "Reboot to BIOS"
+subtitle = "System"
+parent = "system"
+icon = "󰘚"
+keywords = ["restart", "into", "the", "uefi", "firmware", "setup", "system", "reboot", "to", "bios"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-system firmware"]
+
+[[commands]]
+name = "system-shutdown"
+title = "Shutdown"
+subtitle = "System"
+parent = "system"
+icon = "󰐥"
+keywords = ["system", "shutdown"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-system shutdown"]
+
+[[commands]]
+name = "learn-keybindings"
+title = "Keybindings"
+subtitle = "Learn"
+parent = "learn"
+icon = ""
+keywords = ["learn", "keybindings"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.menu '{\"mode\":\"keybindings\"}'"]
+
+[[commands]]
+name = "learn-omarchy"
+title = "Omarchy"
+subtitle = "Learn"
+parent = "learn"
+icon = ""
+keywords = ["learn", "omarchy"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-manual"]
+
+[[commands]]
+name = "learn-hyprland"
+title = "Hyprland"
+subtitle = "Learn"
+parent = "learn"
+icon = ""
+keywords = ["learn", "hyprland"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-webapp 'https://wiki.hypr.land/'"]
+
+[[commands]]
+name = "learn-herdr-keybindings"
+title = "Herdr"
+subtitle = "Learn"
+parent = "learn"
+icon = ""
+keywords = ["learn", "herdr", "keybindings"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-herdr-keybindings"]
+
+[[commands]]
+name = "learn-community"
+title = "Community"
+subtitle = "Learn"
+parent = "learn"
+icon = "󰙯"
+keywords = ["learn", "community"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-discord-community"]
+
+[[commands]]
+name = "appearance-theme"
+title = "Theme"
+subtitle = "Appearance"
+parent = "appearance"
+icon = "󰸌"
+keywords = ["theme", "themes", "appearance"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.image-picker '{\"source\":\"themes\"}'"]
+
+[[commands]]
+name = "appearance-background"
+title = "Background"
+subtitle = "Appearance"
+parent = "appearance"
+icon = ""
+keywords = ["background", "wallpaper", "appearance"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.image-picker '{\"source\":\"backgrounds\"}'"]
+
+[[commands]]
+name = "appearance-font"
+title = "Font"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = ""
+keywords = ["appearance", "font"]
+
+[[commands]]
+name = "appearance-icons"
+title = "Icons"
+subtitle = "Appearance"
+parent = "appearance"
+icon = "󰠱"
+keywords = ["appearance", "icons"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "icons=$(omarchy-icons-switcher); [[ -n $icons ]] && omarchy-icons-set \"$icons\""]
+
+[[commands]]
+name = "appearance-top-bar"
+title = "Menu Bar"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = "󰍜"
+keywords = ["appearance", "menu", "bar", "top"]
+
+[[commands]]
+name = "appearance-top-bar-hide"
+title = "Hide Bar"
+subtitle = "Appearance › Menu Bar"
+parent = "appearance-top-bar"
+icon = "󰈉"
+keywords = ["appearance", "menu", "bar", "hide", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-bar"]
+
+[[commands]]
+name = "appearance-top-bar-position"
+title = "Position Bar"
+subtitle = "Appearance › Menu Bar"
+parent = "appearance-top-bar"
+menu = true
+icon = ""
+keywords = ["appearance", "menu", "bar", "position", "top"]
+
+[[commands]]
+name = "appearance-top-bar-background"
+title = "Bar Background"
+subtitle = "Appearance › Menu Bar"
+parent = "appearance-top-bar"
+menu = true
+icon = "󰂵"
+keywords = ["appearance", "menu", "bar", "background", "top"]
+
+[[commands]]
+name = "appearance-top-bar-background-opaque"
+title = "Opaque Bar"
+subtitle = "Appearance › Menu Bar › Bar Background"
+parent = "appearance-top-bar-background"
+icon = "󰝤"
+keywords = ["appearance", "menu", "bar", "background", "opaque", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar background opaque"]
+
+[[commands]]
+name = "appearance-top-bar-background-glassy"
+title = "Glassy Bar"
+subtitle = "Appearance › Menu Bar › Bar Background"
+parent = "appearance-top-bar-background"
+icon = "󰂵"
+keywords = ["appearance", "menu", "bar", "background", "glassy", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar background glassy"]
+
+[[commands]]
+name = "appearance-top-bar-background-clear"
+title = "Clear Bar ✓"
+subtitle = "Appearance › Menu Bar › Bar Background"
+parent = "appearance-top-bar-background"
+icon = "󰝣"
+keywords = ["appearance", "menu", "bar", "background", "clear", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar background none"]
+
+[[commands]]
+name = "appearance-top-bar-indicators"
+title = "Bar Indicators"
+subtitle = "Appearance › Menu Bar"
+parent = "appearance-top-bar"
+menu = true
+icon = "󰋽"
+keywords = ["appearance", "menu", "bar", "indicators", "top"]
+
+[[commands]]
+name = "appearance-top-bar-indicators-battery-percentage-on"
+title = "Show Battery %"
+subtitle = "Appearance › Menu Bar › Bar Indicators"
+parent = "appearance-top-bar-indicators"
+icon = "󰁹"
+keywords = ["appearance", "menu", "bar", "indicators", "show", "battery", "top", "percentage", "on"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell omarchy.power togglePercentage"]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock"
+title = "Clock"
+subtitle = "Appearance › Menu Bar › Bar Indicators"
+parent = "appearance-top-bar-indicators"
+menu = true
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "top"]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-sunday-24h"
+title = "Sunday 14:30 ✓"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sunday", "14", "30", "top", "24h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"dddd HH:mm\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-sunday-12h"
+title = "Sunday 2:30 PM"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sunday", "30", "pm", "top", "12h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"dddd h:mm AP\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-sunday-seconds-24h"
+title = "Sunday 14:30:05"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sunday", "14", "30", "05", "top", "seconds", "24h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"dddd HH:mm:ss\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-sunday-seconds-12h"
+title = "Sunday 2:30:05 PM"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sunday", "30", "05", "pm", "top", "seconds", "12h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"dddd h:mm:ss AP\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-time-24h"
+title = "14:30"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "14", "30", "top", "time", "24h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"HH:mm\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-time-12h"
+title = "2:30 PM"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "30", "pm", "top", "time", "12h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"h:mm AP\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-date-24h"
+title = "Sun 3 May 14:30"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sun", "may", "14", "30", "top", "date", "24h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"ddd d MMM HH:mm\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-date-12h"
+title = "Sun 3 May 2:30 PM"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "sun", "may", "30", "pm", "top", "date", "12h"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"ddd d MMM h:mm AP\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-week"
+title = "3 May W18 2026"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "may", "w18", "2026", "top", "week"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"d MMMM 'W'ww yyyy\""]
+
+[[commands]]
+name = "appearance-top-bar-indicators-clock-iso"
+title = "2026-05-03 14:30"
+subtitle = "Appearance › Menu Bar › Bar Indicators › Clock"
+parent = "appearance-top-bar-indicators-clock"
+icon = "󰥔"
+keywords = ["appearance", "menu", "bar", "indicators", "clock", "2026", "05", "03", "14", "30", "top", "iso"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar set omarchy.clock format \"yyyy-MM-dd HH:mm\""]
+
+[[commands]]
+name = "appearance-top-bar-position-top"
+title = "Top Bar"
+subtitle = "Appearance › Menu Bar › Position Bar"
+parent = "appearance-top-bar-position"
+icon = "󰁝"
+keywords = ["appearance", "menu", "bar", "position", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar position top"]
+
+[[commands]]
+name = "appearance-top-bar-position-bottom"
+title = "Bottom Bar"
+subtitle = "Appearance › Menu Bar › Position Bar"
+parent = "appearance-top-bar-position"
+icon = "󰁅"
+keywords = ["appearance", "menu", "bar", "position", "bottom", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar position bottom"]
+
+[[commands]]
+name = "appearance-top-bar-position-left"
+title = "Left Bar"
+subtitle = "Appearance › Menu Bar › Position Bar"
+parent = "appearance-top-bar-position"
+icon = "󰁍"
+keywords = ["appearance", "menu", "bar", "position", "left", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar position left"]
+
+[[commands]]
+name = "appearance-top-bar-position-right"
+title = "Right Bar"
+subtitle = "Appearance › Menu Bar › Position Bar"
+parent = "appearance-top-bar-position"
+icon = "󰁔"
+keywords = ["appearance", "menu", "bar", "position", "right", "top"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-bar position right"]
+
+[[commands]]
+name = "appearance-dock"
+title = "Dock"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = "󱂩"
+keywords = ["appearance", "dock"]
+
+[[commands]]
+name = "appearance-dock-visibility"
+title = "Dock Visibility"
+subtitle = "Appearance › Dock"
+parent = "appearance-dock"
+menu = true
+icon = "󰈈"
+keywords = ["appearance", "dock", "visibility"]
+
+[[commands]]
+name = "appearance-dock-visibility-always"
+title = "Show Dock"
+subtitle = "Appearance › Dock › Dock Visibility"
+parent = "appearance-dock-visibility"
+icon = "󰈈"
+keywords = ["appearance", "dock", "visibility", "show", "always"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock visibility always"]
+
+[[commands]]
+name = "appearance-dock-visibility-first-app"
+title = "Hide Dock on App ✓"
+subtitle = "Appearance › Dock › Dock Visibility"
+parent = "appearance-dock-visibility"
+icon = "󰖯"
+keywords = ["appearance", "dock", "visibility", "hide", "on", "app", "first"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock visibility first-app"]
+
+[[commands]]
+name = "appearance-dock-visibility-hidden"
+title = "Hide Dock"
+subtitle = "Appearance › Dock › Dock Visibility"
+parent = "appearance-dock-visibility"
+icon = "󰈉"
+keywords = ["appearance", "dock", "visibility", "hide", "hidden"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock visibility hidden"]
+
+[[commands]]
+name = "appearance-dock-visibility-off"
+title = "Disable Dock"
+subtitle = "Appearance › Dock › Dock Visibility"
+parent = "appearance-dock-visibility"
+icon = "󰅖"
+keywords = ["appearance", "dock", "visibility", "disable", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock visibility off"]
+
+[[commands]]
+name = "appearance-dock-background"
+title = "Dock Background"
+subtitle = "Appearance › Dock"
+parent = "appearance-dock"
+menu = true
+icon = "󰂵"
+keywords = ["appearance", "dock", "background"]
+
+[[commands]]
+name = "appearance-dock-background-auto"
+title = "Auto Dock ✓"
+subtitle = "Appearance › Dock › Dock Background"
+parent = "appearance-dock-background"
+icon = "󰁨"
+keywords = ["appearance", "dock", "background", "auto"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock background auto"]
+
+[[commands]]
+name = "appearance-dock-background-glassy"
+title = "Glassy Dock"
+subtitle = "Appearance › Dock › Dock Background"
+parent = "appearance-dock-background"
+icon = "󰂵"
+keywords = ["appearance", "dock", "background", "glassy"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock background glassy"]
+
+[[commands]]
+name = "appearance-dock-background-clear"
+title = "Clear Dock"
+subtitle = "Appearance › Dock › Dock Background"
+parent = "appearance-dock-background"
+icon = "󰝣"
+keywords = ["appearance", "dock", "background", "clear"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock background none"]
+
+[[commands]]
+name = "appearance-dock-position"
+title = "Dock Position"
+subtitle = "Appearance › Dock"
+parent = "appearance-dock"
+menu = true
+icon = ""
+keywords = ["appearance", "dock", "position"]
+
+[[commands]]
+name = "appearance-dock-position-bottom"
+title = "Bottom Dock ✓"
+subtitle = "Appearance › Dock › Dock Position"
+parent = "appearance-dock-position"
+icon = "󰁅"
+keywords = ["appearance", "dock", "position", "bottom"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock position bottom"]
+
+[[commands]]
+name = "appearance-dock-position-left"
+title = "Left Dock"
+subtitle = "Appearance › Dock › Dock Position"
+parent = "appearance-dock-position"
+icon = "󰁍"
+keywords = ["appearance", "dock", "position", "left"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock position left"]
+
+[[commands]]
+name = "appearance-dock-position-right"
+title = "Right Dock"
+subtitle = "Appearance › Dock › Dock Position"
+parent = "appearance-dock-position"
+icon = "󰁔"
+keywords = ["appearance", "dock", "position", "right"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dock position right"]
+
+[[commands]]
+name = "appearance-windows"
+title = "Windows"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = "󰖲"
+keywords = ["appearance", "windows"]
+
+[[commands]]
+name = "appearance-windows-gaps-off"
+title = "Window Gaps Off"
+subtitle = "Appearance › Windows"
+parent = "appearance-windows"
+icon = ""
+keywords = ["appearance", "windows", "window", "gaps", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-window-gaps-toggle"]
+
+[[commands]]
+name = "appearance-windows-corners"
+title = "Window Corners"
+subtitle = "Appearance › Windows"
+parent = "appearance-windows"
+menu = true
+icon = "󰘇"
+keywords = ["appearance", "windows", "window", "corners"]
+
+[[commands]]
+name = "appearance-windows-corners-theme"
+title = "Theme Corners ✓"
+subtitle = "Appearance › Windows › Window Corners"
+parent = "appearance-windows-corners"
+icon = "󰏘"
+keywords = ["appearance", "windows", "window", "corners", "theme"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-corners theme"]
+
+[[commands]]
+name = "appearance-windows-corners-sharp"
+title = "Sharp Corners"
+subtitle = "Appearance › Windows › Window Corners"
+parent = "appearance-windows-corners"
+icon = "󰝣"
+keywords = ["appearance", "windows", "window", "corners", "sharp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-corners sharp"]
+
+[[commands]]
+name = "appearance-windows-corners-rounded"
+title = "Rounded Corners"
+subtitle = "Appearance › Windows › Window Corners"
+parent = "appearance-windows-corners"
+icon = "󰘇"
+keywords = ["appearance", "windows", "window", "corners", "rounded"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-corners rounded"]
+
+[[commands]]
+name = "appearance-windows-transparency"
+title = "Window Opacity"
+subtitle = "Appearance › Windows"
+parent = "appearance-windows"
+menu = true
+icon = "󰂵"
+keywords = ["appearance", "windows", "window", "opacity", "transparency"]
+
+[[commands]]
+name = "appearance-windows-transparency-opaque"
+title = "Opaque Windows"
+subtitle = "Appearance › Windows › Window Opacity"
+parent = "appearance-windows-transparency"
+icon = "󰝤"
+keywords = ["appearance", "windows", "window", "opacity", "opaque", "transparency"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-window-transparency opaque"]
+
+[[commands]]
+name = "appearance-windows-transparency-transparent"
+title = "Transparent Windows ✓"
+subtitle = "Appearance › Windows › Window Opacity"
+parent = "appearance-windows-transparency"
+icon = "󰝣"
+keywords = ["appearance", "windows", "window", "opacity", "transparent", "transparency"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-window-transparency transparent"]
+
+[[commands]]
+name = "appearance-windows-transparency-glassy"
+title = "Glassy Windows"
+subtitle = "Appearance › Windows › Window Opacity"
+parent = "appearance-windows-transparency"
+icon = "󰂵"
+keywords = ["appearance", "windows", "window", "opacity", "glassy", "transparency"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-window-transparency glassy"]
+
+[[commands]]
+name = "appearance-windows-one-window-ratio-on"
+title = "1-Window Ratio On"
+subtitle = "Appearance › Windows"
+parent = "appearance-windows"
+icon = ""
+keywords = ["appearance", "windows", "window", "ratio", "on", "one"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-window-single-square-aspect-toggle"]
+
+[[commands]]
+name = "appearance-branding"
+title = "Branding"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = ""
+keywords = ["appearance", "branding"]
+
+[[commands]]
+name = "appearance-branding-screensaver"
+title = "Screensaver"
+subtitle = "Appearance › Branding"
+parent = "appearance-branding"
+menu = true
+icon = "󱄄"
+keywords = ["appearance", "branding", "screensaver"]
+
+[[commands]]
+name = "appearance-branding-about"
+title = "About"
+subtitle = "Appearance › Branding"
+parent = "appearance-branding"
+menu = true
+icon = ""
+keywords = ["appearance", "branding", "about"]
+
+[[commands]]
+name = "appearance-branding-about-text"
+title = "Edit Text"
+subtitle = "Appearance › Branding › About"
+parent = "appearance-branding-about"
+icon = ""
+keywords = ["appearance", "branding", "about", "edit", "text"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-about text"]
+
+[[commands]]
+name = "appearance-branding-about-image"
+title = "Set From Image"
+subtitle = "Appearance › Branding › About"
+parent = "appearance-branding-about"
+icon = ""
+keywords = ["appearance", "branding", "about", "set", "from", "image"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-about image"]
+
+[[commands]]
+name = "appearance-branding-about-default"
+title = "Restore Default"
+subtitle = "Appearance › Branding › About"
+parent = "appearance-branding-about"
+icon = ""
+keywords = ["appearance", "branding", "about", "restore", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-about reset"]
+
+[[commands]]
+name = "appearance-branding-screensaver-text"
+title = "Edit Text"
+subtitle = "Appearance › Branding › Screensaver"
+parent = "appearance-branding-screensaver"
+icon = ""
+keywords = ["appearance", "branding", "screensaver", "edit", "text"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-screensaver text"]
+
+[[commands]]
+name = "appearance-branding-screensaver-image"
+title = "Set From Image"
+subtitle = "Appearance › Branding › Screensaver"
+parent = "appearance-branding-screensaver"
+icon = ""
+keywords = ["appearance", "branding", "screensaver", "set", "from", "image"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-screensaver image"]
+
+[[commands]]
+name = "appearance-branding-screensaver-default"
+title = "Restore Default"
+subtitle = "Appearance › Branding › Screensaver"
+parent = "appearance-branding-screensaver"
+icon = ""
+keywords = ["appearance", "branding", "screensaver", "restore", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-branding-screensaver reset"]
+
+[[commands]]
+name = "appearance-workspace-layout"
+title = "Workspace Layout"
+subtitle = "Appearance"
+parent = "appearance"
+menu = true
+icon = "󱂬"
+keywords = ["appearance", "workspace", "layout"]
+
+[[commands]]
+name = "appearance-workspace-layout-dwindle"
+title = "Tiling ✓"
+subtitle = "Appearance › Workspace Layout"
+parent = "appearance-workspace-layout"
+icon = "󱓻"
+keywords = ["appearance", "workspace", "layout", "tiling", "dwindle"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-workspace-layout-default dwindle"]
+
+[[commands]]
+name = "appearance-workspace-layout-floating"
+title = "Floating"
+subtitle = "Appearance › Workspace Layout"
+parent = "appearance-workspace-layout"
+icon = "󰔶"
+keywords = ["appearance", "workspace", "layout", "floating"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-workspace-layout-default floating"]
+
+[[commands]]
+name = "appearance-workspace-layout-scrolling"
+title = "Scrolling"
+subtitle = "Appearance › Workspace Layout"
+parent = "appearance-workspace-layout"
+icon = "󰝥"
+keywords = ["appearance", "workspace", "layout", "scrolling"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-workspace-layout-default scrolling"]
+
+[[commands]]
+name = "appearance-animations-off"
+title = "Animations Off"
+subtitle = "Appearance"
+parent = "appearance"
+icon = "󰗘"
+keywords = ["appearance", "animations", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-animations"]
+
+[[commands]]
+name = "trigger-toggle"
+title = "Toggle"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = "󰔎"
+keywords = ["toggle", "toggles", "trigger"]
+
+[[commands]]
+name = "trigger-toggle-idle-lock-on"
+title = "Stay Awake"
+subtitle = "Trigger › Toggle"
+parent = "trigger-toggle"
+icon = ""
+keywords = ["trigger", "toggle", "stay", "awake", "idle", "lock", "on"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-idle"]
+
+[[commands]]
+name = "trigger-toggle-notifications-off"
+title = "Silence Notifications"
+subtitle = "Trigger › Toggle"
+parent = "trigger-toggle"
+icon = "󰂛"
+keywords = ["trigger", "toggle", "silence", "notifications", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-notification-silencing"]
+
+[[commands]]
+name = "trigger-toggle-nightlight-on"
+title = "Nightlight On"
+subtitle = "Trigger › Toggle"
+parent = "trigger-toggle"
+icon = "󰔎"
+keywords = ["trigger", "toggle", "nightlight", "on"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-nightlight"]
+
+[[commands]]
+name = "trigger-toggle-screensaver-off"
+title = "Screensaver Off"
+subtitle = "Trigger › Toggle"
+parent = "trigger-toggle"
+icon = "󱄄"
+keywords = ["trigger", "toggle", "screensaver", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-screensaver"]
+
+[[commands]]
+name = "trigger-toggle-crash-capture-off"
+title = "Crash Capture Off"
+subtitle = "Trigger › Toggle"
+parent = "trigger-toggle"
+icon = "󱚡"
+keywords = ["trigger", "toggle", "crash", "capture", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-toggle-crash-capture"]
+
+[[commands]]
+name = "trigger-emoji"
+title = "Emoji"
+subtitle = "Trigger"
+parent = "trigger"
+icon = ""
+keywords = ["emoji", "emojis", "trigger"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-emoji"]
+
+[[commands]]
+name = "trigger-clipboard-history"
+title = "Clipboard History"
+subtitle = "Trigger"
+parent = "trigger"
+icon = "󰅇"
+keywords = ["trigger", "clipboard", "history"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.clipboard"]
+
+[[commands]]
+name = "trigger-reminder"
+title = "Reminder"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = "󰢌"
+keywords = ["reminder", "trigger"]
+
+[[commands]]
+name = "trigger-capture"
+title = "Capture"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = ""
+keywords = ["capture", "screenshot", "screenrecord", "screen", "record", "screenrecording", "trigger"]
+
+[[commands]]
+name = "trigger-capture-screenshot"
+title = "Screenshot"
+subtitle = "Trigger › Capture"
+parent = "trigger-capture"
+icon = ""
+keywords = ["trigger", "capture", "screenshot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-screenshot"]
+
+[[commands]]
+name = "trigger-capture-screenrecord"
+title = "Screenrecord"
+subtitle = "Trigger › Capture"
+parent = "trigger-capture"
+menu = true
+icon = ""
+keywords = ["trigger", "capture", "screenrecord"]
+
+[[commands]]
+name = "trigger-capture-text"
+title = "Text"
+subtitle = "Trigger › Capture"
+parent = "trigger-capture"
+icon = "󰴑"
+keywords = ["trigger", "capture", "text"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-text"]
+
+[[commands]]
+name = "trigger-capture-qr"
+title = "QR Code"
+subtitle = "Trigger › Capture"
+parent = "trigger-capture"
+icon = "󰐲"
+keywords = ["trigger", "capture", "qr", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-qr"]
+
+[[commands]]
+name = "trigger-capture-color"
+title = "Color"
+subtitle = "Trigger › Capture"
+parent = "trigger-capture"
+icon = "󰃉"
+keywords = ["trigger", "capture", "color"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "pkill hyprpicker || hyprpicker -a"]
+
+[[commands]]
+name = "trigger-capture-screenrecord-no-audio"
+title = "With no audio"
+subtitle = "Trigger › Capture › Screenrecord"
+parent = "trigger-capture-screenrecord"
+icon = ""
+keywords = ["trigger", "capture", "screenrecord", "with", "no", "audio"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-screenrecording"]
+
+[[commands]]
+name = "trigger-capture-screenrecord-desktop-audio"
+title = "With desktop audio"
+subtitle = "Trigger › Capture › Screenrecord"
+parent = "trigger-capture-screenrecord"
+icon = ""
+keywords = ["trigger", "capture", "screenrecord", "with", "desktop", "audio"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-screenrecording --with-desktop-audio"]
+
+[[commands]]
+name = "trigger-capture-screenrecord-microphone"
+title = "With desktop + microphone audio"
+subtitle = "Trigger › Capture › Screenrecord"
+parent = "trigger-capture-screenrecord"
+icon = ""
+keywords = ["trigger", "capture", "screenrecord", "with", "desktop", "microphone", "audio"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-screenrecording --with-desktop-audio --with-microphone-audio"]
+
+[[commands]]
+name = "trigger-capture-screenrecord-webcam"
+title = "With desktop + microphone audio + webcam"
+subtitle = "Trigger › Capture › Screenrecord"
+parent = "trigger-capture-screenrecord"
+icon = ""
+keywords = ["trigger", "capture", "screenrecord", "with", "desktop", "microphone", "audio", "webcam"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-capture-screenrecording-with-webcam"]
+
+[[commands]]
+name = "trigger-transcode"
+title = "Transcode"
+subtitle = "Trigger"
+parent = "trigger"
+icon = "󰧸"
+keywords = ["trigger", "transcode"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-transcode"]
+
+[[commands]]
+name = "trigger-share"
+title = "Share"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = ""
+keywords = ["share", "trigger"]
+
+[[commands]]
+name = "trigger-hardware"
+title = "Hardware"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = ""
+keywords = ["hardware", "hw", "trigger"]
+
+[[commands]]
+name = "trigger-tests"
+title = "Speed Test"
+subtitle = "Trigger"
+parent = "trigger"
+menu = true
+icon = "󰓅"
+keywords = ["trigger", "speed", "test", "tests"]
+
+[[commands]]
+name = "trigger-hardware-laptop-display-off"
+title = "Laptop Display Off"
+subtitle = "Trigger › Hardware"
+parent = "trigger-hardware"
+icon = "󰛧"
+keywords = ["trigger", "hardware", "laptop", "display", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-monitor-internal toggle"]
+
+[[commands]]
+name = "trigger-hardware-mirror-display-on"
+title = "Mirror Display On"
+subtitle = "Trigger › Hardware"
+parent = "trigger-hardware"
+icon = "󰍹"
+keywords = ["trigger", "hardware", "mirror", "display", "on"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-hyprland-monitor-internal-mirror toggle"]
+
+[[commands]]
+name = "trigger-hardware-touchpad-off"
+title = "Disable Touchpad"
+subtitle = "Trigger › Hardware"
+parent = "trigger-hardware"
+icon = "󰟸"
+keywords = ["trigger", "hardware", "disable", "touchpad", "off"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-device-touchpad"]
+
+[[commands]]
+name = "trigger-reminder-set"
+title = "Set one"
+subtitle = "Trigger › Reminder"
+parent = "trigger-reminder"
+icon = "󰢌"
+keywords = ["reminder", "set", "remind", "trigger", "one"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-reminder -i"]
+
+[[commands]]
+name = "trigger-reminder-show"
+title = "Show all"
+subtitle = "Trigger › Reminder"
+parent = "trigger-reminder"
+icon = "󰢌"
+keywords = ["trigger", "reminder", "show", "all"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-reminder show"]
+
+[[commands]]
+name = "trigger-reminder-clear"
+title = "Clear all"
+subtitle = "Trigger › Reminder"
+parent = "trigger-reminder"
+icon = "󰢌"
+keywords = ["trigger", "reminder", "clear", "all"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-reminder clear"]
+
+[[commands]]
+name = "trigger-share-clipboard"
+title = "Clipboard"
+subtitle = "Trigger › Share"
+parent = "trigger-share"
+icon = ""
+keywords = ["trigger", "share", "clipboard"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-share clipboard"]
+
+[[commands]]
+name = "trigger-share-file"
+title = "File"
+subtitle = "Trigger › Share"
+parent = "trigger-share"
+icon = ""
+keywords = ["trigger", "share", "file"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-share file"]
+
+[[commands]]
+name = "trigger-share-folder"
+title = "Folder"
+subtitle = "Trigger › Share"
+parent = "trigger-share"
+icon = ""
+keywords = ["trigger", "share", "folder"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-share folder"]
+
+[[commands]]
+name = "trigger-share-receive"
+title = "Receive"
+subtitle = "Trigger › Share"
+parent = "trigger-share"
+icon = "󰥦"
+keywords = ["trigger", "share", "receive"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "uwsm-app -- localsend"]
+
+[[commands]]
+name = "trigger-tests-network-speedtest"
+title = "Network Speed Test"
+subtitle = "Trigger › Speed Test"
+parent = "trigger-tests"
+icon = "󰓅"
+keywords = ["trigger", "speed", "test", "network", "tests", "speedtest"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.speedtest"]
+
+[[commands]]
+name = "trigger-tests-disk-speedtest"
+title = "Disk Speed Test"
+subtitle = "Trigger › Speed Test"
+parent = "trigger-tests"
+icon = "󰋊"
+keywords = ["trigger", "speed", "test", "disk", "tests", "speedtest"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.disk-speedtest"]
+
+[[commands]]
+name = "setup-default"
+title = "Defaults"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = ""
+keywords = ["default", "defaults", "setup"]
+
+[[commands]]
+name = "setup-default-browser"
+title = "Browser"
+subtitle = "Setup › Defaults"
+parent = "setup-default"
+menu = true
+icon = ""
+keywords = ["setup", "defaults", "browser", "default"]
+
+[[commands]]
+name = "setup-default-browser-chromium"
+title = "Chromium"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = ""
+keywords = ["setup", "defaults", "browser", "chromium", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser chromium"]
+
+[[commands]]
+name = "setup-default-browser-chrome"
+title = "Chrome ✓"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = "󰊯"
+keywords = ["setup", "defaults", "browser", "chrome", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser chrome"]
+
+[[commands]]
+name = "setup-default-browser-brave"
+title = "Brave"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = "󰖟"
+keywords = ["setup", "defaults", "browser", "brave", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser brave"]
+
+[[commands]]
+name = "setup-default-browser-brave-origin"
+title = "Brave Origin"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = "󰖟"
+keywords = ["setup", "defaults", "browser", "brave", "origin", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser brave-origin"]
+
+[[commands]]
+name = "setup-default-browser-edge"
+title = "Edge"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = "󰇩"
+keywords = ["setup", "defaults", "browser", "edge", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser edge"]
+
+[[commands]]
+name = "setup-default-browser-firefox"
+title = "Firefox"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = ""
+keywords = ["setup", "defaults", "browser", "firefox", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser firefox"]
+
+[[commands]]
+name = "setup-default-browser-zen"
+title = "Zen"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = "󰖟"
+keywords = ["setup", "defaults", "browser", "zen", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser zen"]
+
+[[commands]]
+name = "setup-default-browser-ladybird"
+title = "Ladybird"
+subtitle = "Setup › Defaults › Browser"
+parent = "setup-default-browser"
+icon = ""
+keywords = ["setup", "defaults", "browser", "ladybird", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-browser ladybird"]
+
+[[commands]]
+name = "setup-default-dictation"
+title = "Dictation"
+subtitle = "Setup › Defaults"
+parent = "setup-default"
+menu = true
+icon = ""
+keywords = ["setup", "defaults", "dictation", "default"]
+
+[[commands]]
+name = "setup-default-dictation-hex"
+title = "Hex"
+subtitle = "Setup › Defaults › Dictation"
+parent = "setup-default-dictation"
+icon = ""
+keywords = ["setup", "defaults", "dictation", "hex", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-dictation hex"]
+
+[[commands]]
+name = "setup-default-dictation-superwhisper"
+title = "Superwhisper"
+subtitle = "Setup › Defaults › Dictation"
+parent = "setup-default-dictation"
+icon = ""
+keywords = ["setup", "defaults", "dictation", "superwhisper", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-dictation superwhisper"]
+
+[[commands]]
+name = "setup-default-dictation-voxtype"
+title = "Voxtype"
+subtitle = "Setup › Defaults › Dictation"
+parent = "setup-default-dictation"
+icon = ""
+keywords = ["setup", "defaults", "dictation", "voxtype", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-dictation voxtype"]
+
+[[commands]]
+name = "setup-default-terminal"
+title = "Terminal"
+subtitle = "Setup › Defaults"
+parent = "setup-default"
+menu = true
+icon = ""
+keywords = ["setup", "defaults", "terminal", "default"]
+
+[[commands]]
+name = "setup-default-terminal-alacritty"
+title = "Alacritty"
+subtitle = "Setup › Defaults › Terminal"
+parent = "setup-default-terminal"
+icon = ""
+keywords = ["setup", "defaults", "terminal", "alacritty", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-terminal alacritty"]
+
+[[commands]]
+name = "setup-default-terminal-foot"
+title = "Foot ✓"
+subtitle = "Setup › Defaults › Terminal"
+parent = "setup-default-terminal"
+icon = ""
+keywords = ["setup", "defaults", "terminal", "foot", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-terminal foot"]
+
+[[commands]]
+name = "setup-default-terminal-ghostty"
+title = "Ghostty"
+subtitle = "Setup › Defaults › Terminal"
+parent = "setup-default-terminal"
+icon = ""
+keywords = ["setup", "defaults", "terminal", "ghostty", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-terminal ghostty"]
+
+[[commands]]
+name = "setup-default-terminal-kitty"
+title = "Kitty"
+subtitle = "Setup › Defaults › Terminal"
+parent = "setup-default-terminal"
+icon = ""
+keywords = ["setup", "defaults", "terminal", "kitty", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-terminal kitty"]
+
+[[commands]]
+name = "setup-default-editor"
+title = "Editor"
+subtitle = "Setup › Defaults"
+parent = "setup-default"
+menu = true
+icon = ""
+keywords = ["setup", "defaults", "editor", "default"]
+
+[[commands]]
+name = "setup-default-editor-plain"
+title = "Plain ✓"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "plain", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor plain"]
+
+[[commands]]
+name = "setup-default-editor-neovim"
+title = "Neovim"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "neovim", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor nvim"]
+
+[[commands]]
+name = "setup-default-editor-vscode"
+title = "VSCode"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "vscode", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor code"]
+
+[[commands]]
+name = "setup-default-editor-cursor"
+title = "Grok Build"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "grok", "build", "default", "cursor"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor cursor"]
+
+[[commands]]
+name = "setup-default-editor-zed"
+title = "Zed"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "zed", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor zed"]
+
+[[commands]]
+name = "setup-default-editor-sublime"
+title = "Sublime Text"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "sublime", "text", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor sublime_text"]
+
+[[commands]]
+name = "setup-default-editor-helix"
+title = "Helix"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "helix", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor helix"]
+
+[[commands]]
+name = "setup-default-editor-vim"
+title = "Vim"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "vim", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor vim"]
+
+[[commands]]
+name = "setup-default-editor-emacs"
+title = "Emacs"
+subtitle = "Setup › Defaults › Editor"
+parent = "setup-default-editor"
+icon = ""
+keywords = ["setup", "defaults", "editor", "emacs", "default"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-default-editor emacs"]
+
+[[commands]]
+name = "setup-plugin"
+title = "Plugins"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = "󰐱"
+keywords = ["plugin", "plugins", "setup"]
+
+[[commands]]
+name = "setup-plugin-enable"
+title = "Enable Plugin"
+subtitle = "Setup › Plugins"
+parent = "setup-plugin"
+icon = "󰄬"
+keywords = ["setup", "plugins", "enable", "plugin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-plugin enable"]
+
+[[commands]]
+name = "setup-plugin-disable"
+title = "Disable Plugin"
+subtitle = "Setup › Plugins"
+parent = "setup-plugin"
+icon = "󰅖"
+keywords = ["setup", "plugins", "disable", "plugin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-plugin disable"]
+
+[[commands]]
+name = "setup-plugin-add"
+title = "Add Plugin"
+subtitle = "Setup › Plugins"
+parent = "setup-plugin"
+icon = "󰖟"
+keywords = ["setup", "plugins", "add", "plugin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-plugin-add'"]
+
+[[commands]]
+name = "setup-plugin-clone"
+title = "Clone Plugin"
+subtitle = "Setup › Plugins"
+parent = "setup-plugin"
+icon = "󰆏"
+keywords = ["setup", "plugins", "clone", "plugin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-plugin clone"]
+
+[[commands]]
+name = "setup-security"
+title = "Security"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = ""
+keywords = ["setup", "security"]
+
+[[commands]]
+name = "setup-git"
+title = "Git"
+subtitle = "Setup"
+parent = "setup"
+icon = ""
+keywords = ["setup", "git"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-git"]
+
+[[commands]]
+name = "setup-config"
+title = "Config"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = ""
+keywords = ["setup", "config"]
+
+[[commands]]
+name = "setup-security-fingerprint"
+title = "Fingerprint"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰈷"
+keywords = ["setup", "security", "fingerprint"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-setup-security-fingerprint"]
+
+[[commands]]
+name = "setup-security-fido2"
+title = "Fido2"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = ""
+keywords = ["setup", "security", "fido2"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-fido2"]
+
+[[commands]]
+name = "setup-security-sshd"
+title = "SSHD"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰣀"
+keywords = ["setup", "security", "sshd"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-sshd"]
+
+[[commands]]
+name = "setup-security-ssh-agent"
+title = "SSH Agent"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰣀"
+keywords = ["setup", "security", "ssh", "agent"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-ssh-agent"]
+
+[[commands]]
+name = "setup-security-sudoless-docker"
+title = "Sudoless Docker"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰡨"
+keywords = ["setup", "security", "sudoless", "docker"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-sudoless-docker"]
+
+[[commands]]
+name = "setup-security-passwordless-sudo"
+title = "Passwordless Sudo"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰟵"
+keywords = ["setup", "security", "passwordless", "sudo"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-sudo-passwordless"]
+
+[[commands]]
+name = "setup-security-passwordless-login"
+title = "Passwordless Login"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = ""
+keywords = ["setup", "security", "passwordless", "login"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-passwordless-login"]
+
+[[commands]]
+name = "setup-security-secure-boot"
+title = "Secure Boot"
+subtitle = "Setup › Security"
+parent = "setup-security"
+icon = "󰒃"
+keywords = ["setup", "security", "secure", "boot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-security-secure-boot"]
+
+[[commands]]
+name = "setup-config-hyprland"
+title = "Hyprland"
+subtitle = "Setup › Config"
+parent = "setup-config"
+icon = ""
+keywords = ["setup", "config", "hyprland"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-editor \"$HOME/.config/hypr/hyprland.lua\""]
+
+[[commands]]
+name = "setup-config-hyprsunset"
+title = "Hyprsunset"
+subtitle = "Setup › Config"
+parent = "setup-config"
+icon = ""
+keywords = ["setup", "config", "hyprsunset"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-editor ~/.config/hypr/hyprsunset.conf && omarchy-restart-hyprsunset"]
+
+[[commands]]
+name = "setup-config-xcompose"
+title = "XCompose"
+subtitle = "Setup › Config"
+parent = "setup-config"
+icon = "󰞅"
+keywords = ["setup", "config", "xcompose"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-editor ~/.XCompose && omarchy-restart-xcompose"]
+
+[[commands]]
+name = "setup-keyboard"
+title = "Keyboard"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = ""
+keywords = ["setup", "keyboard"]
+
+[[commands]]
+name = "setup-keyboard-inputs"
+title = "Keyboard Inputs"
+subtitle = "Setup › Keyboard"
+parent = "setup-keyboard"
+icon = ""
+keywords = ["setup", "keyboard", "inputs"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-setup-keyboard"]
+
+[[commands]]
+name = "setup-keyboard-input-methods"
+title = "Input Methods"
+subtitle = "Setup › Keyboard"
+parent = "setup-keyboard"
+icon = ""
+keywords = ["setup", "keyboard", "input", "methods"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-setup-input"]
+
+[[commands]]
+name = "setup-region"
+title = "Region"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = "󰇧"
+keywords = ["setup", "region"]
+
+[[commands]]
+name = "setup-region-language"
+title = "Language"
+subtitle = "Setup › Region"
+parent = "setup-region"
+menu = true
+icon = ""
+keywords = ["setup", "region", "language"]
+
+[[commands]]
+name = "setup-region-formats"
+title = "Formats"
+subtitle = "Setup › Region"
+parent = "setup-region"
+icon = "󰃰"
+keywords = ["how", "dates", "times", "numbers", "and", "units", "are", "written", "setup", "region", "formats"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-region-formats"]
+
+[[commands]]
+name = "setup-region-timezone"
+title = "Timezone"
+subtitle = "Setup › Region"
+parent = "setup-region"
+icon = ""
+keywords = ["setup", "region", "timezone"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-menu-timezone"]
+
+[[commands]]
+name = "setup-region-edition"
+title = "Edition"
+subtitle = "Setup › Region"
+parent = "setup-region"
+menu = true
+icon = "󰈻"
+keywords = ["china", "or", "global", "apps", "hotkeys", "and", "mirrors", "setup", "region", "edition"]
+
+[[commands]]
+name = "setup-region-edition-global"
+title = "Global ✓"
+subtitle = "Setup › Region › Edition"
+parent = "setup-region-edition"
+icon = ""
+keywords = ["setup", "region", "edition", "global"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-region-set global'"]
+
+[[commands]]
+name = "setup-region-edition-cn"
+title = "China"
+subtitle = "Setup › Region › Edition"
+parent = "setup-region-edition"
+icon = ""
+keywords = ["setup", "region", "edition", "china", "cn"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-region-set cn'"]
+
+[[commands]]
+name = "setup-network"
+title = "Network"
+subtitle = "Setup"
+parent = "setup"
+menu = true
+icon = "󰛳"
+keywords = ["network", "setup"]
+
+[[commands]]
+name = "setup-network-dns"
+title = "DNS"
+subtitle = "Setup › Network"
+parent = "setup-network"
+menu = true
+icon = "󰇖"
+keywords = ["dns", "setup", "network"]
+
+[[commands]]
+name = "setup-network-dns-dhcp"
+title = "DHCP ✓"
+subtitle = "Setup › Network › DNS"
+parent = "setup-network-dns"
+icon = "󰩟"
+keywords = ["setup", "network", "dns", "dhcp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dns DHCP"]
+
+[[commands]]
+name = "setup-network-dns-cloudflare"
+title = "Cloudflare"
+subtitle = "Setup › Network › DNS"
+parent = "setup-network-dns"
+icon = "󰅟"
+keywords = ["setup", "network", "dns", "cloudflare"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dns Cloudflare"]
+
+[[commands]]
+name = "setup-network-dns-google"
+title = "Google"
+subtitle = "Setup › Network › DNS"
+parent = "setup-network-dns"
+icon = "󰊭"
+keywords = ["setup", "network", "dns", "google"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-dns Google"]
+
+[[commands]]
+name = "setup-network-dns-custom"
+title = "Custom"
+subtitle = "Setup › Network › DNS"
+parent = "setup-network-dns"
+icon = ""
+keywords = ["setup", "network", "dns", "custom"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-dns Custom'"]
+
+[[commands]]
+name = "setup-network-hostname"
+title = "Hostname"
+subtitle = "Setup › Network"
+parent = "setup-network"
+icon = "󰌢"
+keywords = ["setup", "network", "hostname"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-setup-hostname"]
+
+[[commands]]
+name = "setup-network-qr"
+title = "QR Code"
+subtitle = "Setup › Network"
+parent = "setup-network"
+icon = "󰐲"
+keywords = ["wifi", "qr", "setup", "network", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-shell shell summon omarchy.wifiqr"]
+
+[[commands]]
+name = "install-package"
+title = "Package"
+subtitle = "Install"
+parent = "install"
+icon = "󰣇"
+keywords = ["install", "package"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "xdg-terminal-exec --app-id=org.omarchy.terminal omarchy-pkg-install"]
+
+[[commands]]
+name = "install-ai"
+title = "AI"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = "󱚤"
+keywords = ["install", "ai"]
+
+[[commands]]
+name = "install-cli"
+title = "CLI"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "cli"]
+
+[[commands]]
+name = "install-ai-desktop"
+title = "Desktop"
+subtitle = "Install › AI"
+parent = "install-ai"
+menu = true
+icon = "󰍹"
+keywords = ["install", "ai", "desktop"]
+
+[[commands]]
+name = "install-ai-cli"
+title = "CLI"
+subtitle = "Install › AI"
+parent = "install-ai"
+menu = true
+icon = ""
+keywords = ["install", "ai", "cli"]
+
+[[commands]]
+name = "install-service"
+title = "Service"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "service"]
+
+[[commands]]
+name = "install-development"
+title = "Development"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = "󰵮"
+keywords = ["install", "development"]
+
+[[commands]]
+name = "install-editor"
+title = "Editor"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "editor"]
+
+[[commands]]
+name = "install-style"
+title = "Style"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "style"]
+
+[[commands]]
+name = "install-style-theme"
+title = "Theme"
+subtitle = "Install › Style"
+parent = "install-style"
+icon = "󰸌"
+keywords = ["install", "style", "theme"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-theme-install"]
+
+[[commands]]
+name = "install-style-background"
+title = "Background"
+subtitle = "Install › Style"
+parent = "install-style"
+icon = ""
+keywords = ["install", "style", "background"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-theme-bg-install"]
+
+[[commands]]
+name = "install-style-icons"
+title = "Icons"
+subtitle = "Install › Style"
+parent = "install-style"
+icon = "󰠱"
+keywords = ["install", "style", "icons"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-icons-install"]
+
+[[commands]]
+name = "install-style-font"
+title = "Font"
+subtitle = "Install › Style"
+parent = "install-style"
+menu = true
+icon = ""
+keywords = ["install", "style", "font"]
+
+[[commands]]
+name = "install-style-font-cascadia"
+title = "Cascadia Mono"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "cascadia", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Cascadia Mono' ttf-cascadia-mono-nerd 'CaskaydiaMono Nerd Font'"]
+
+[[commands]]
+name = "install-style-font-meslo"
+title = "Meslo LG Mono"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "meslo", "lg", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Meslo LG Mono' ttf-meslo-nerd 'MesloLGL Nerd Font'"]
+
+[[commands]]
+name = "install-style-font-fira"
+title = "Fira Code"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "fira", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Fira Code' ttf-firacode-nerd 'FiraCode Nerd Font'"]
+
+[[commands]]
+name = "install-style-font-victor"
+title = "Victor Code"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "victor", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Victor Code' ttf-victor-mono-nerd 'VictorMono Nerd Font'"]
+
+[[commands]]
+name = "install-style-font-bitstream"
+title = "Bitstream Vera Mono"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "bitstream", "vera", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Bitstream Vera Code' ttf-bitstream-vera-mono-nerd 'BitstromWera Nerd Font'"]
+
+[[commands]]
+name = "install-style-font-iosevka"
+title = "Iosevka"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "iosevka"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font Iosevka ttf-iosevka-nerd 'Iosevka Nerd Font Mono'"]
+
+[[commands]]
+name = "install-style-font-maple"
+title = "Maple Mono CN"
+subtitle = "Install › Style › Font"
+parent = "install-style-font"
+icon = ""
+keywords = ["install", "style", "font", "maple", "mono", "cn"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-font 'Maple Mono CN' maplemono-nf-cn-basic 'Maple Mono NF CN'"]
+
+[[commands]]
+name = "install-gaming"
+title = "Gaming"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "gaming"]
+
+[[commands]]
+name = "install-browser"
+title = "Browser"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "browser"]
+
+[[commands]]
+name = "install-webapp"
+title = "Web App"
+subtitle = "Install"
+parent = "install"
+icon = ""
+keywords = ["install", "web", "app", "webapp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-webapp-install"]
+
+[[commands]]
+name = "install-terminal"
+title = "Terminal"
+subtitle = "Install"
+parent = "install"
+menu = true
+icon = ""
+keywords = ["install", "terminal"]
+
+[[commands]]
+name = "install-tui"
+title = "TUI"
+subtitle = "Install"
+parent = "install"
+icon = ""
+keywords = ["install", "tui"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-tui-install"]
+
+[[commands]]
+name = "install-windows"
+title = "Windows"
+subtitle = "Install"
+parent = "install"
+icon = "󰍲"
+keywords = ["install", "windows"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-windows-vm install'"]
+
+[[commands]]
+name = "install-aur"
+title = "AUR"
+subtitle = "Install"
+parent = "install"
+icon = "󰣇"
+keywords = ["install", "aur"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "xdg-terminal-exec --app-id=org.omarchy.terminal omarchy-pkg-aur-install"]
+
+[[commands]]
+name = "install-preinstalls"
+title = "Preinstalls ✓"
+subtitle = "Install"
+parent = "install"
+icon = "󰏓"
+keywords = ["install", "preinstalls"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Preinstalls"]
+
+[[commands]]
+name = "install-browser-chromium"
+title = "Chromium ✓"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = "plus.circle"
+keywords = ["install", "browser", "chromium"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Chromium"]
+
+[[commands]]
+name = "install-browser-chrome"
+title = "Chrome ✓"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = ""
+keywords = ["install", "browser", "chrome"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Chrome"]
+
+[[commands]]
+name = "install-browser-edge"
+title = "Edge"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = "󰇩"
+keywords = ["install", "browser", "edge"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-browser edge'"]
+
+[[commands]]
+name = "install-browser-brave"
+title = "Brave"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = ""
+keywords = ["install", "browser", "brave"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-browser brave'"]
+
+[[commands]]
+name = "install-browser-brave-origin"
+title = "Brave Origin"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = ""
+keywords = ["install", "browser", "brave", "origin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-browser brave-origin'"]
+
+[[commands]]
+name = "install-browser-firefox"
+title = "Firefox ✓"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = ""
+keywords = ["install", "browser", "firefox"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Firefox"]
+
+[[commands]]
+name = "install-browser-zen"
+title = "Zen"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = "󰖟"
+keywords = ["install", "browser", "zen"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-browser zen'"]
+
+[[commands]]
+name = "install-browser-ladybird"
+title = "Ladybird"
+subtitle = "Install › Browser"
+parent = "install-browser"
+icon = ""
+keywords = ["install", "browser", "ladybird"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-browser ladybird'"]
+
+[[commands]]
+name = "install-service-1password"
+title = "1Password"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰢁"
+keywords = ["install", "service", "1password"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-1password"]
+
+[[commands]]
+name = "install-service-bitwarden"
+title = "Bitwarden"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰟵"
+keywords = ["install", "service", "bitwarden"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Bitwarden 'bitwarden bitwarden-cli' bitwarden"]
+
+[[commands]]
+name = "install-service-dropbox"
+title = "Dropbox"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = ""
+keywords = ["install", "service", "dropbox"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-dropbox"]
+
+[[commands]]
+name = "install-service-microsoft"
+title = "Microsoft"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰍲"
+keywords = ["install", "service", "microsoft"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-microsoft"]
+
+[[commands]]
+name = "install-service-nordvpn"
+title = "NordVPN"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󱇱"
+keywords = ["install", "service", "nordvpn"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-nordvpn"]
+
+[[commands]]
+name = "install-service-notion"
+title = "Notion"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = ""
+keywords = ["install", "service", "notion"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Notion notion-desktop com.notion.app.desktop.notion"]
+
+[[commands]]
+name = "install-service-once"
+title = "ONCE"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰏖"
+keywords = ["install", "service", "once"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-once"]
+
+[[commands]]
+name = "install-service-signal"
+title = "Signal ✓"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰭹"
+keywords = ["install", "service", "signal"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Signal"]
+
+[[commands]]
+name = "install-service-slack"
+title = "Slack"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰒱"
+keywords = ["install", "service", "slack"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Slack slack-desktop slack"]
+
+[[commands]]
+name = "install-service-tailscale"
+title = "Tailscale"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = ""
+keywords = ["install", "service", "tailscale"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-service-tailscale"]
+
+[[commands]]
+name = "install-service-wechat"
+title = "WeChat"
+subtitle = "Install › Service"
+parent = "install-service"
+icon = "󰘑"
+keywords = ["install", "service", "wechat"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch WeChat wechat-bin wechat"]
+
+[[commands]]
+name = "install-editor-vscode"
+title = "VSCode ✓"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "vscode"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "VSCode"]
+
+[[commands]]
+name = "install-editor-cursor"
+title = "Grok Build"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "grok", "build", "cursor"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'Grok Build' cursor-bin cursor"]
+
+[[commands]]
+name = "install-editor-zed"
+title = "Zed"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "zed"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-editor-zed"]
+
+[[commands]]
+name = "install-editor-sublime"
+title = "Sublime Text"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "sublime", "text"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'Sublime Text' sublime-text-4 sublime_text"]
+
+[[commands]]
+name = "install-editor-helix"
+title = "Helix"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "helix"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-editor-helix"]
+
+[[commands]]
+name = "install-editor-vim"
+title = "Vim"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "vim"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-app Vim vim"]
+
+[[commands]]
+name = "install-editor-emacs"
+title = "Emacs"
+subtitle = "Install › Editor"
+parent = "install-editor"
+icon = ""
+keywords = ["install", "editor", "emacs"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-editor-emacs"]
+
+[[commands]]
+name = "install-terminal-alacritty"
+title = "Alacritty ✓"
+subtitle = "Install › Terminal"
+parent = "install-terminal"
+icon = ""
+keywords = ["install", "terminal", "alacritty"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Alacritty"]
+
+[[commands]]
+name = "install-terminal-foot"
+title = "Foot ✓"
+subtitle = "Install › Terminal"
+parent = "install-terminal"
+icon = ""
+keywords = ["install", "terminal", "foot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Foot"]
+
+[[commands]]
+name = "install-terminal-ghostty"
+title = "Ghostty ✓"
+subtitle = "Install › Terminal"
+parent = "install-terminal"
+icon = ""
+keywords = ["install", "terminal", "ghostty"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Ghostty"]
+
+[[commands]]
+name = "install-terminal-kitty"
+title = "Kitty ✓"
+subtitle = "Install › Terminal"
+parent = "install-terminal"
+icon = ""
+keywords = ["install", "terminal", "kitty"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "Kitty"]
+
+[[commands]]
+name = "install-ai-desktop-amp"
+title = "Amp Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "amp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'Amp Desktop' amp-desktop-bin amp-desktop"]
+
+[[commands]]
+name = "install-ai-desktop-antigravity"
+title = "Antigravity Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "antigravity"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'Antigravity Desktop' antigravity antigravity"]
+
+[[commands]]
+name = "install-ai-desktop-chatgpt"
+title = "ChatGPT Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "chatgpt"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-chatgpt"]
+
+[[commands]]
+name = "install-ai-desktop-claude"
+title = "Claude Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "claude"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-claude"]
+
+[[commands]]
+name = "install-ai-desktop-grok-bot"
+title = "Grok Bot"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "grok", "bot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'Grok Bot' grok-bot grok-bot"]
+
+[[commands]]
+name = "install-ai-desktop-herdr"
+title = "Herdr Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "herdr"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-herdr"]
+
+[[commands]]
+name = "install-ai-desktop-hermes"
+title = "Hermes Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "hermes"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-hermes"]
+
+[[commands]]
+name = "install-ai-desktop-lm-studio"
+title = "LM Studio"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "lm", "studio"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-app 'LM Studio' lmstudio-bin"]
+
+[[commands]]
+name = "install-ai-cli-claude"
+title = "Claude Code"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "claude", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli claude'"]
+
+[[commands]]
+name = "install-ai-cli-codex"
+title = "Codex"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "codex"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli codex'"]
+
+[[commands]]
+name = "install-ai-cli-opencode"
+title = "OpenCode"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "opencode"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli opencode'"]
+
+[[commands]]
+name = "install-ai-cli-amp"
+title = "Amp"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "amp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli amp'"]
+
+[[commands]]
+name = "install-ai-cli-antigravity"
+title = "Antigravity"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "antigravity"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli agy'"]
+
+[[commands]]
+name = "install-ai-cli-copilot"
+title = "GitHub Copilot"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "github", "copilot"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli copilot'"]
+
+[[commands]]
+name = "install-ai-cli-crush"
+title = "Crush"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "crush"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli crush'"]
+
+[[commands]]
+name = "install-ai-cli-cursor"
+title = "Cursor CLI"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "cursor"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli cursor-agent'"]
+
+[[commands]]
+name = "install-ai-cli-deepseek"
+title = "DeepSeek Harness"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "deepseek", "harness"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli dsh'"]
+
+[[commands]]
+name = "install-ai-cli-devin"
+title = "Devin"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "devin"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli devin'"]
+
+[[commands]]
+name = "install-ai-cli-freebuff"
+title = "Freebuff"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "freebuff"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli freebuff'"]
+
+[[commands]]
+name = "install-ai-cli-grok"
+title = "Grok Build"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "grok", "build"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli grok'"]
+
+[[commands]]
+name = "install-ai-cli-kilo"
+title = "Kilo"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "kilo"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli kilo'"]
+
+[[commands]]
+name = "install-ai-cli-kimi"
+title = "Kimi Code"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "kimi", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli kimi'"]
+
+[[commands]]
+name = "install-ai-cli-minimax"
+title = "MiniMax Code"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "minimax", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli mcode'"]
+
+[[commands]]
+name = "install-ai-cli-muse"
+title = "Muse Code"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "muse", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli muse'"]
+
+[[commands]]
+name = "install-ai-cli-oh-my-pi"
+title = "Oh My Pi"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "oh", "my", "pi"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli omp'"]
+
+[[commands]]
+name = "install-ai-cli-ori"
+title = "Ori"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "ori"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli ori'"]
+
+[[commands]]
+name = "install-ai-cli-qwen"
+title = "Qwen Code"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "qwen", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-ai-cli qwen'"]
+
+[[commands]]
+name = "install-ai-cli-ollama"
+title = "Ollama"
+subtitle = "Install › AI › CLI"
+parent = "install-ai-cli"
+icon = ""
+keywords = ["install", "ai", "cli", "ollama"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "if omarchy-cmd-present nvidia-smi; then ollama_pkg=ollama-cuda; elif omarchy-cmd-present rocminfo; then ollama_pkg=ollama-rocm; elif omarchy-hw-aarch64-apple; then ollama_pkg=ollama-vulkan; else ollama_pkg=ollama; fi; omarchy-install-app Ollama \"$ollama_pkg\""]
+
+[[commands]]
+name = "install-cli-basecamp"
+title = "Basecamp"
+subtitle = "Install › CLI"
+parent = "install-cli"
+icon = ""
+keywords = ["install", "cli", "basecamp"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-cli-basecamp"]
+
+[[commands]]
+name = "install-cli-cloudflare"
+title = "Cloudflare"
+subtitle = "Install › CLI"
+parent = "install-cli"
+icon = "󰅟"
+keywords = ["install", "cli", "cloudflare"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-pkg-add-curated cloudflare-cli"]
+
+[[commands]]
+name = "install-cli-github"
+title = "GitHub ✓"
+subtitle = "Install › CLI"
+parent = "install-cli"
+icon = ""
+keywords = ["install", "cli", "github"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "--already", "GitHub"]
+
+[[commands]]
+name = "install-cli-hey"
+title = "HEY"
+subtitle = "Install › CLI"
+parent = "install-cli"
+icon = ""
+keywords = ["install", "cli", "hey"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-cli-hey"]
+
+[[commands]]
+name = "install-cli-hunk"
+title = "Hunk"
+subtitle = "Install › CLI"
+parent = "install-cli"
+icon = ""
+keywords = ["install", "cli", "hunk"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-pkg-add-curated hunk"]
+
+[[commands]]
+name = "install-ai-desktop-openclaw"
+title = "OpenClaw"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "openclaw"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-openclaw"]
+
+[[commands]]
+name = "install-ai-desktop-opencode"
+title = "OpenCode Desktop"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "opencode"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch 'OpenCode Desktop' opencode-desktop ai.opencode.desktop"]
+
+[[commands]]
+name = "install-ai-desktop-perplexity"
+title = "Perplexity"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "perplexity"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Perplexity perplexity perplexity"]
+
+[[commands]]
+name = "install-ai-desktop-t3-code"
+title = "T3 Code"
+subtitle = "Install › AI › Desktop"
+parent = "install-ai-desktop"
+icon = ""
+keywords = ["install", "ai", "desktop", "t3", "code"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-ai-t3-code"]
+
+[[commands]]
+name = "install-gaming-steam"
+title = "Steam"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = ""
+keywords = ["install", "gaming", "steam"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-steam"]
+
+[[commands]]
+name = "install-gaming-epic"
+title = "Epic Games"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = ""
+keywords = ["install", "gaming", "epic", "games"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-epic"]
+
+[[commands]]
+name = "install-gaming-retroarch"
+title = "RetroArch"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰯉"
+keywords = ["install", "gaming", "retroarch"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-retroarch"]
+
+[[commands]]
+name = "install-gaming-minecraft"
+title = "Minecraft"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰍳"
+keywords = ["install", "gaming", "minecraft"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Minecraft minecraft-launcher minecraft-launcher"]
+
+[[commands]]
+name = "install-gaming-vibes"
+title = "Game Vibes"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰊴"
+keywords = ["install", "gaming", "game", "vibes"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-games-vibes-install"]
+
+[[commands]]
+name = "install-gaming-geforce-now"
+title = "NVIDIA GeForce NOW"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰢹"
+keywords = ["install", "gaming", "nvidia", "geforce", "now"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-geforce-now"]
+
+[[commands]]
+name = "install-gaming-xbox-cloud"
+title = "Xbox Cloud Gaming"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = ""
+keywords = ["install", "gaming", "xbox", "cloud"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-xbox-cloud"]
+
+[[commands]]
+name = "install-gaming-xbox-controllers"
+title = "Xbox Controllers"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰂯"
+keywords = ["install", "gaming", "xbox", "controllers"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-xbox-controllers"]
+
+[[commands]]
+name = "install-gaming-moonlight"
+title = "Moonlight"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰖔"
+keywords = ["install", "gaming", "moonlight"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-install-and-launch Moonlight moonlight-qt com.moonlight_stream.Moonlight"]
+
+[[commands]]
+name = "install-gaming-battlenet"
+title = "Battle.net"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = ""
+keywords = ["install", "gaming", "battle", "net", "battlenet"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-battlenet"]
+
+[[commands]]
+name = "install-gaming-lutris"
+title = "Lutris"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = ""
+keywords = ["install", "gaming", "lutris"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-lutris"]
+
+[[commands]]
+name = "install-gaming-heroic"
+title = "Heroic Launcher"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󱓟"
+keywords = ["install", "gaming", "heroic", "launcher"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-heroic"]
+
+[[commands]]
+name = "install-gaming-retro-launcher"
+title = "RetroArch Game Launcher"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰯉"
+keywords = ["install", "gaming", "retroarch", "game", "launcher", "retro"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-games-retro-install"]
+
+[[commands]]
+name = "install-gaming-tools"
+title = "Gaming Tools"
+subtitle = "Install › Gaming"
+parent = "install-gaming"
+icon = "󰓅"
+keywords = ["mangohud", "gamescope", "gamemode", "install", "gaming", "tools"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-gaming-tools"]
+
+[[commands]]
+name = "install-development-rails"
+title = "Ruby on Rails"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = "󰫏"
+keywords = ["install", "development", "ruby", "on", "rails"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env ruby'"]
+
+[[commands]]
+name = "install-development-docker-dbs"
+title = "Docker DB"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "docker", "db", "dbs"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-install-docker-dbs"]
+
+[[commands]]
+name = "install-development-javascript"
+title = "JavaScript"
+subtitle = "Install › Development"
+parent = "install-development"
+menu = true
+icon = ""
+keywords = ["install", "development", "javascript"]
+
+[[commands]]
+name = "install-development-go"
+title = "Go"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "go"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env go'"]
+
+[[commands]]
+name = "install-development-php"
+title = "PHP"
+subtitle = "Install › Development"
+parent = "install-development"
+menu = true
+icon = ""
+keywords = ["install", "development", "php"]
+
+[[commands]]
+name = "install-development-python"
+title = "Python"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "python"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env python'"]
+
+[[commands]]
+name = "install-development-elixir"
+title = "Elixir"
+subtitle = "Install › Development"
+parent = "install-development"
+menu = true
+icon = ""
+keywords = ["install", "development", "elixir"]
+
+[[commands]]
+name = "install-development-zig"
+title = "Zig"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "zig"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env zig'"]
+
+[[commands]]
+name = "install-development-rust"
+title = "Rust"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "rust"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env rust'"]
+
+[[commands]]
+name = "install-development-java"
+title = "Java"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "java"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env java'"]
+
+[[commands]]
+name = "install-development-dotnet"
+title = ".NET"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "net", "dotnet"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env dotnet'"]
+
+[[commands]]
+name = "install-development-ocaml"
+title = "OCaml"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "ocaml"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env ocaml'"]
+
+[[commands]]
+name = "install-development-clojure"
+title = "Clojure"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "clojure"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env clojure'"]
+
+[[commands]]
+name = "install-development-scala"
+title = "Scala"
+subtitle = "Install › Development"
+parent = "install-development"
+icon = ""
+keywords = ["install", "development", "scala"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env scala'"]
+
+[[commands]]
+name = "install-development-javascript-node"
+title = "Node.js"
+subtitle = "Install › Development › JavaScript"
+parent = "install-development-javascript"
+icon = ""
+keywords = ["install", "development", "javascript", "node", "js"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env node'"]
+
+[[commands]]
+name = "install-development-javascript-bun"
+title = "Bun"
+subtitle = "Install › Development › JavaScript"
+parent = "install-development-javascript"
+icon = ""
+keywords = ["install", "development", "javascript", "bun"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env bun'"]
+
+[[commands]]
+name = "install-development-javascript-deno"
+title = "Deno"
+subtitle = "Install › Development › JavaScript"
+parent = "install-development-javascript"
+icon = ""
+keywords = ["install", "development", "javascript", "deno"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env deno'"]
+
+[[commands]]
+name = "install-development-php-php"
+title = "PHP"
+subtitle = "Install › Development › PHP"
+parent = "install-development-php"
+icon = ""
+keywords = ["install", "development", "php"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env php'"]
+
+[[commands]]
+name = "install-development-php-laravel"
+title = "Laravel"
+subtitle = "Install › Development › PHP"
+parent = "install-development-php"
+icon = ""
+keywords = ["install", "development", "php", "laravel"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env laravel'"]
+
+[[commands]]
+name = "install-development-php-symfony"
+title = "Symfony"
+subtitle = "Install › Development › PHP"
+parent = "install-development-php"
+icon = ""
+keywords = ["install", "development", "php", "symfony"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env symfony'"]
+
+[[commands]]
+name = "install-development-elixir-elixir"
+title = "Elixir"
+subtitle = "Install › Development › Elixir"
+parent = "install-development-elixir"
+icon = ""
+keywords = ["install", "development", "elixir"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env elixir'"]
+
+[[commands]]
+name = "install-development-elixir-phoenix"
+title = "Phoenix"
+subtitle = "Install › Development › Elixir"
+parent = "install-development-elixir"
+icon = ""
+keywords = ["install", "development", "elixir", "phoenix"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-install-dev-env phoenix'"]
+
+[[commands]]
+name = "remove-package"
+title = "Package"
+subtitle = "Remove"
+parent = "remove"
+icon = "󰣇"
+keywords = ["remove", "package"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "xdg-terminal-exec --app-id=org.omarchy.terminal omarchy-pkg-remove"]
+
+[[commands]]
+name = "remove-cli"
+title = "CLI"
+subtitle = "Remove"
+parent = "remove"
+menu = true
+icon = ""
+keywords = ["remove", "cli"]
+
+[[commands]]
+name = "remove-theme"
+title = "Theme"
+subtitle = "Remove"
+parent = "remove"
+icon = "󰸌"
+keywords = ["remove", "theme"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-theme-remove"]
+
+[[commands]]
+name = "remove-icons"
+title = "Icons"
+subtitle = "Remove"
+parent = "remove"
+icon = "󰠱"
+keywords = ["remove", "icons"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-icons-remove"]
+
+[[commands]]
+name = "remove-browser"
+title = "Browser"
+subtitle = "Remove"
+parent = "remove"
+menu = true
+icon = ""
+keywords = ["remove", "browser"]
+
+[[commands]]
+name = "remove-preinstalls"
+title = "Preinstalls"
+subtitle = "Remove"
+parent = "remove"
+icon = "󰏓"
+keywords = ["remove", "preinstalls"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-remove-preinstalls"]
+
+[[commands]]
+name = "remove-factory-reset"
+title = "Factory Reset"
+subtitle = "Remove"
+parent = "remove"
+icon = "󰑓"
+keywords = ["remove", "factory", "reset"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-system-factory-reset"]
+
+[[commands]]
+name = "remove-browser-chromium"
+title = "Chromium"
+subtitle = "Remove › Browser"
+parent = "remove-browser"
+icon = "trash"
+keywords = ["remove", "browser", "chromium"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-remove-browser chromium'"]
+
+[[commands]]
+name = "remove-browser-chrome"
+title = "Chrome"
+subtitle = "Remove › Browser"
+parent = "remove-browser"
+icon = ""
+keywords = ["remove", "browser", "chrome"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-remove-browser chrome'"]
+
+[[commands]]
+name = "remove-browser-firefox"
+title = "Firefox"
+subtitle = "Remove › Browser"
+parent = "remove-browser"
+icon = ""
+keywords = ["remove", "browser", "firefox"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-remove-browser firefox'"]
+
+[[commands]]
+name = "remove-cli-github"
+title = "GitHub"
+subtitle = "Remove › CLI"
+parent = "remove-cli"
+icon = ""
+keywords = ["remove", "cli", "github"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'echo \"Removing GitHub CLI...\"; omarchy-pkg-drop github-cli'"]
+
+[[commands]]
+name = "update-omarchy"
+title = "Omarchy"
+subtitle = "Update"
+parent = "update"
+icon = ""
+keywords = ["update", "omarchy"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-update"]
+
+[[commands]]
+name = "update-channel"
+title = "Channel"
+subtitle = "Update"
+parent = "update"
+menu = true
+icon = "󰔫"
+keywords = ["update", "channel"]
+
+[[commands]]
+name = "update-kernel"
+title = "Kernel"
+subtitle = "Update"
+parent = "update"
+menu = true
+icon = ""
+keywords = ["update", "kernel"]
+
+[[commands]]
+name = "update-config"
+title = "Config"
+subtitle = "Update"
+parent = "update"
+menu = true
+icon = ""
+keywords = ["update", "config"]
+
+[[commands]]
+name = "update-process"
+title = "Process"
+subtitle = "Update"
+parent = "update"
+menu = true
+icon = ""
+keywords = ["update", "process"]
+
+[[commands]]
+name = "update-hardware"
+title = "Hardware"
+subtitle = "Update"
+parent = "update"
+menu = true
+icon = "󰇅"
+keywords = ["update", "hardware"]
+
+[[commands]]
+name = "update-firmware"
+title = "Firmware"
+subtitle = "Update"
+parent = "update"
+icon = ""
+keywords = ["update", "firmware"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-update-firmware"]
+
+[[commands]]
+name = "update-password"
+title = "Password"
+subtitle = "Update"
+parent = "update"
+icon = ""
+keywords = ["update", "password"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-drive-password --login'"]
+
+[[commands]]
+name = "update-time"
+title = "Time"
+subtitle = "Update"
+parent = "update"
+icon = ""
+keywords = ["update", "time"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-update-time"]
+
+[[commands]]
+name = "update-channel-stable"
+title = "Stable ✓"
+subtitle = "Update › Channel"
+parent = "update-channel"
+icon = "🟢"
+keywords = ["update", "channel", "stable"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-channel-set stable'"]
+
+[[commands]]
+name = "update-channel-rc"
+title = "RC"
+subtitle = "Update › Channel"
+parent = "update-channel"
+icon = "🟡"
+keywords = ["update", "channel", "rc"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-channel-set rc'"]
+
+[[commands]]
+name = "update-channel-edge"
+title = "Edge"
+subtitle = "Update › Channel"
+parent = "update-channel"
+icon = "🟠"
+keywords = ["update", "channel", "edge"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-channel-set edge'"]
+
+[[commands]]
+name = "update-channel-dev"
+title = "Dev"
+subtitle = "Update › Channel"
+parent = "update-channel"
+icon = "🔴"
+keywords = ["update", "channel", "dev"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation 'omarchy-channel-set dev'"]
+
+[[commands]]
+name = "update-process-browser"
+title = "Browser"
+subtitle = "Update › Process"
+parent = "update-process"
+icon = "󰖟"
+keywords = ["update", "process", "browser"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-restart-browser"]
+
+[[commands]]
+name = "update-process-hyprsunset"
+title = "Hyprsunset"
+subtitle = "Update › Process"
+parent = "update-process"
+icon = ""
+keywords = ["update", "process", "hyprsunset"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-restart-hyprsunset"]
+
+[[commands]]
+name = "update-process-shell"
+title = "Shell"
+subtitle = "Update › Process"
+parent = "update-process"
+icon = "󰍜"
+keywords = ["update", "process", "shell"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-restart-shell"]
+
+[[commands]]
+name = "update-config-hyprland"
+title = "Hyprland"
+subtitle = "Update › Config"
+parent = "update-config"
+icon = ""
+keywords = ["update", "config", "hyprland"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-refresh-hyprland"]
+
+[[commands]]
+name = "update-config-hyprsunset"
+title = "Hyprsunset"
+subtitle = "Update › Config"
+parent = "update-config"
+icon = ""
+keywords = ["update", "config", "hyprsunset"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-refresh-hyprsunset"]
+
+[[commands]]
+name = "update-config-tmux"
+title = "Tmux"
+subtitle = "Update › Config"
+parent = "update-config"
+icon = ""
+keywords = ["update", "config", "tmux"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-refresh-tmux"]
+
+[[commands]]
+name = "update-config-shell"
+title = "Shell"
+subtitle = "Update › Config"
+parent = "update-config"
+icon = "󰍜"
+keywords = ["update", "config", "shell"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-refresh-shell"]
+
+[[commands]]
+name = "update-config-dock"
+title = "Dock"
+subtitle = "Update › Config"
+parent = "update-config"
+icon = "󱂩"
+keywords = ["update", "config", "dock"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-refresh-dock"]
+
+[[commands]]
+name = "update-hardware-audio"
+title = "Audio"
+subtitle = "Update › Hardware"
+parent = "update-hardware"
+icon = ""
+keywords = ["update", "hardware", "audio"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-restart-audio"]
+
+[[commands]]
+name = "update-hardware-wifi"
+title = "Wi-Fi"
+subtitle = "Update › Hardware"
+parent = "update-hardware"
+icon = "󱚾"
+keywords = ["update", "hardware", "wi", "fi", "wifi"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-restart-wifi"]
+
+[[commands]]
+name = "update-hardware-bluetooth"
+title = "Bluetooth"
+subtitle = "Update › Hardware"
+parent = "update-hardware"
+icon = "󰂯"
+keywords = ["update", "hardware", "bluetooth"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-restart-bluetooth"]
+
+[[commands]]
+name = "update-hardware-trackpad"
+title = "Trackpad"
+subtitle = "Update › Hardware"
+parent = "update-hardware"
+icon = "󰟸"
+keywords = ["update", "hardware", "trackpad"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-launch-floating-terminal-with-presentation omarchy-restart-trackpad"]
+
+[[commands]]
+name = "appearance-font-adwaita-mono"
+title = "Adwaita Mono"
+subtitle = "Appearance › Font"
+parent = "appearance-font"
+icon = ""
+keywords = ["appearance", "font", "adwaita", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-font-set 'Adwaita Mono'"]
+
+[[commands]]
+name = "appearance-font-jetbrainsmono-nerd-font"
+title = "JetBrainsMono Nerd Font ✓"
+subtitle = "Appearance › Font"
+parent = "appearance-font"
+icon = "✓"
+keywords = ["appearance", "font", "jetbrainsmono", "nerd"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-font-set 'JetBrainsMono Nerd Font'"]
+
+[[commands]]
+name = "appearance-font-liberation-mono"
+title = "Liberation Mono"
+subtitle = "Appearance › Font"
+parent = "appearance-font"
+icon = ""
+keywords = ["appearance", "font", "liberation", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-font-set 'Liberation Mono'"]
+
+[[commands]]
+name = "appearance-font-ia-writer-mono-s"
+title = "iA Writer Mono S"
+subtitle = "Appearance › Font"
+parent = "appearance-font"
+icon = ""
+keywords = ["appearance", "font", "ia", "writer", "mono"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-font-set 'iA Writer Mono S'"]
+
+[[commands]]
+name = "setup-region-language-en"
+title = "English ✓"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = "✓"
+keywords = ["english", "setup", "region", "language", "en"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'en'"]
+
+[[commands]]
+name = "setup-region-language-ar"
+title = "العربية"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["arabic", "setup", "region", "language", "ar"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ar'"]
+
+[[commands]]
+name = "setup-region-language-bn"
+title = "বাংলা"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["bengali", "setup", "region", "language", "bn"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'bn'"]
+
+[[commands]]
+name = "setup-region-language-bg"
+title = "Български"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["bulgarian", "setup", "region", "language", "bg"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'bg'"]
+
+[[commands]]
+name = "setup-region-language-ca"
+title = "Català"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["catalan", "setup", "region", "language", "catal", "ca"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ca'"]
+
+[[commands]]
+name = "setup-region-language-zh-cn"
+title = "简体中文"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["chinese", "simplified", "setup", "region", "language", "zh", "cn"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'zh-CN'"]
+
+[[commands]]
+name = "setup-region-language-zh-tw"
+title = "繁體中文"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["chinese", "traditional", "setup", "region", "language", "zh", "tw"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'zh-TW'"]
+
+[[commands]]
+name = "setup-region-language-hr"
+title = "Hrvatski"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["croatian", "setup", "region", "language", "hrvatski", "hr"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'hr'"]
+
+[[commands]]
+name = "setup-region-language-cs"
+title = "Čeština"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["czech", "setup", "region", "language", "tina", "cs"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'cs'"]
+
+[[commands]]
+name = "setup-region-language-da"
+title = "Dansk"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["danish", "setup", "region", "language", "dansk", "da"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'da'"]
+
+[[commands]]
+name = "setup-region-language-nl"
+title = "Nederlands"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["dutch", "setup", "region", "language", "nederlands", "nl"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'nl'"]
+
+[[commands]]
+name = "setup-region-language-et"
+title = "Eesti"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["estonian", "setup", "region", "language", "eesti", "et"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'et'"]
+
+[[commands]]
+name = "setup-region-language-fil"
+title = "Filipino"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["filipino", "setup", "region", "language", "fil"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'fil'"]
+
+[[commands]]
+name = "setup-region-language-fi"
+title = "Suomi"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["finnish", "setup", "region", "language", "suomi", "fi"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'fi'"]
+
+[[commands]]
+name = "setup-region-language-fr"
+title = "Français"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["french", "setup", "region", "language", "fran", "ais", "fr"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'fr'"]
+
+[[commands]]
+name = "setup-region-language-de"
+title = "Deutsch"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["german", "setup", "region", "language", "deutsch", "de"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'de'"]
+
+[[commands]]
+name = "setup-region-language-el"
+title = "Ελληνικά"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["greek", "setup", "region", "language", "el"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'el'"]
+
+[[commands]]
+name = "setup-region-language-he"
+title = "עברית"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["hebrew", "setup", "region", "language", "he"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'he'"]
+
+[[commands]]
+name = "setup-region-language-hi"
+title = "हिन्दी"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["hindi", "setup", "region", "language", "hi"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'hi'"]
+
+[[commands]]
+name = "setup-region-language-hu"
+title = "Magyar"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["hungarian", "setup", "region", "language", "magyar", "hu"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'hu'"]
+
+[[commands]]
+name = "setup-region-language-is"
+title = "Íslenska"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["icelandic", "setup", "region", "language", "slenska", "is"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'is'"]
+
+[[commands]]
+name = "setup-region-language-id"
+title = "Bahasa Indonesia"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["indonesian", "setup", "region", "language", "bahasa", "indonesia", "id"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'id'"]
+
+[[commands]]
+name = "setup-region-language-ga"
+title = "Gaeilge"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["irish", "setup", "region", "language", "gaeilge", "ga"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ga'"]
+
+[[commands]]
+name = "setup-region-language-it"
+title = "Italiano"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["italian", "setup", "region", "language", "italiano", "it"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'it'"]
+
+[[commands]]
+name = "setup-region-language-ja"
+title = "日本語"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["japanese", "setup", "region", "language", "ja"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ja'"]
+
+[[commands]]
+name = "setup-region-language-ko"
+title = "한국어"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["korean", "setup", "region", "language", "ko"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ko'"]
+
+[[commands]]
+name = "setup-region-language-lv"
+title = "Latviešu"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["latvian", "setup", "region", "language", "latvie", "lv"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'lv'"]
+
+[[commands]]
+name = "setup-region-language-lt"
+title = "Lietuvių"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["lithuanian", "setup", "region", "language", "lietuvi", "lt"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'lt'"]
+
+[[commands]]
+name = "setup-region-language-ms"
+title = "Bahasa Melayu"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["malay", "setup", "region", "language", "bahasa", "melayu", "ms"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ms'"]
+
+[[commands]]
+name = "setup-region-language-no"
+title = "Norsk"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["norwegian", "setup", "region", "language", "norsk", "no"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'no'"]
+
+[[commands]]
+name = "setup-region-language-fa"
+title = "فارسی"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["persian", "setup", "region", "language", "fa"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'fa'"]
+
+[[commands]]
+name = "setup-region-language-pl"
+title = "Polski"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["polish", "setup", "region", "language", "polski", "pl"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'pl'"]
+
+[[commands]]
+name = "setup-region-language-pt-br"
+title = "Português (Brasil)"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["portuguese", "brazil", "setup", "region", "language", "portugu", "brasil", "pt", "br"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'pt-BR'"]
+
+[[commands]]
+name = "setup-region-language-pt"
+title = "Português (Portugal)"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["portuguese", "portugal", "setup", "region", "language", "portugu", "pt"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'pt'"]
+
+[[commands]]
+name = "setup-region-language-ro"
+title = "Română"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["romanian", "setup", "region", "language", "rom", "ro"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ro'"]
+
+[[commands]]
+name = "setup-region-language-ru"
+title = "Русский"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["russian", "setup", "region", "language", "ru"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ru'"]
+
+[[commands]]
+name = "setup-region-language-sr"
+title = "Српски"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["serbian", "setup", "region", "language", "sr"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'sr'"]
+
+[[commands]]
+name = "setup-region-language-si"
+title = "සිංහල"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["sinhala", "setup", "region", "language", "si"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'si'"]
+
+[[commands]]
+name = "setup-region-language-sk"
+title = "Slovenčina"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["slovak", "setup", "region", "language", "sloven", "ina", "sk"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'sk'"]
+
+[[commands]]
+name = "setup-region-language-sl"
+title = "Slovenščina"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["slovenian", "setup", "region", "language", "sloven", "ina", "sl"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'sl'"]
+
+[[commands]]
+name = "setup-region-language-es-mx"
+title = "Español (México)"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["spanish", "mexico", "setup", "region", "language", "espa", "ol", "xico", "es", "mx"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'es-MX'"]
+
+[[commands]]
+name = "setup-region-language-sw"
+title = "Kiswahili"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["swahili", "setup", "region", "language", "kiswahili", "sw"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'sw'"]
+
+[[commands]]
+name = "setup-region-language-sv"
+title = "Svenska"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["swedish", "setup", "region", "language", "svenska", "sv"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'sv'"]
+
+[[commands]]
+name = "setup-region-language-ta"
+title = "தமிழ்"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["tamil", "setup", "region", "language", "ta"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ta'"]
+
+[[commands]]
+name = "setup-region-language-th"
+title = "ไทย"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["thai", "setup", "region", "language", "th"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'th'"]
+
+[[commands]]
+name = "setup-region-language-tr"
+title = "Türkçe"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["turkish", "setup", "region", "language", "rk", "tr"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'tr'"]
+
+[[commands]]
+name = "setup-region-language-uk"
+title = "Українська"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["ukrainian", "setup", "region", "language", "uk"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'uk'"]
+
+[[commands]]
+name = "setup-region-language-ur"
+title = "اردو"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["urdu", "setup", "region", "language", "ur"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'ur'"]
+
+[[commands]]
+name = "setup-region-language-uz"
+title = "Oʻzbekcha"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["uzbek", "setup", "region", "language", "zbekcha", "uz"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'uz'"]
+
+[[commands]]
+name = "setup-region-language-vi"
+title = "Tiếng Việt"
+subtitle = "Setup › Region › Language"
+parent = "setup-region-language"
+icon = ""
+keywords = ["vietnamese", "setup", "region", "language", "ti", "ng", "vi"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-language 'vi'"]
+
+[[commands]]
+name = "update-kernel-linux"
+title = "linux"
+subtitle = "Update › Kernel"
+parent = "update-kernel"
+icon = ""
+keywords = ["update", "kernel", "linux"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-kernel set 'linux'"]
+
+[[commands]]
+name = "update-kernel-linux-omarchy"
+title = "linux-omarchy ✓"
+subtitle = "Update › Kernel"
+parent = "update-kernel"
+icon = "✓"
+keywords = ["update", "kernel", "linux", "omarchy"]
+cwd = "~/.config/switchblade/extensions/omarchy"
+argv = ["./run-action", "omarchy-kernel set 'linux-omarchy'"]

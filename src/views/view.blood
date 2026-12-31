@@ -139,7 +139,7 @@ priv fn view_emit_root_footer(
     query: str,
     selected: u64,
     tab_target: RootTabTarget,
-    glass: GlassConfig,
+    glass_label: str,
     opts: FrameOptions,
     toast: str,
     full_clip: ui.Rect,
@@ -147,7 +147,7 @@ priv fn view_emit_root_footer(
     let left_x: f32 = if opts.knobs_open {
         let pill_r = footer_glass_pill_rect()
         view_layer_box(mut vs, pill_r, full_clip, LAYER_OV, 10.0, 0.0, view_glass_themed(vs.th, GlassTone.Card), ui.Color.clear())
-        view_text(mut vs, pill_r, full_clip, glass_footer_pill_text(glass), size: TYPE_MICRO, weight: 1, align: 1 | RUN_OV, ink: Ink.Quiet)
+        view_text(mut vs, pill_r, full_clip, glass_footer_pill_text(glass_label), size: TYPE_MICRO, weight: 1, align: 1 | RUN_OV, ink: Ink.Quiet)
         let knobs_r = footer_knobs_pill_rect()
         view_layer_box(mut vs, knobs_r, full_clip, LAYER_OV, 10.0, RULE_W, view_glass_themed(vs.th, GlassTone.ControlRim), view_glass_themed(vs.th, GlassTone.ChipRim))
         view_emit_icon(
@@ -181,7 +181,7 @@ priv fn view_emit_root_footer(
     } else if tab_target is RootTabTarget.DictionaryEnter { tab } {
         let fh = FooterHint { label: dict_tab_root_label(tab), keys: ["⇥"], primary: true }
         if has_sel { [fh, footer_actions_hint()] } else { [fh] }
-    } else if (tab_target is RootTabTarget.PluginComplete || tab_target is RootTabTarget.PathComplete) && has_sel {
+    } else if (tab_target is RootTabTarget.PluginComplete || tab_target is RootTabTarget.PathComplete || tab_target is RootTabTarget.BrowserComplete) && has_sel {
         [FooterHint { label: row_primary_label(rows[selected]), keys: ["↵"], primary: true }, FooterHint { label: "Complete", keys: ["⇥"] }, footer_actions_hint()]
     } else if is_dev_inspect_tab && has_sel {
         [FooterHint { label: row_primary_label(rows[selected]), keys: ["↵"], primary: true }, FooterHint { label: "Inspect", keys: ["⇥"] }, footer_actions_hint()]
@@ -229,9 +229,9 @@ priv const ROOT_SUBTITLE_RESERVE: f32 = 120.0
 priv fn root_row_title_limit(row: DisplayRow, alias: str, hide_row_types: bool, meta_l: f32) -> f32 needs { TextMeasure } {
     let room = std.num.max(meta_l - ROOT_TEXT_X - ALIAS_GAP, 0.0)
     if !root_row_show_subtitle(row, hide_row_types) { return room }
-    let badge_w = if alias.len() > 0 { view_text_w(alias, TYPE_CHIP, 1) + 2.0 * PAD_INNER } else { 0.0 }
-    let will_tag = badge_w > 0.0 && room >= badge_w + ALIAS_GAP + 80.0
-    if will_tag && alias == alias_normalize(row.subtitle) { return room }
+    let (badges, badge_w) = alias_badge_layout(alias, room)
+    let will_tag = badge_w > 0.0
+    if will_tag && badges.contains(alias_normalize(row.subtitle)) { return room }
     let title_room = if will_tag { room - badge_w - ALIAS_GAP } else { room }
     // `view_emit_alias_title` pads an untagged title rect by 4 pt before the 6 pt subtitle gap;
     // a tagged row ends at `badge.right()` before an 8 pt subtitle gap. `room` already drops the
@@ -323,7 +323,8 @@ priv fn view_emit_root_row(
         view_emit_alias_title_fit(mut vs, row.title, alias, row.hl_mask64, line_y, meta_l, title_limit, is_sel, layer, list_clip, ROOT_TEXT_X, root_row_middle_truncates(row))
     }
     if tagged { vs.alias_rows.push(row_idx) }
-    if root_row_show_subtitle(row, hide_row_types) && !(tagged && alias == alias_normalize(row.subtitle)) {
+    let sub_dup = tagged && alias_badge_layout(alias, std.num.max(meta_l - ROOT_TEXT_X - ALIAS_GAP, 0.0)).0.contains(alias_normalize(row.subtitle))
+    if root_row_show_subtitle(row, hide_row_types) && !sub_dup {
         let dir_x = end + (if tagged { 8.0 } else { 6.0 })
         let dir_w = meta_l - 8.0 - dir_x
         if dir_w > ROOT_SUBTITLE_MIN_W {
@@ -435,7 +436,13 @@ priv fn view_emit_root_body(
         let show_ask = is_ask_tab && !top_is_ans && !actions.open && !vs.card_open && opts.scope is SearchScope.Root && should_show_ask_hint(query, rows.len())
         let input_w = if show_ask { PANEL_W - SPINE_X * 2.0 - view_ask_hint_w_for(vs.linux_keys) - 16.0 } else { PANEL_W - SPINE_X * 2.0 }
         let ghost = if opts.inline_ghost && !opts.query_sel_all && opts.cursor_at_end && query.len() > 0 && rows.len() > 0 && !top_is_ans {
-            inline_ghost_suffix(query, rows[0].title)
+            if tab_target is RootTabTarget.BrowserComplete && selected < rows.len() {
+                if browser_app_completion(st.catalog.cat, rows[selected], query) is .Some(comp) {
+                    browser_completion_ghost(query, comp)
+                } else { "" }
+            } else {
+                inline_ghost_suffix(query, rows[0].title)
+            }
         } else {
             ""
         }
@@ -465,7 +472,14 @@ priv fn view_emit_root_body(
         }
         if rows.len() == 0 {
             let q_trim = std.text.trim(query)
-            let es = if screenshots_is_active(st) { screenshots_empty_state(st.screenshots, query) } else if opts.active_ql_name.len() > 0 {
+            let es = if screenshots_is_active(st) { screenshots_empty_state(st.screenshots, query, opts.platform) } else if st.mode is ViewMode.Root && st.catalog.ext_menu.len() > 0 && opts.active_ql_name.len() > 0 {
+                let sym = if opts.active_ql_symbol.len() > 0 { opts.active_ql_symbol.clone() } else { "folder" }
+                if q_trim.len() > 0 {
+                    EmptyState { symbol: sym, headline: "No matches in ${opts.active_ql_name}", message: "Try a different search" }
+                } else {
+                    EmptyState { symbol: sym, headline: "${opts.active_ql_name} is empty", message: "Press Esc to go back" }
+                }
+            } else if opts.active_ql_name.len() > 0 {
                 let sym = if opts.active_ql_symbol.len() > 0 { opts.active_ql_symbol.clone() } else { "magnifyingglass" }
                 let ret_k = if opts.platform.is_windows() { "Enter" } else { "↵" }
                 EmptyState { symbol: sym, headline: "Search ${opts.active_ql_name}", message: "Type a query above and press $ret_k to open" }
@@ -485,7 +499,7 @@ priv fn view_emit_root_body(
             }
             view_emit_empty_state(mut vs, es, full_clip)
         } else if root_uses_stock_card(rows, has_widgets) {
-            view_emit_stock_card(mut vs, glass, rows[0], stock_q, stock_range, full_clip)
+            view_emit_stock_card_in(mut vs, glass, rows[0], stock_q, stock_range, st.rt.locale, full_clip)
         } else if screenshots_is_grid(st) {
             view_emit_screenshots_grid(mut vs, st, rows, lv, selected, scroll_y, glass, actions.open, full_clip)
         } else {
@@ -519,7 +533,7 @@ priv fn view_emit_root_body(
         let prev_hint = vs.hint_alpha
         vs.fade = prev_fade * footer_alpha
         vs.hint_alpha = prev_hint * footer_alpha
-        view_emit_root_footer(mut vs, st.overlay.feedback.phase, rows, widgets, strip_sel, query, selected, tab_target, glass, opts, toast, full_clip)
+        view_emit_root_footer(mut vs, st.overlay.feedback.phase, rows, widgets, strip_sel, query, selected, tab_target, st.panel.glass_slots.preset_name(glass.preset), opts, toast, full_clip)
         vs.fade = prev_fade
         vs.hint_alpha = prev_hint
     }
@@ -544,18 +558,34 @@ priv fn render_launcher(
     vs.alias_rows.clear()
     vs.actions_open = st.overlay.actions.open
     let t_s = t_ns.to_f64() / 1000000000.0
-    let (cur_h, panel_moving) = view_drive_panel_height(mut vs, if template_form_open(st) || script_output_open(st) { PANEL_H } else { app_target_panel_height(st) }, options.expand_spring, options, t_s)
-    let full_clip = ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: cur_h }
-    vs.th = Palette { mode: if options.mode is ViewMode.Camera { Theme.Dark } else { glass_theme(st.panel.glass) }, accent: st.overrides.accent }
+    let overlay_sheet = template_form_open(st) || script_output_open(st) || whats_new_open(st)
+    let (cur_w, cur_h, panel_moving) = if options.mode is ViewMode.Camera && !overlay_sheet {
+        let (cw, ch) = app_panel_size(st)
+        vs.frame_snap = options.headless || options.reduced_motion || t_s <= 0.0
+        vs.any_active = false
+        vs.panel_h = PANEL_H
+        vs.panel_h_init = true
+        vs.panel_h_seg = segment_rest(PANEL_H)
+        vs.panel_h_t0_s = t_s
+        (cw, ch, false)
+    } else {
+        let (h, m) = view_drive_panel_height(mut vs, if overlay_sheet { PANEL_H } else { app_target_panel_height(st) }, options.expand_spring, options, t_s)
+        (PANEL_W, h, m)
+    }
+    let full_clip = ui.Rect { x: 0.0, y: 0.0, w: cur_w, h: cur_h }
+    let eff_glass = if options.mode is ViewMode.Camera { st.panel.glass } else { app_custom_theme(st).apply_glass(st.panel.glass) }
+    vs.th = if options.mode is ViewMode.Camera { Palette { mode: Theme.Dark, accent: st.overrides.accent } } else { app_effective_palette(st) }
     vs.fade = 1.0
     vs.query_caret_x = st.input.query_caret_x
     vs.query_sel_x0 = st.input.query_sel_x0
     vs.query_sel_x1 = st.input.query_sel_x1
+    vs.query_preedit = if st.input.preedit.marked.len() > 0 && app_query_ime_target(st) { st.input.preedit.clone() } else { QueryPreedit {} }
     let sb_dragging = app_scrollbar_drag_valid(st, vs)
     if !sb_dragging && vs.sb_drag is .Some { vs.sb_drag = .None }
     vs.sb_alpha = scrollbar_alpha(ScrollbarState { scroll_last_ns: st.input.scroll_last_ns, hover: vs.hover_scrollbar, dragging: sb_dragging, headless: options.headless }, t_ns)
-    let backed = options.headless || (st.platform.is_windows() && (st.panel.glass.backdrop is GlassBackdrop.Auto | GlassBackdrop.None))
-    view_emit_glass_card(mut vs, st.panel.glass, backed, panel_corner_radius(st.platform, st.panel.glass.backdrop), full_clip)
+    let active_backdrop = panel_effective_backdrop(st.platform, st.panel.glass.backdrop, st.panel.glass_backdrop_applied)
+    let backed = options.headless || (st.platform.is_windows() && (active_backdrop is GlassBackdrop.Auto | GlassBackdrop.None))
+    view_emit_glass_card(mut vs, eff_glass, backed, panel_corner_radius(st.platform, active_backdrop), full_clip)
     let (mode_a, _, mode_moving) = view_drive_mode_fade(mut vs, vs.frame_snap, t_s)
     if focused_compact(st) {
         if vs.widget_motion.ready { vs.widget_motion = WidgetMotion {} }
@@ -571,6 +601,7 @@ priv fn render_launcher(
     if !(options.mode is ViewMode.Weather) && vs.weather_rolls.active { vs.weather_rolls = WeatherRolls {} }
     if !(options.mode is ViewMode.Timers) && (vs.timer_roll.id != 0 || (vs.timer_roll.wheel is .Some)) { vs.timer_roll = TimerRoll {} }
     if !(options.mode is ViewMode.Audio) { view_reset_audio_volume(mut vs) }
+    if !(options.mode is ViewMode.Plugin) && !(vs.plugin_pane.key is .Empty) { vs.plugin_pane = PluginPane {} }
     if !(options.mode is ViewMode.Storage) && vs.storage.time != 0.0 { vs.storage = StorageMotion {} }
     let sy = snap_half_pt(view_step_pin_drag(mut vs, st, t_ns))
     vs.fade = mode_a
@@ -579,6 +610,9 @@ priv fn render_launcher(
         false
     } else if script_output_open(st) {
         render_script_output_view(mut vs, st, full_clip)
+        false
+    } else if whats_new_open(st) {
+        render_whats_new_view(mut vs, st, full_clip)
         false
     } else {
         match options.mode {
@@ -601,7 +635,7 @@ priv fn render_launcher(
             } else if st.overlay.paste_deck.open {
                 render_paste_deck_view(mut vs, st.overlay.paste_deck, st.clipboard, st.catalog.cat, options, st.overlay.toast, now_s, t_ns, full_clip)
             } else {
-                render_clipboard_view(mut vs, st.clipboard, st.catalog.cat, st.input.clip_indices, options, st.query, st.input.query_w, st.selected, sy, st.panel.glass, st.overlay.actions, st.overlay.toast, now_s, t_ns, full_clip)
+                render_clipboard_view(mut vs, st.clipboard, st.catalog.cat, st.input.clip_indices, options, clip_favicon_allowed(st, options.headless), st.query, st.input.query_w, st.selected, sy, st.panel.glass, st.overlay.actions, st.overlay.toast, now_s, t_ns, full_clip)
             }
         }
         ViewMode.Processes => {
@@ -621,7 +655,7 @@ priv fn render_launcher(
             st.live.cam.shutter_flash > 0.0
         }
         ViewMode.Weather => {
-            render_weather_view(mut vs, st.weather, st.scenery, st.suggest, t_s, st.query, st.input.query_w, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_weather_view(mut vs, st.weather, st.scenery, st.suggest, t_s, st.query, st.input.query_w, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Dictionary => {
@@ -629,7 +663,7 @@ priv fn render_launcher(
             false
         }
         ViewMode.Timers => {
-            render_timers_view(mut vs, st.panel.glass, st.live.timers, st.query, st.input.query_w, now_s, t_ns, st.rt.tz_offset_s, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_timers_view(mut vs, st.panel.glass, st.live.timers, st.query, st.input.query_w, now_s, t_ns, st.rt.tz_offset_s, sy, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Gif => {
@@ -657,11 +691,15 @@ priv fn render_launcher(
             false
         }
         ViewMode.Contacts => {
-            render_contacts_view(mut vs, st.panel.glass, st.live.contacts, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_contacts_view(mut vs, st.panel.glass, st.live.contacts, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, st.rt.locale, full_clip)
             false
         }
         ViewMode.Translate => {
             render_translator_view(mut vs, st.live.translator, st.query, st.input.query_cursor, st.input.query_anchor, st.overlay.actions.open, st.overlay.toast, full_clip)
+            false
+        }
+        ViewMode.Scratchpad => {
+            render_scratchpad_view(mut vs, st.live.scratchpad, st.query, st.input.query_cursor, st.input.query_anchor, st.overlay.actions.open, st.overlay.toast, full_clip)
             false
         }
         ViewMode.Uninstall => {
@@ -669,7 +707,7 @@ priv fn render_launcher(
             false
         }
         ViewMode.Plugin => {
-            render_plugin_view(mut vs, st.panel.glass, st.live.plugin, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, full_clip)
+            render_plugin_view(mut vs, st.panel.glass, st.live.plugin, st.platform, st.query, st.input.query_w, st.selected, sy, options, st.overlay.actions, st.overlay.toast, st.overlay.feedback.phase, full_clip)
             false
         }
         ViewMode.Speedtest => {
@@ -688,7 +726,7 @@ priv fn render_launcher(
             render_chat_view(mut vs, st.chat, st.query, st.input.query_w, options, st.overlay.actions, st.overlay.toast, ChatClock { t_ns, motion: !options.headless && !options.reduced_motion }, full_clip)
         }
         ViewMode.Widgets => {
-            render_widgets_view(mut vs, st, now_s, full_clip)
+            render_widgets_view(mut vs, st, sy, now_s, full_clip)
             false
         }
         ViewMode.Snippets => {
@@ -705,7 +743,9 @@ priv fn render_launcher(
             false
         }
         ViewMode.Settings => {
-            if settings_has_page(st) {
+            if st.panel.settings.page is SettingsPage.Group { group, sel, scroll, .. } {
+                render_settings_group_page(mut vs, settings_snapshot(st), group, sel, scroll, st.overlay.toast, full_clip, st.panel.glass)
+            } else if settings_has_page(st) {
                 render_settings_page_view(mut vs, st.panel.settings.page, st.overlay.toast, full_clip, st.panel.glass)
             } else {
                 render_settings_view(mut vs, settings_snapshot(st), st.query, st.input.query_w, options, st.selected, sy, st.panel.glass, st.overlay.toast, full_clip)
@@ -727,7 +767,7 @@ priv fn render_launcher(
     }
     vs.fade = 1.0
     if card_open {
-        view_emit_panel_card(mut vs, st.overlay.card, st.overlay.open_with, full_clip)
+        view_emit_panel_card(mut vs, st.overlay.card, st.overlay.open_with, st.overlay.file_preview, full_clip)
     } else if st.overlay.actions.open || vs.pop_p > 0.01 {
         view_emit_actions_popover(mut vs, st.overlay.actions, full_clip)
     }

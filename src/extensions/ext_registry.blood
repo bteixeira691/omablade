@@ -9,6 +9,8 @@ pub struct ExtCmd {
     pub id: ExtCmdId
     pub pack_id: u16
     pub uri_key: str
+    /// Uri key of the parent menu command in the same pack; empty for root-level commands.
+    pub parent_key: str = ""
     pub pack_title: str
     pub pack_title_lower: str
     pub pack_ws_mask: u64
@@ -52,6 +54,7 @@ pub struct ExtPackSummary {
     pub wasm_path: str = ""
     pub wasm_grants: plugin.Grants = plugin.Grants {}
     pub widgets: Vec<ExtWidgetSpec> = []
+    pub hooks: ExtHooks = ExtHooks {}
 }
 
 pub struct ExtRegistry {
@@ -177,6 +180,7 @@ priv fn ext_build_cmd(
             id,
             pack_id,
             uri_key,
+            parent_key: if c.parent.len() > 0 { "ext:${m.slug}/${c.parent}" } else { "" },
             pack_title: pack_title.clone(),
             pack_title_lower: pack_title_lower.clone(),
             pack_ws_mask,
@@ -239,7 +243,8 @@ pub fn ExtRegistry.register_manifest(
         }
     }
     let pack_widgets: Vec<ExtWidgetSpec> = if m.schema == 2 && wasm_path.len() > 0 { m.widgets.clone() } else { [] }
-    if added == 0 && pack_widgets.len() == 0 { return false }
+    let pack_hooks = if m.schema == 2 && wasm_path.len() > 0 { m.hooks } else { ExtHooks {} }
+    if added == 0 && pack_widgets.len() == 0 && !pack_hooks.any() { return false }
     seen_packs.insert(m.slug.clone(), true)
     reg.packs.push(ExtPackSummary {
         slug: m.slug.clone(),
@@ -257,6 +262,7 @@ pub fn ExtRegistry.register_manifest(
         wasm_path,
         wasm_grants: m.wasm_grants.clone(),
         widgets: pack_widgets,
+        hooks: pack_hooks,
     })
     true
 }
@@ -366,7 +372,7 @@ priv fn ext_try_load_manifest_file(
     let has_non_osa = for c in m.commands {
         if c.url.len() > 0 || c.argv.len() > 0 || c.prompt.len() > 0 || (has_wasm && c.applescript.len() == 0) { break true }
     } else {
-        false
+        has_wasm && (m.widgets.len() > 0 || m.hooks.any())
     }
     if skip_mac && !has_non_osa { return false }
     let resolved_bid = if cat_bid.len() > 0 { cat_bid } else { m.app.clone() }
@@ -551,13 +557,18 @@ priv fn ext_match_cmd(cmd: ExtCmd, q_low: str, terms: Vec<str>) -> (MatchReceipt
         hl = hl | best_hl
         cls = t_cls
     }
-    if ok { (MatchReceipt { class: cls, lexical_cb: tot, hl_mask64: hl }, false) } else { (MatchReceipt {}, false) }
+    if ok { (res_promote_exact_title(cmd.title, cmd.title_lower, cmd.ws_mask, terms, MatchReceipt { class: cls, lexical_cb: tot, hl_mask64: hl }), false) } else { (MatchReceipt {}, false) }
 }
 
 priv fn ext_row_labels(cmd: ExtCmd) -> (str, str) {
     let sub = if cmd.subtitle.len() > 0 || cmd.app_path.len() > 0 { cmd.subtitle.clone() } else { cmd.pack_title.clone() }
     let kind = if cmd.ai_group { AI_COMMANDS_TITLE } else if cmd.pack_title.len() > 0 { cmd.pack_title.clone() } else { "Extension" }
     (sub, kind)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn ext_cmd_is_menu(cmd: ExtCmd) -> bool {
+    cmd.exec is ExtExec.Menu
 }
 
 priv fn row_from_ext(cmd: ExtCmd, flags: RowBuildFlags, rc: RankReceipt) -> DisplayRow {
@@ -577,6 +588,7 @@ priv fn row_from_ext(cmd: ExtCmd, flags: RowBuildFlags, rc: RankReceipt) -> Disp
         ext_tint: cmd.tint,
         ext_takes_arg: cmd.has_arg,
         ext_arg_optional: cmd.arg_optional,
+        ext_is_menu: ext_cmd_is_menu(cmd),
         script_has_sel: flags.has_sel,
         sf_symbol: cmd.symbol.clone(),
     }
@@ -599,6 +611,7 @@ priv fn ext_staged_row(cmd: ExtCmd, query: str, has_sel: bool) -> DisplayRow {
         ext_tint: cmd.tint,
         ext_takes_arg: arg.len() == 0,
         ext_arg_optional: cmd.arg_optional,
+        ext_is_menu: ext_cmd_is_menu(cmd),
         script_has_sel: has_sel,
         sf_symbol: cmd.symbol.clone(),
     }
@@ -664,4 +677,77 @@ priv fn suggest_root_extensions(
             res_insert_ranked(mut out, row_from_ext(cmd, RowBuildFlags { pinned: rc.stratum == 6, has_sel: ctx.context_sel.len() > 0 }, rc), ctx.limit)
         }
     }
+}
+
+/// Row for a submenu entry; direct children omit the parent breadcrumb already shown in the pill.
+priv fn ext_menu_row(cmd: ExtCmd, flags: RowBuildFlags, rc: RankReceipt, menu_key: str) -> DisplayRow {
+    let row = row_from_ext(cmd, flags, rc)
+    if cmd.parent_key == menu_key { DisplayRow { subtitle: "", ..row } } else { row }
+}
+
+/// True when `cmd` is `menu_key` itself or nested anywhere below it.
+priv fn ext_in_menu_subtree(cmd: ExtCmd, parents: Map<str, str>, menu_key: str) -> bool {
+    let cur = cmd.parent_key.clone()
+    let steps: u64 = 0
+    while cur.len() > 0 && steps < 32 {
+        if cur == menu_key { return true }
+        cur = (try parents.get(cur)).ok() ?? ""
+        steps = steps + 1
+    }
+    false
+}
+
+/// Root rows while browsing extension menu `menu_key`. An empty query lists the menu's direct
+/// children in manifest order; a query searches every descendant (matching Omarchy's submenu).
+pub fn build_ext_menu_rows(
+    exts: Vec<ExtCmd>,
+    usage: UsageStore,
+    overrides: OverrideStore,
+    menu_key: str,
+    query: str,
+    ctx: RootQueryContext,
+) -> Vec<DisplayRow> {
+    let limit = ctx.limit
+    let out: Vec<DisplayRow> = Vec.with_capacity(limit)
+    if limit == 0 || menu_key.len() == 0 { return out }
+    let q_trim = std.text.trim(query)
+    if q_trim.len() == 0 {
+        for cmd in exts {
+            if cmd.parent_key != menu_key || ext_cmd_is_inline(cmd) { continue }
+            if (overrides.ext_off.len() > 0 && !OverrideStore.ext_allows(overrides, cmd.uri_key)) || OverrideStore.is_hidden(overrides, cmd.uri_key) { continue }
+            out.push(ext_menu_row(cmd, RowBuildFlags { pinned: OverrideStore.is_pinned(overrides, cmd.uri_key), has_sel: ctx.context_sel.len() > 0 }, RankReceipt {}, menu_key))
+            if out.len() >= limit { break () }
+        }
+        return out
+    }
+    let q_low = std.text.lower(q_trim)
+    let terms = split_query_terms(q_low)
+    if terms.len() == 0 { return out }
+    let sum_len: u64 = 0
+    for t in terms { sum_len = sum_len + t.len() }
+    let min_lex = 210 * sum_len.to_i64()
+    let parents: Map<str, str> = Map.with_capacity(exts.len() * 2)
+    for e in exts { parents.insert(e.uri_key.clone(), e.parent_key.clone()) }
+    let ranked: Vec<DisplayRow> = Vec.with_capacity(limit)
+    for cmd in exts {
+        if ext_cmd_is_inline(cmd) { continue }
+        if cmd.uri_key == menu_key || !ext_in_menu_subtree(cmd, parents, menu_key) { continue }
+        let uk = cmd.uri_key
+        if (overrides.ext_off.len() > 0 && !OverrideStore.ext_allows(overrides, uk)) || OverrideStore.is_hidden(overrides, uk) { continue }
+        let (mr, exact_kw) = ext_match_cmd(cmd, q_low, terms)
+        if exact_kw || mr.lexical_cb >= min_lex {
+            let cand = RankCandidate {
+                mr,
+                prior_cb: 1145,
+                tie: 47000 - std.num.min(cmd.id.raw.to_u64(), 40000),
+                alias_tier: 0,
+                kw_tier: if exact_kw { 1 } else { 0 },
+                sensitive: cmd.sensitive,
+            }
+            if res_rank_candidate(ranked, usage, uk, q_low, cand, ctx) is .Some(rc) {
+                res_insert_ranked(mut ranked, ext_menu_row(cmd, RowBuildFlags { pinned: OverrideStore.is_pinned(overrides, uk), has_sel: ctx.context_sel.len() > 0 }, rc, menu_key), limit)
+            }
+        }
+    }
+    ranked
 }

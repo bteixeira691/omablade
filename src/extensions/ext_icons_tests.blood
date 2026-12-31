@@ -116,6 +116,52 @@ url = "https://example.com"
     assert r2.ok && r2.diagnostics.len() == 0
 }
 
+test "non-ASCII glyph icon strings are accepted without unknown-icon warnings while unknown ASCII still warns" {
+    let glyph_manifest = """
+schema = 1
+slug = "glyph-pack"
+title = "Glyph Pack"
+icon = ""
+[[commands]]
+name = "lang"
+title = "Language"
+icon = "󰵮"
+url = "https://example.com/{arg}"
+[[commands]]
+name = "rust"
+title = "Rust"
+symbol = ""
+argv = ["echo", "hi"]
+"""
+    let glyph = parse_ext_manifest(glyph_manifest, true)
+    assert glyph.ok
+    assert glyph.diagnostics.len() == 0
+    assert glyph.manifest.icon == ""
+    assert ext_icon_known("")
+    assert ext_icon_known("󰵮")
+    assert ext_icon_known("")
+    assert !ext_icon_known("unknown.ascii")
+    assert !ext_icon_known("x")
+    assert !ext_icon_known("\u{00e9}\u{00e9}")
+
+    let ascii_unknown = parse_ext_manifest("""
+schema = 1
+slug = "ascii-pack"
+title = "ASCII Pack"
+icon = "not.a.symbol"
+[[commands]]
+name = "open"
+title = "Open"
+url = "https://example.com"
+""", true)
+    assert ascii_unknown.ok
+    assert ascii_unknown.diagnostics.len() == 1
+    let d = ascii_unknown.diagnostics[0]
+    assert d.severity == ExtDiagSeverity.Warning
+    assert d.code == "ext.manifest.unknown_icon"
+    assert d.line == 4
+}
+
 test "ext_validate_format surfaces unknown-icon warnings in text and JSON output while ext_icon_names formatters list catalog" {
     let text = ext_validate_format(ext_icon_warn_manifest(true), "/tmp/demo/switchblade.toml", false)
     assert std.text.contains(text, "warning: 4:ext.manifest.unknown_icon: ")
@@ -141,7 +187,9 @@ url = "https://example.com"
     let slug = clean.manifest.slug.clone()
     let cnt = clean.manifest.commands.len()
     let out = ext_validate_format(clean, "/tmp/demo/switchblade.toml", false)
-    assert out == "OK: $slug ($cnt commands)\n"
+    assert cnt == 1 && out == "OK: $slug (1 command)\n"
+    let zero = ExtParseResult { ok: true, manifest: ExtManifest { slug: "empty-pack" }, diagnostics: [] }
+    assert ext_validate_format(zero, "/tmp/demo/switchblade.toml", false) == "OK: empty-pack (0 commands)\n"
     assert !std.text.contains(out, "warning:")
 
     let broken = parse_ext_manifest("""

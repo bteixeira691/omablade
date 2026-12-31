@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Runs an Omarchy menu action, then refreshes the live Switchblade extension manifest.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+if [[ "${1:-}" == "--already" ]]; then
+  command -v notify-send >/dev/null 2>&1 && notify-send -a Switchblade "${2:-This option} is already set up" >/dev/null 2>&1 || true
+  exit 0
+fi
+NODE="$(command -v node 2>/dev/null || true)"
+[[ -x $NODE ]] || NODE="$HOME/.local/share/mise/installs/node/latest/bin/node"
+/bin/bash -lc "$1"
+code=$?
+if [[ -x $NODE ]]; then
+  ( OMABLADE_SYNC_SOURCE=run-action "$NODE" "$DIR/sync.js" >/dev/null 2>&1 & )
+fi
+exit $code

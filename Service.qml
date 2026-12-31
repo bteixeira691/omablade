@@ -1,0 +1,23 @@
+import QtQuick
+import Quickshell
+
+// Bootstraps Omablade whenever the plugin is enabled, with no manual terminal setup:
+// ensures the native binary, installs the Omarchy extension pack and a managed desktop
+// entry, and keeps the daemon and menu watcher running. Repeated shell starts are
+// idempotent; `omablade-ctl uninstall` removes the managed pieces. User configuration
+// is never touched by this service.
+QtObject {
+  id: root
+
+  function localPath(url) {
+    var p = String(url).replace(/^file:\/\//, "")
+    try { return decodeURIComponent(p) } catch (e) { return p }
+  }
+
+  readonly property string helper: localPath(Qt.resolvedUrl("bin/omablade-ctl"))
+
+  Component.onCompleted: {
+    if (root.helper === "") return
+    Quickshell.execDetached([root.helper, "--bootstrap"])
+  }
+}

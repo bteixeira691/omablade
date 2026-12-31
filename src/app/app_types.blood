@@ -29,6 +29,7 @@ pub enum ViewMode {
     Contacts,
     SystemMonitor,
     Translate,
+    Scratchpad,
     Onboarding,
     Speedtest,
     Uninstall,
@@ -88,4 +89,5 @@ pub enum PermissionKind {
     Camera,
     Calendar,
     Contacts,
+    NowPlaying,
 }

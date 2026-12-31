@@ -569,3 +569,26 @@ test "snippet date patterns expand narrow and short month and weekday widths" {
     assert snippet_expand("{date format=\"MMMMM EEEEE EEEEEE\"}", snip_at(2026, 9, 20, 12, 0)) == "S S Su"
     assert snippet_expand("{date format=\"MMMMM EEEEE EEEEEE\"}", snip_at(2026, 12, 22, 12, 0)) == "D T Tu"
 }
+
+test "Linux snippet auto-expansion starts off and the first toggle opts in" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Settings, true)
+            st.platform = Platform.Linux
+            st.catalog.cmds = builtin_commands_for(Platform.Linux)
+            app_set_query_plain(mut st, "auto-expand")
+            st.selected = 0
+            assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.SnippetsAutoExpand)
+            assert !snippet_auto_expand_enabled(st.platform, st.overrides)
+            assert !settings_snapshot(st).snippets_auto_expand
+            app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 100)
+            assert st.overrides.snippets_auto_expand && st.overrides.snippets_auto_expand_set
+            assert settings_snapshot(st).snippets_auto_expand && st.overlay.toast == "Snippet auto-expand on"
+            app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 200)
+            assert !st.overrides.snippets_auto_expand && st.overrides.snippets_auto_expand_set
+            assert !settings_snapshot(st).snippets_auto_expand && st.overlay.toast == "Snippet auto-expand off"
+        }
+    }
+}

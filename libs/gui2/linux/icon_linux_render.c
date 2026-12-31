@@ -1,7 +1,9 @@
 #define _GNU_SOURCE
 #include "gui2_linux.h"
 #include "icon_linux_internal.h"
+#include "text_linux_family.h"
 #include "icon_linux_rsvg.h"
+#include "icon_linux_xpm.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -547,6 +549,11 @@ void sb_icon_draw_sf_symbol(cairo_t *cr, const char *name, uint32_t px_w, uint32
         cairo_move_to(cr, 4.5, 17.5); cairo_line_to(cr, 7.4, 16.0);
         cairo_move_to(cr, 19.5, 17.5); cairo_line_to(cr, 16.6, 16.0);
         cairo_stroke(cr);
+    } else if (sym_eq(name, "ellipsis") || sym_has(name, "ellipsis.")) {
+        double r = (weight >= 2u) ? 1.85 : ((weight == 1u) ? 1.65 : 1.5);
+        cairo_arc(cr, 6.0, 12.0, r, 0, 2.0 * pi); cairo_fill(cr);
+        cairo_arc(cr, 12.0, 12.0, r, 0, 2.0 * pi); cairo_fill(cr);
+        cairo_arc(cr, 18.0, 12.0, r, 0, 2.0 * pi); cairo_fill(cr);
     } else {
         // Clean rounded diamond fallback for any unmapped symbol
         sb_icon_cairo_rrect(cr, 5.5, 5.5, 13.0, 13.0, 3.5); cairo_stroke(cr);
@@ -609,7 +616,9 @@ void sb_icon_draw_app_tile(cairo_t *cr, const char *path, uint32_t px_w, uint32_
 
     // Crisp centered monogram
     char txt[2] = { glyph, 0 };
-    cairo_select_font_face(cr, "Inter", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+    char family[SB_TEXT_FAMILY_MAX + 1u];
+    sb_text_family_drawn(family, sizeof(family));
+    cairo_select_font_face(cr, family, CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, ht * 0.54);
     cairo_text_extents_t ext;
     cairo_text_extents(cr, txt, &ext);
@@ -669,6 +678,7 @@ static cairo_surface_t *load_capped_png_surface(const char *path) {
 }
 
 bool sb_icon_try_draw_svg_or_png(cairo_t *cr, const char *path, uint32_t px_w, uint32_t px_h) {
+    if (!cr || !path || !path[0] || px_w == 0u || px_h == 0u) return false;
     char resolved[768];
     const char *use_path = path;
     if (gui2_linux_find_desktop_icon(path, resolved, sizeof(resolved))) use_path = resolved;
@@ -711,8 +721,11 @@ bool sb_icon_try_draw_svg_or_png(cairo_t *cr, const char *path, uint32_t px_w, u
         free(rgba);
         return ok;
     }
-    if (len > 4 && strcmp(use_path + len - 4, ".png") == 0) {
-        cairo_surface_t *img = load_capped_png_surface(use_path);
+    if (len > 4 && (strcmp(use_path + len - 4, ".png") == 0 ||
+                    strcmp(use_path + len - 4, ".xpm") == 0)) {
+        cairo_surface_t *img = (use_path[len - 3] == 'p')
+            ? load_capped_png_surface(use_path)
+            : sb_icon_load_xpm_surface(use_path);
         if (!img) return false;
         int iw = cairo_image_surface_get_width(img);
         int ih = cairo_image_surface_get_height(img);

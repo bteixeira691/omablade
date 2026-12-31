@@ -1,0 +1,143 @@
+/// Tests for the in-launcher file preview card (Ctrl+K → Preview, scrolling, Return opens, Esc back).
+namespace switchblade
+
+priv fn fp_snapshot(st: LauncherState) -> UiSnapshot {
+    let vs = LauncherViewState.new()
+    LauncherViewState.settle_motion(mut vs)
+    provide { TextMeasure.Proportional } {
+        render_launcher(mut vs, st, FrameOptions { mode: st.mode, headless: true }, 1764590400, 1_000_000_000)
+        build_ui_snapshot(st, vs)
+    }
+}
+
+priv fn fp_find(snap: UiSnapshot, want_ref: str) -> Option<UiElement> {
+    for el in snap.elements {
+        if el.ref_id == want_ref { return .Some(el.clone()) }
+    }
+    Option<UiElement>.None
+}
+
+test "file preview lines clean CRLF, tabs, and cap long lines" {
+    let (lines, more) = file_preview_lines_from_text("alpha\r\nbeta\tgamma\nlast")
+    assert !more && lines.len() == 3
+    assert lines[0] == "alpha"
+    assert lines[1] == "beta    gamma"
+    assert lines[2] == "last"
+    let long = std.text.repeat("x", FILE_PREVIEW_LINE_MAX + 40)
+    let (one, _) = file_preview_lines_from_text(long)
+    assert one.len() == 1 && one[0].len() == FILE_PREVIEW_LINE_MAX
+    let many = Vec.filled<str>(FILE_PREVIEW_MAX_LINES + 2, "line")
+    let (capped, truncated) = file_preview_lines_from_text(std.text.join(many, "\n"))
+    assert truncated && capped.len() == FILE_PREVIEW_MAX_LINES
+}
+
+test "file preview card loads text, scrolls, opens on Return, and Esc returns to search" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let td = std.r#test.TempDir.with_prefix("sb-file-preview-")?
+            let dir = td.path().clone()
+            let path = "$dir/notes.txt"
+            let body = "first line\nsecond line\nthird line\nfourth line\nfifth line\nsixth line\nseventh line\neighth line\nninth line\ntenth line\neleventh line\ntwelfth line\nthirteenth line\nfourteenth line\nfifteenth line\nsixteenth line\n"
+            assert (try std.sys.Fs.write(path, std.bytes.of_str(body))).is_ok()
+
+            let host = HostHandle { raw: 0 }
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            let vs = LauncherViewState.new()
+            let acts = build_entry_actions(EntryKind.Code)
+            assert acts[2].kind is RowActionKind.QuickLook
+            assert acts[2].title == if std.os.linux() || std.os.windows() { "Preview" } else { "Quick Look" }
+
+            app_file_preview_open(mut st, path, "notes.txt", 100)
+            assert st.overlay.card is PanelCard.FilePreview
+            assert st.overlay.file_preview.lines.len() == 16
+            assert st.overlay.file_preview.lines[0] == "first line"
+            assert file_preview_meta_label(st.overlay.file_preview).contains("16 lines")
+
+            app_handle_card_key(mut st, mut vs, host, KEY_DOWN, 0, 0, 110)
+            assert st.overlay.file_preview.scroll == 1
+            let _ = app_file_preview_handle_scroll(mut st, -FILE_PREVIEW_LINE_H)
+            assert st.overlay.file_preview.scroll == 2
+            app_handle_card_key(mut st, mut vs, host, KEY_PAGEUP, 0, 0, 120)
+            assert st.overlay.file_preview.scroll == 0
+            app_handle_card_key(mut st, mut vs, host, KEY_END, 0, 0, 130)
+            assert st.overlay.file_preview.scroll == file_preview_max_scroll(st.overlay.file_preview)
+            assert st.overlay.file_preview.scroll == 2
+
+            app_handle_card_key(mut st, mut vs, host, KEY_ESCAPE, 0, 0, 140)
+            assert st.overlay.card is PanelCard.None && st.mode is ViewMode.Root && st.visible
+            assert st.overlay.file_preview.path == ""
+
+            app_file_preview_open(mut st, path, "notes.txt", 150)
+            app_handle_card_key(mut st, mut vs, host, KEY_RETURN, 0, 0, 160)
+            assert st.overlay.card is PanelCard.None && !st.visible
+
+            std.r#test.TempDir.close(move td)?
+        }
+    }
+}
+
+test "Linux file rows expose Preview in Ctrl+K and run it into the preview card" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let td = std.r#test.TempDir.with_prefix("sb-file-preview-action-")?
+            let dir = td.path().clone()
+            let path = "$dir/notes.txt"
+            assert (try std.sys.Fs.write(path, std.bytes.of_str("action line\nsecond line\n"))).is_ok()
+
+            let host = HostHandle { raw: 0 }
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            st.idx = SearchIndex.from_entries([new_entry_prelowered("notes.txt", "notes.txt", IndexDir { path: dir.clone(), lower: dir.clone(), disp: "demo" }, false, 1)])
+            st.rows = [DisplayRow { kind: DisplayRowKind.Entry, title: "notes.txt", subtitle: "demo", kind_label: "Text", copy_text: path.clone(), uri_key: "file:$path", entry_id: EntryId { raw: 0 } }]
+            app_open_actions(mut st, host)
+            assert st.overlay.actions.open
+            let found = false
+            for a in st.overlay.actions.all_items {
+                if a.kind is RowActionKind.QuickLook {
+                    found = true
+                    assert a.title == "Preview"
+                }
+            }
+            assert found
+
+            let vs = LauncherViewState.new()
+            ActionsMenuState.close(mut st.overlay.actions)
+            app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.QuickLook, 100)
+            assert st.overlay.card is PanelCard.FilePreview && !st.overlay.actions.open
+            assert st.overlay.file_preview.lines.len() == 2 && st.overlay.file_preview.lines[0] == "action line"
+            std.r#test.TempDir.close(move td)?
+        }
+    }
+}
+
+test "file preview card reports binary, directory, and missing files without failing" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let td = std.r#test.TempDir.with_prefix("sb-file-preview-kinds-")?
+            let dir = td.path().clone()
+            let image = "$dir/photo.png"
+            let pdf = "$dir/doc.pdf"
+            assert (try std.sys.Fs.write(image, std.bytes.of_str("not decoded here"))).is_ok()
+            assert (try std.sys.Fs.write(pdf, std.bytes.of_str("%PDF-1.4"))).is_ok()
+            assert (try std.sys.Fs.make_dir_all("$dir/folder")).is_ok()
+
+            let img_state = file_preview_build(image, "photo.png")
+            assert img_state.kind is FilePreviewKind.Image && img_state.note == ""
+            let pdf_state = file_preview_build(pdf, "doc.pdf")
+            assert pdf_state.kind is FilePreviewKind.Pdf && pdf_state.note.contains("No inline preview")
+            let dir_state = file_preview_build("$dir/folder", "folder")
+            assert dir_state.is_dir && dir_state.note == "Folder"
+            let missing = file_preview_build("$dir/missing.txt", "missing.txt")
+            assert missing.note == "File is unavailable"
+
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            app_file_preview_open(mut st, pdf, "doc.pdf", 100)
+            let snap = fp_snapshot(st)
+            assert snap.audit_warnings.len() == 0
+            assert fp_find(snap, "card:file_preview") is .Some
+            std.r#test.TempDir.close(move td)?
+        }
+    }
+}

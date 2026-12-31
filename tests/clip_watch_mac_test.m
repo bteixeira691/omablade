@@ -25,6 +25,7 @@ static NSArray<NSPasteboardType> *g_overlap_extra_types = nil;
 static bool g_overlap_on_image_save = false;
 static bool g_overlap_on_rich_read = false;
 static uint64_t g_fake_image_save_ret = 0;
+static NSData *g_fake_image_data = nil;
 static unsigned g_image_save_calls = 0;
 static bool g_use_fake_items = false;
 static NSArray<NSPasteboardItem *> *g_fake_items = nil;
@@ -114,6 +115,10 @@ static NSPasteboardItem *g_last_written_item = nil;
         }
         if (!g_fake_items && [type isEqualToString:NSPasteboardTypeHTML]) return g_fake_fallback_html;
     }
+    if (([type isEqualToString:NSPasteboardTypePNG] || [type isEqualToString:NSPasteboardTypeTIFF]) &&
+        g_fake_image_data) {
+        return g_fake_image_data;
+    }
     return nil;
 }
 - (NSInteger)clearContents {
@@ -182,6 +187,16 @@ bool ax_is_password_manager_bundle(NSString *bid) {
     return g_fake_front_is_pm && bid != nil && [bid isEqualToString:g_fake_front_bundle];
 }
 void *blood_mac_nswindow(uint64_t host) { (void)host; return NULL; }
+void blood_mac_set_file_drop_handler(uint64_t host, UiFileDropFn fn, void *ctx) {
+    (void)host; (void)fn; (void)ctx;
+}
+void switchblade_desktop_notify_host(uint64_t host, int32_t menu_a) {
+    (void)host; (void)menu_a;
+}
+uint64_t switchblade_mac_write_private_file(const uint8_t *path, uint64_t path_len, const uint8_t *data, uint64_t data_len) {
+    (void)path; (void)path_len; (void)data; (void)data_len;
+    return 0;
+}
 uint64_t gui2_sys_write_pasteboard_image(const uint8_t *path, uint64_t path_len) {
     (void)path; (void)path_len;
     return 0;
@@ -512,6 +527,7 @@ int main(void) {
         reset_counters();
         g_image_save_calls = 0;
         g_fake_image_save_ret = 4u;
+        g_fake_image_data = [NSData dataWithBytes:"x" length:1];
         g_fake_cc = 30;
         assert(switchblade_mac_clipboard_sync(7u) == 1u);
         g_fake_cc = 31;
@@ -534,10 +550,11 @@ int main(void) {
         g_image_save_calls = 0;
         g_fake_image_save_ret = 0;
         g_fake_text = nil;
-        g_fake_extra_types = nil;
+        g_fake_extra_types = @[@"public.file-url"];
         g_fake_cc = 40;
         assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u);
         assert(d->pb_last_change_count == 40);
+        g_fake_extra_types = nil;
         g_fake_text = @"between";
         g_fake_cc = 41;
         assert(switchblade_mac_clipboard_poll_image(7u, (const uint8_t *)".", 1u, buf, sizeof(buf)) == 0u);
@@ -575,6 +592,7 @@ int main(void) {
         assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 9u && memcmp(buf, "after-img", 9u) == 0);
         assert(d->pb_last_change_count == 44);
         g_fake_image_save_ret = 0;
+        g_fake_image_data = nil;
         g_overlap_text = nil;
         g_overlap_extra_types = nil;
         d->pb_watch_enabled = false;
@@ -651,6 +669,122 @@ int main(void) {
         g_use_fake_items = false;
         g_fake_items = nil;
         g_last_written_item = nil;
+
+        // 20. #653: clipboard_poll never floors an oversized multi-byte copy down to cap.
+        {
+            const size_t max_bytes = 262144u;
+            const size_t poll_cap = max_bytes + 5u;
+            uint8_t *big = (uint8_t *)malloc(poll_cap);
+            assert(big != NULL);
+            NSString *exact = [@"" stringByPaddingToLength:max_bytes withString:@"a" startingAtIndex:0];
+
+            g_fake_concealed = false;
+            g_fake_extra_types = nil;
+            g_fake_text = exact;
+            g_fake_cc++;
+            assert(switchblade_mac_clipboard_poll(7u, big, max_bytes + 1u) == max_bytes);
+
+            // 262,144 'a' + U+00E9 (262,146 UTF-8 bytes) exceeds cap=262,145: rejected, not floored
+            // to 262,144, and marked seen so a paired PNG is not captured instead.
+            g_fake_text = [exact stringByAppendingString:@"\u00e9"];
+            g_fake_extra_types = @[NSPasteboardTypePNG];
+            g_fake_image_save_ret = 4u;
+            g_fake_cc++;
+            assert(switchblade_mac_clipboard_poll(7u, big, max_bytes + 1u) == 0u);
+            assert(switchblade_mac_clipboard_poll_image(7u, (const uint8_t *)".", 1u, buf, sizeof(buf)) == 0u);
+            g_fake_extra_types = nil;
+            g_fake_image_save_ret = 0u;
+
+            // With CLIP_POLL_CAP (262,149), 262,146 bytes surface (> 262,144) and 262,150 returns 0.
+            g_fake_cc++;
+            assert(switchblade_mac_clipboard_poll(7u, big, poll_cap) == max_bytes + 2u);
+            g_fake_text = [exact stringByAppendingString:@"123456"];
+            g_fake_cc++;
+            assert(switchblade_mac_clipboard_poll(7u, big, poll_cap) == 0u);
+
+            // Follow-up short copy still records.
+            g_fake_text = @"ok";
+            g_fake_cc++;
+            assert(switchblade_mac_clipboard_poll(7u, big, poll_cap) == 2u && memcmp(big, "ok", 2u) == 0);
+            free(big);
+        }
+
+        // 21. #1680: transiently empty changeCount retries, re-checks privacy, and resets on sync/write/new cc.
+        {
+            d->pb_watch_enabled = true;
+            g_on_console = true;
+            g_post_succeeds = true;
+            g_fake_concealed = false;
+            g_fake_extra_types = nil;
+            g_fake_image_data = nil;
+            g_fake_image_save_ret = 0u;
+            assert(switchblade_mac_clipboard_sync(7u) == 1u);
+
+            // 21a. clearContents -> empty poll -> setString (same cc) -> watcher re-wakes -> captured.
+            NSInteger prev = d->pb_last_change_count;
+            NSInteger cc = [g_fake_pb clearContents];
+            reset_counters();
+            clip_watch_tick(7u);
+            assert(g_wakes == 1);
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u);
+            assert(switchblade_mac_clipboard_poll_image(7u, (const uint8_t *)".", 1u, buf, sizeof(buf)) == 0u);
+            assert(d->pb_last_change_count == prev && g_pb_retry_valid && g_pb_empty_retries == 1u);
+            assert([g_fake_pb setString:@"late-text" forType:NSPasteboardTypeString]);
+            assert(g_fake_cc == cc);
+            clip_watch_tick(7u);
+            assert(g_wakes == 2);
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 9u && memcmp(buf, "late-text", 9u) == 0);
+            assert(d->pb_last_change_count == cc && !g_pb_retry_valid);
+            clip_watch_tick(7u);
+            assert(g_wakes == 2);
+
+            // 21b. Concealed marker added between clearContents and retry is blocked and consumed.
+            cc = [g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert([g_fake_pb setString:@"hidden" forType:NSPasteboardTypeString]);
+            assert([g_fake_pb setString:@"" forType:@"org.nspasteboard.ConcealedType"]);
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u);
+            assert(d->pb_last_change_count == cc && !g_pb_retry_valid);
+            reset_counters();
+            clip_watch_tick(7u);
+            assert(g_wakes == 0);
+
+            // 21c. Password-manager frontmost app on retry is blocked and consumed immediately.
+            cc = [g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert([g_fake_pb setString:@"pm-late" forType:NSPasteboardTypeString]);
+            g_fake_front_bundle = @"com.1password.1password";
+            g_fake_front_is_pm = true;
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u);
+            assert(d->pb_last_change_count == cc && !g_pb_retry_valid);
+            g_fake_front_bundle = nil;
+            g_fake_front_is_pm = false;
+
+            // 21d. sync, write_clipboard, clipboard_set_secret, and write_clipboard_rich clear retry state.
+            cc = [g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert(switchblade_mac_clipboard_sync(7u) == 1u && !g_pb_retry_valid && d->pb_last_change_count == cc);
+            assert([g_fake_pb setString:@"skip-me" forType:NSPasteboardTypeString]);
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u);
+
+            (void)[g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert(switchblade_mac_write_clipboard(7u, (const uint8_t *)"w", 1u) == 1u && !g_pb_retry_valid);
+
+            (void)[g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert(switchblade_mac_clipboard_set_secret((const uint8_t *)"s", 1u) == 1u && !g_pb_retry_valid);
+
+            g_use_fake_items = true;
+            (void)[g_fake_pb clearContents];
+            assert(switchblade_mac_clipboard_poll(7u, buf, sizeof(buf)) == 0u && g_pb_retry_valid);
+            assert(switchblade_mac_write_clipboard_rich(7u, (const uint8_t *)"r", 1u, NULL, 0u, NULL, 0u) == 1u);
+            assert(!g_pb_retry_valid);
+            g_use_fake_items = false;
+            g_fake_items = nil;
+            g_last_written_item = nil;
+            d->pb_watch_enabled = false;
+        }
 
         atomic_store(&g_desktop, NULL);
         free(d);

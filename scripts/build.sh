@@ -41,7 +41,7 @@ if [ ! -x "$BLOOD" ]; then
   exit 1
 fi
 ensure_std_store || { echo "build.sh: stdlib setup failed." >&2; exit 1; }
-DB="$ROOT/.blood/store"
+DB="${BLOOD_DB:-$ROOT/.blood/store}"
 
 # GitHub Actions exports CI=true and runs `build.sh --release --unsigned`, so a CI build gates
 # the release on the full suite; a local dev build stays fast unless SWITCHBLADE_RUN_TESTS=1.
@@ -83,7 +83,7 @@ if [ "$UNSIGNED" != "1" ]; then
   fi
 fi
 
-DEFAULT_VER="0.1.0"
+DEFAULT_VER="0.1.1"
 if [ -f "$ROOT/VERSION" ]; then
   DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 fi
@@ -114,6 +114,7 @@ export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-15.0}"
 
 if [ "$FAST_MODE" != "1" ] && [ "$SWITCHBLADE_RUN_TESTS" = "1" ]; then
   "$ROOT/scripts/test.sh"
+  "$ROOT/scripts/test-mac-host.sh"
 fi
 
 APP="$ROOT/.build/$APP_BUNDLE_DIR"
@@ -189,7 +190,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSCalendarsFullAccessUsageDescription</key><string>Switchblade displays and creates calendar events and opens meeting links locally.</string>
   <key>NSCalendarsUsageDescription</key><string>Switchblade displays and creates calendar events and opens meeting links locally.</string>
   <key>NSCameraUsageDescription</key><string>Switchblade previews your camera locally in Camera Mirror mode.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Switchblade uses Automation to list or switch your open browser tabs, save the current page, and run system or media commands you trigger.</string>
+  <key>NSAppleEventsUsageDescription</key><string>Switchblade uses Automation to show Now Playing info from music apps and browsers, list or switch open browser tabs, save the current page, and run system or media commands you trigger.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Switchblade lists your paired Bluetooth devices and connects or disconnects them locally.</string>
   <key>NSBluetoothPeripheralUsageDescription</key><string>Switchblade lists your paired Bluetooth devices and connects or disconnects them locally.</string>
   <key>NSContactsUsageDescription</key><string>Switchblade searches your contacts and shows upcoming birthdays locally in memory.</string>

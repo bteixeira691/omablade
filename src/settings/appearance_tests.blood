@@ -1,0 +1,133 @@
+/// Appearance setting tests: the three-way System / Dark / Light segmented control, clicks, and theme
+/// application independent of the system appearance.
+namespace switchblade
+
+test "Appearance shows System, Dark and Light segments and applies each choice" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Settings, true)
+            st.visible = true
+            st.platform = Platform.Linux
+            st.catalog.cmds = builtin_commands_for(Platform.Linux)
+            st.panel.settings.tab = SettingsSection.Appearance
+            st.panel.system_dark = false
+            st.overrides.appearance = AppearanceMode.System
+            st.panel.glass_slots.theme = Theme.Light
+
+            let snap = settings_snapshot(st)
+            assert snap.appearance_mode == AppearanceMode.System && snap.appearance == "System"
+
+            let rows = settings_state_rows(st)
+            let app_ix = for i: u64 in 0..rows.len() { if rows[i] == SettingRow.Appearance { break i } } else { 999 }
+            assert app_ix < rows.len()
+            let lv = settings_state_viewport(st)
+            let ry = lv.row_y(0.0, app_ix)
+
+            let r_dark = appearance_segment_rect(ry, 1)
+            app_settings_click(mut st, mut vs, host, r_dark.x + r_dark.w * 0.5, r_dark.y + r_dark.h * 0.5, 0, 100)
+            assert st.overrides.appearance == AppearanceMode.Dark && st.panel.glass_slots.theme == Theme.Dark
+            assert settings_snapshot(st).appearance_mode == AppearanceMode.Dark && st.overlay.toast == "Appearance: Dark"
+
+            st.panel.system_dark = true
+            let r_light = appearance_segment_rect(ry, 2)
+            app_settings_click(mut st, mut vs, host, r_light.x + r_light.w * 0.5, r_light.y + r_light.h * 0.5, 0, 200)
+            assert st.overrides.appearance == AppearanceMode.Light && st.panel.glass_slots.theme == Theme.Light
+
+            let r_sys = appearance_segment_rect(ry, 0)
+            app_settings_click(mut st, mut vs, host, r_sys.x + r_sys.w * 0.5, r_sys.y + r_sys.h * 0.5, 0, 300)
+            assert st.overrides.appearance == AppearanceMode.System && st.panel.glass_slots.theme == Theme.Dark
+            st.panel.system_dark = false
+            app_sync_appearance(mut st, host)
+            assert st.panel.glass_slots.theme == Theme.Light
+
+            // Return still steps through the three options.
+            app_settings_step_appearance(mut st, host, true, 400)
+            assert st.overrides.appearance == AppearanceMode.Dark
+            app_settings_step_appearance(mut st, host, true, 500)
+            assert st.overrides.appearance == AppearanceMode.Light
+            app_settings_step_appearance(mut st, host, true, 600)
+            assert st.overrides.appearance == AppearanceMode.System
+        }
+    }
+}
+
+test "Appearance row renders all three option labels" {
+    provide { TextMeasure.Fixed } {
+        let st = test_launcher(ViewMode.Settings, true)
+        st.platform = Platform.Linux
+        st.catalog.cmds = builtin_commands_for(Platform.Linux)
+        st.panel.settings.tab = SettingsSection.Appearance
+        st.overrides.appearance = AppearanceMode.Dark
+        let snap = settings_snapshot(st)
+        let vs = LauncherViewState.new()
+        render_settings_view(mut vs, snap, "", 0.0, FrameOptions { mode: ViewMode.Settings, platform: Platform.Linux }, 0, 0.0, GlassConfig {}, "", ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: PANEL_H })
+        let txt = bytes_into_str(vs.text)
+        assert std.text.contains(txt, "Appearance") && std.text.contains(txt, "System") && std.text.contains(txt, "Dark") && std.text.contains(txt, "Light")
+    }
+}
+
+test "chosen Appearance drives the rendered palette regardless of glass fill brightness" {
+    provide { TextMeasure.Fixed } {
+        let st = test_launcher(ViewMode.Root, true)
+        st.platform = Platform.Linux
+
+        // Dark chosen while the glass fill is bright: palette stays Dark.
+        st.overrides.appearance = AppearanceMode.Dark
+        st.panel.system_dark = false
+        st.panel.glass = GlassConfig.for_preset_in(GlassPreset.Dusk, Theme.Light)
+        let vs_dark = LauncherViewState.new()
+        render_launcher(mut vs_dark, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_dark.th.mode == Theme.Dark
+
+        // Light chosen while the glass fill is dark: palette is Light.
+        st.overrides.appearance = AppearanceMode.Light
+        st.panel.system_dark = true
+        st.panel.glass = GlassConfig.for_preset_in(GlassPreset.Dusk, Theme.Dark)
+        let vs_light = LauncherViewState.new()
+        render_launcher(mut vs_light, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_light.th.mode == Theme.Light
+
+        // System follows the current system / Omarchy mode both ways.
+        st.overrides.appearance = AppearanceMode.System
+        st.panel.system_dark = false
+        let vs_sys_light = LauncherViewState.new()
+        render_launcher(mut vs_sys_light, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_sys_light.th.mode == Theme.Light
+        st.panel.system_dark = true
+        let vs_sys_dark = LauncherViewState.new()
+        render_launcher(mut vs_sys_dark, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_sys_dark.th.mode == Theme.Dark
+    }
+}
+
+test "automatic Omarchy fallback stays System-only and does not pin Appearance" {
+    provide { TextMeasure.Fixed } {
+        let st = test_launcher(ViewMode.Root, true)
+        st.platform = Platform.Linux
+        st.panel.custom_theme = parse_omarchy_colors_toml("mode = \"dark\"\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n")
+        assert st.panel.custom_theme.appearance == .Some(Theme.Dark) && st.panel.custom_theme.has_colors()
+
+        // Forced Light/Dark must ignore the automatic Omarchy color fallback and its mode.
+        st.overrides.appearance = AppearanceMode.Light
+        st.panel.system_dark = true
+        let vs_light = LauncherViewState.new()
+        render_launcher(mut vs_light, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_light.th.mode == Theme.Light && !vs_light.th.custom.has_any()
+
+        st.overrides.appearance = AppearanceMode.Dark
+        st.panel.system_dark = false
+        let vs_dark = LauncherViewState.new()
+        render_launcher(mut vs_dark, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_dark.th.mode == Theme.Dark && !vs_dark.th.custom.has_any()
+
+        // An explicit user theme.toml still applies outside System mode.
+        st.overrides.appearance = AppearanceMode.Light
+        st.panel.custom_theme = parse_theme_toml("accent = \"#12ab34\"\n")
+        st.panel.custom_theme.explicit = true
+        let vs_user = LauncherViewState.new()
+        render_launcher(mut vs_user, st, FrameOptions { mode: ViewMode.Root, platform: Platform.Linux }, 1000, 1000)
+        assert vs_user.th.mode == Theme.Light && vs_user.th.custom.has_any()
+    }
+}

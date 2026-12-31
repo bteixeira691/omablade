@@ -30,6 +30,9 @@ bool     os_lin_has_terminal(void) { return false; }
 bool     os_lin_spawn_detached_exec(const char *p, char *const argv[], const char *wd, bool term, size_t argc) {
     (void)p; (void)argv; (void)wd; (void)term; (void)argc; return false;
 }
+bool     os_lin_spawn_detached_exec_scoped(const char *p, char *const argv[], const char *wd, bool term, size_t argc, const char *hint) {
+    (void)hint; return os_lin_spawn_detached_exec(p, argv, wd, term, argc);
+}
 size_t   gui2_linux_run_child(char *const argv[], const Gui2LinuxChildOpts *opts,
                               char *out, size_t cap, int *out_exit_code) {
     (void)argv; (void)opts; (void)out; (void)cap;
@@ -718,9 +721,18 @@ static void test_proc_net_tcp_and_live_port(void) {
     assert(os_lin_find_pid_listen_port(base, 42, "node", socks, n) == 80u);
     assert(os_lin_find_pid_listen_port(base, 42, "opencode", socks, n) == 4096u);
 
-    // Live end-to-end check against /proc/net/tcp with an ephemeral loopback listener.
+    // Duplicate fd to an already-seen socket is deduplicated; all unique ports are returned.
+    snprintf(p, sizeof(p), "%s/9", fd_dir); assert(symlink("socket:[5004]", p) == 0); // 80 dup
+    uint16_t got[8] = { 0 };
+    assert(os_lin_find_pid_listen_ports(base, 42, "node", socks, n, got, 8) == 4u);
+    assert(got[0] == 80u && got[1] == 4096u && got[2] == 8080u && got[3] == 49374u);
+    assert(os_lin_find_pid_listen_ports(base, 42, "opencode", socks, n, got, 8) == 4u);
+    assert(got[0] == 4096u && got[1] == 49374u && got[2] == 80u && got[3] == 8080u);
+
+    // Live end-to-end check against /proc/net/tcp with two ephemeral loopback listeners.
     int sfd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    assert(sfd >= 0);
+    int sfd2 = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    assert(sfd >= 0 && sfd2 >= 0);
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -732,6 +744,22 @@ static void test_proc_net_tcp_and_live_port(void) {
     assert(getsockname(sfd, (struct sockaddr *)&addr, &alen) == 0);
     uint16_t live_port = ntohs(addr.sin_port);
     assert(live_port > 0);
+
+    struct sockaddr_in addr2;
+    memset(&addr2, 0, sizeof(addr2));
+    addr2.sin_family = AF_INET;
+    addr2.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr2.sin_port = 0;
+    assert(bind(sfd2, (struct sockaddr *)&addr2, sizeof(addr2)) == 0);
+    assert(listen(sfd2, 1) == 0);
+    socklen_t alen2 = sizeof(addr2);
+    assert(getsockname(sfd2, (struct sockaddr *)&addr2, &alen2) == 0);
+    uint16_t live_port2 = ntohs(addr2.sin_port);
+    assert(live_port2 > 0 && live_port2 != live_port);
+    uint16_t lo = live_port < live_port2 ? live_port : live_port2;
+    uint16_t hi = live_port < live_port2 ? live_port2 : live_port;
+    char want_ports[32];
+    snprintf(want_ports, sizeof(want_ports), "%u,%u", (unsigned)lo, (unsigned)hi);
 
     size_t cap = 512u * 1024u;
     uint8_t *buf = (uint8_t *)malloc(cap);
@@ -747,13 +775,14 @@ static void test_proc_net_tcp_and_live_port(void) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
         if (strncmp(line, prefix, (size_t)plen) == 0) {
-            // pid \t cpu \t mem \t port \t comm \t exe
+            // pid \t cpu \t mem \t ports \t comm \t exe
             char *t1 = strchr(line, '\t');
             char *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
             char *t3 = t2 ? strchr(t2 + 1, '\t') : NULL;
-            assert(t3 != NULL);
-            uint64_t reported = gui2_parse_u64(t3 + 1, NULL);
-            assert(reported == (uint64_t)live_port);
+            char *t4 = t3 ? strchr(t3 + 1, '\t') : NULL;
+            assert(t3 != NULL && t4 != NULL);
+            size_t flen = (size_t)(t4 - (t3 + 1));
+            assert(flen == strlen(want_ports) && memcmp(t3 + 1, want_ports, flen) == 0);
             found_self = true;
             break;
         }
@@ -763,6 +792,7 @@ static void test_proc_net_tcp_and_live_port(void) {
     assert(found_self);
     free(buf);
     close(sfd);
+    close(sfd2);
     rm_rf(base);
 }
 
@@ -1279,6 +1309,99 @@ static void test_watch_multiple_roots(void) {
     rm_rf(base);
 }
 
+static void test_watch_regular_package_suffix_files(void) {
+    char base[] = "/tmp/sb_watch_pkg_XXXXXX";
+    assert(mkdtemp(base) != NULL);
+    char root[WL_PATH_CAP], stage[WL_PATH_CAP];
+    snprintf(root, sizeof(root), "%s/root", base);
+    snprintf(stage, sizeof(stage), "%s/stage", base);
+    assert(mkdir(root, 0700) == 0);
+
+    LinuxWatch *w = make_test_watch(root);
+    sb_watch_walk_root(w);
+
+    static const char *const keep_names[] = {
+        "backup.bundle", "backup.BUNDLE", "installer.pkg", "main.framework", "notes.txt",
+    };
+    char keep_paths[5][WL_PATH_CAP];
+    for (size_t i = 0; i < 5u; i++) {
+        snprintf(keep_paths[i], sizeof(keep_paths[i]), "%s/%s", root, keep_names[i]);
+        write_file(keep_paths[i], "x");
+    }
+
+    char app_file[WL_PATH_CAP], fw_dir[WL_PATH_CAP], fw_inner[WL_PATH_CAP];
+    char b_dir[WL_PATH_CAP], p_dir[WL_PATH_CAP];
+    snprintf(app_file, sizeof(app_file), "%s/Foo.app", root);
+    snprintf(fw_dir, sizeof(fw_dir), "%s/Kit.framework", root);
+    snprintf(fw_inner, sizeof(fw_inner), "%s/Kit.framework/inside.txt", root);
+    snprintf(b_dir, sizeof(b_dir), "%s/dir.bundle", root);
+    snprintf(p_dir, sizeof(p_dir), "%s/dir.pkg", root);
+    write_file(app_file, "x");
+    assert(mkdir(fw_dir, 0700) == 0);
+    write_file(fw_inner, "x");
+    assert(mkdir(b_dir, 0700) == 0);
+    assert(mkdir(p_dir, 0700) == 0);
+
+    sb_watch_read_events(w);
+    for (size_t i = 0; i < 5u; i++) assert(pending_has(w, keep_paths[i]));
+    assert(!pending_has(w, app_file));
+    assert(pending_has(w, fw_dir));
+    assert(!pending_has(w, fw_inner));
+    assert(pending_has(w, b_dir));
+    assert(pending_has(w, p_dir));
+
+    // Deletions of those regular files and package directories are queued too, while files inside
+    // a package directory are never watched or queued.
+    w->pending_len = 0;
+    w->files_dirty = false;
+    for (size_t i = 0; i < 5u; i++) assert(unlink(keep_paths[i]) == 0);
+    assert(unlink(fw_inner) == 0);
+    assert(rmdir(fw_dir) == 0);
+    assert(rmdir(b_dir) == 0);
+    assert(rmdir(p_dir) == 0);
+    sb_watch_read_events(w);
+    for (size_t i = 0; i < 5u; i++) assert(pending_has(w, keep_paths[i]));
+    assert(pending_has(w, fw_dir));
+    assert(!pending_has(w, fw_inner));
+    assert(pending_has(w, b_dir));
+    assert(pending_has(w, p_dir));
+
+    // Moved-in directory (watch_and_queue_tree) queues package directories as leaves without
+    // descending into them, and still skips .app entries.
+    w->pending_len = 0;
+    w->files_dirty = false;
+    assert(mkdir(stage, 0700) == 0);
+    char s_b[WL_PATH_CAP], s_p[WL_PATH_CAP], s_app[WL_PATH_CAP], s_fw[WL_PATH_CAP], s_fwi[WL_PATH_CAP];
+    snprintf(s_b, sizeof(s_b), "%s/nested.bundle", stage);
+    snprintf(s_p, sizeof(s_p), "%s/nested.pkg", stage);
+    snprintf(s_app, sizeof(s_app), "%s/Nested.app", stage);
+    snprintf(s_fw, sizeof(s_fw), "%s/Sub.framework", stage);
+    snprintf(s_fwi, sizeof(s_fwi), "%s/Sub.framework/secret.txt", stage);
+    write_file(s_b, "x");
+    write_file(s_p, "x");
+    write_file(s_app, "x");
+    assert(mkdir(s_fw, 0700) == 0);
+    write_file(s_fwi, "x");
+
+    char moved[WL_PATH_CAP], m_b[WL_PATH_CAP], m_p[WL_PATH_CAP], m_app[WL_PATH_CAP], m_fw[WL_PATH_CAP], m_fwi[WL_PATH_CAP];
+    snprintf(moved, sizeof(moved), "%s/moved", root);
+    snprintf(m_b, sizeof(m_b), "%s/nested.bundle", moved);
+    snprintf(m_p, sizeof(m_p), "%s/nested.pkg", moved);
+    snprintf(m_app, sizeof(m_app), "%s/Nested.app", moved);
+    snprintf(m_fw, sizeof(m_fw), "%s/Sub.framework", moved);
+    snprintf(m_fwi, sizeof(m_fwi), "%s/Sub.framework/secret.txt", moved);
+    assert(rename(stage, moved) == 0);
+    sb_watch_read_events(w);
+    assert(pending_has(w, m_b));
+    assert(pending_has(w, m_p));
+    assert(!pending_has(w, m_app));
+    assert(pending_has(w, m_fw));
+    assert(!pending_has(w, m_fwi));
+
+    free_test_watch(w);
+    rm_rf(base);
+}
+
 int main(void) {
     test_shader_bevel_present();
     test_x11_panel_placement();
@@ -1295,6 +1418,7 @@ int main(void) {
     test_desktop_exec_unescaping_and_fields();
     test_watch_nested_and_renamed_dirs();
     test_watch_multiple_roots();
+    test_watch_regular_package_suffix_files();
     test_desktop_subfolder_scan_and_watch();
     printf("sys_linux_test: ok\n");
     return 0;

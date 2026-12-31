@@ -37,6 +37,12 @@ if [ ! -f "$BLOOD" ]; then
 fi
 ensure_std_store || { echo "build-windows.sh: stdlib setup failed." >&2; exit 1; }
 
+# Blood defaults to x86-64-v3 (AVX2/BMI) on x86_64; target x86-64-v2 so older
+# CPUs (such as Ivy Bridge) do not crash with 0xc000001d, while keeping BLOOD_CPU overridable.
+case "$(uname -m)" in
+  x86_64|amd64) export BLOOD_CPU="${BLOOD_CPU:-x86-64-v2}" ;;
+esac
+
 if [ -z "${BLOOD_CC:-}" ]; then
   if command -v clang >/dev/null 2>&1; then
     BLOOD_CC="$(command -v clang)"
@@ -67,7 +73,7 @@ if [ "$FAST_MODE" != "1" ]; then
   sh "$ROOT/libs/ui/win/build-dxil.sh" --check
 fi
 
-DEFAULT_VER="0.1.0"
+DEFAULT_VER="0.1.1"
 if [ -f "$ROOT/VERSION" ]; then
   DEFAULT_VER="$(tr -d '[:space:]' < "$ROOT/VERSION")"
 fi
@@ -114,6 +120,7 @@ if [ -d "$DB_U/objs" ]; then
       find "$ROOT/libs/ui/win" "$ROOT/libs/switchblade_host/win" -type f \( -name '*.c' -o -name '*.h' -o -name '*.inc' \) -newer "$C_STAMP" -print -quit
       find "$ROOT/libs/ui" -maxdepth 1 -type f -name '*.h' -newer "$C_STAMP" -print -quit
       find "$ROOT/libs/ui/mac" "$ROOT/libs/switchblade_host/mac" -type f -name '*.h' -newer "$C_STAMP" -print -quit
+      find "$ROOT/assets/icons" -maxdepth 1 -type f -name '*.png' -newer "$C_STAMP" -print -quit
     } 2>/dev/null
   )" ]; then
     rm -f "$DB_U/objs/"c*.o "$DB_U/objs/"c*.obj
@@ -137,7 +144,7 @@ BUILD_FLAGS=()
 if [ "$RELEASE_MODE" = "0" ] && [ "${SWITCHBLADE_DEV_BUILD:-0}" = "1" ]; then
   BUILD_FLAGS+=(--dev)
 fi
-"$BLOOD" --db "$DB" build "${BUILD_FLAGS[@]}" switchblade.main -o "$OUT"
+run_blood --db "$DB" build "${BUILD_FLAGS[@]}" switchblade.main -o "$OUT"
 if [ -d "$DB_U/objs" ]; then touch "$C_STAMP"; fi
 rm -f "$OUT.publish.lock"
 

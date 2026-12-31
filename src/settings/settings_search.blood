@@ -166,7 +166,7 @@ priv fn row_from_setting_rc(r: SettingRow, platform: Platform, pinned: bool, rc:
     DisplayRow {
         kind: DisplayRowKind.Pane,
         title: r.title_for(platform).clone(),
-        subtitle: "Switchblade Settings › ${r.section().title()}",
+        subtitle: "Omablade Settings › ${r.section().title()}",
         kind_label: "App Setting",
         copy_text: "",
         uri_key: "setting:${r.slug()}",
@@ -178,6 +178,14 @@ priv fn row_from_setting_rc(r: SettingRow, platform: Platform, pinned: bool, rc:
         sf_symbol: r.symbol().clone(),
         url: "",
     }
+}
+
+/// True when `r` is a non-group Switchblade setting exposed in Root search on `platform`.
+@budget(max_heap_allocs: 0)
+priv fn settings_row_is_root_searchable(r: SettingRow, platform: Platform) -> bool {
+    if r.as_group() is .Some { return false }
+    let m = r.meta()
+    m.support.supports(platform) && m.section.support().supports(platform)
 }
 
 /// ⌘K primary action for a Switchblade Settings deep-link row (omits OS "Copy Settings URL").
@@ -214,8 +222,8 @@ priv fn rank_root_settings(
     let best: Vec<SettingSearchHit> = Vec.with_capacity(cap)
     for i: u64 in 0..SETTING_ROW_COUNT {
         let r = SettingRow.from_ix(i)
+        if !settings_row_is_root_searchable(r, ctx.platform) { continue }
         let m = r.meta()
-        if !m.support.supports(ctx.platform) || !m.section.support().supports(ctx.platform) { continue }
         let mr = setting_score_row(m, ctx.platform, terms, info)
         if mr.lexical_cb < min_lex && !has_aliases { continue }
         let uk = "setting:${m.slug}"

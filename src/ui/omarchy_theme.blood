@@ -1,0 +1,369 @@
+/// Omarchy current-theme colors (read from `~/.local/state/omarchy/current/theme/colors.toml`).
+/// When Appearance is System and an Omarchy theme is present, Switchblade draws its palette and
+/// panel glass from these colors so the launcher follows the desktop theme live.
+namespace switchblade
+
+@derive(Eq)
+pub struct OmarchyTheme {
+    pub active: bool = false,
+    pub dark: bool = true,
+    pub accent: u32 = 0x7aa2f7,
+    pub selection: u32 = 0x3b4261,
+    pub muted: u32 = 0x7a849a,
+    pub background: u32 = 0x1a1b26,
+    pub dark_background: u32 = 0x16161e,
+    pub darker_background: u32 = 0x0f0f16,
+    pub lighter_background: u32 = 0x24283b,
+    pub foreground: u32 = 0xc0caf5,
+    pub dark_foreground: u32 = 0x545c7e,
+    pub light_foreground: u32 = 0xa9b1d6,
+    pub bright_foreground: u32 = 0xc0caf5,
+    pub red: u32 = 0xf7768e,
+    pub yellow: u32 = 0xe0af68,
+    pub orange: u32 = 0xff9e64,
+    pub green: u32 = 0x9ece6a,
+    pub cyan: u32 = 0x7dcfff,
+    pub blue: u32 = 0x7aa2f7,
+    pub magenta: u32 = 0xbb9af7,
+    pub brown: u32 = 0x8a6f5a,
+    /// `[menu] background-alpha` from shell.toml, in thousandths (keeps Eq derivable).
+    pub card_alpha_milli: u32 = 1000,
+    /// `[menu] selected-background-alpha`, in thousandths.
+    pub selected_alpha_milli: u32 = 80,
+    /// `[menu] selected-border-alpha`, in thousandths.
+    pub selected_border_alpha_milli: u32 = 250,
+}
+
+pub fn OmarchyTheme.none() -> OmarchyTheme {
+    OmarchyTheme {}
+}
+
+/// Read the current Omarchy theme directory (`colors.toml` + generated `shell.toml` menu roles).
+pub fn omarchy_theme_from_dir(dir: str) -> OmarchyTheme needs { std.sys.Fs } {
+    if dir.len() == 0 { return OmarchyTheme.none() }
+    let raw = std.sys.Fs.read_text("$dir/colors.toml") ?? ""
+    if raw.len() == 0 { return OmarchyTheme.none() }
+    let base = OmarchyTheme.parse(raw)
+    if !base.active { return base }
+    let shell = std.sys.Fs.read_text("$dir/shell.toml") ?? ""
+    if shell.len() == 0 { base } else { base.apply_shell(shell) }
+}
+
+/// Cursor/selected/background helpers for the panel glass.
+@budget(max_heap_allocs: 0)
+pub fn OmarchyTheme.glass_config(t: OmarchyTheme, g: GlassConfig, use_theme: bool, theme: Theme) -> GlassConfig {
+    if !glass_is_builtin(g.preset) { return g }
+    if use_theme && t.active {
+        let rim = om_mix(t.background, t.foreground, 0.28)
+        GlassConfig {
+            fill_r: ((t.background >> 16) & 255).to_u8(),
+            fill_g: ((t.background >> 8) & 255).to_u8(),
+            fill_b: (t.background & 255).to_u8(),
+            rim_r: ((rim >> 16) & 255).to_u8(),
+            rim_g: ((rim >> 8) & 255).to_u8(),
+            rim_b: (rim & 255).to_u8(),
+            fill_alpha: t.card_alpha_milli.to_f32() / 1000.0,
+            pill_fill: t.selected_alpha_milli.to_f32() / 1000.0,
+            pill_rim: t.selected_border_alpha_milli.to_f32() / 1000.0,
+            ..g
+        }
+    } else {
+        let base = GlassConfig.for_preset_in(g.preset, theme)
+        GlassConfig {
+            fill_r: base.fill_r, fill_g: base.fill_g, fill_b: base.fill_b,
+            rim_r: base.rim_r, rim_g: base.rim_g, rim_b: base.rim_b,
+            fill_alpha: base.fill_alpha, pill_fill: base.pill_fill, pill_rim: base.pill_rim,
+            ..g
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_pack(r: u8, g: u8, b: u8) -> u32 {
+    (r.to_u32() << 16) | (g.to_u32() << 8) | b.to_u32()
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_mix(a: u32, b: u32, t: f32) -> u32 {
+    let inv = 1.0 - t
+    let r = (((a >> 16) & 255).to_f32() * inv + ((b >> 16) & 255).to_f32() * t).round()
+    let g = (((a >> 8) & 255).to_f32() * inv + ((b >> 8) & 255).to_f32() * t).round()
+    let bl = ((a & 255).to_f32() * inv + (b & 255).to_f32() * t).round()
+    om_pack(std.num.clamp(r, 0.0, 255.0).to_u8(), std.num.clamp(g, 0.0, 255.0).to_u8(), std.num.clamp(bl, 0.0, 255.0).to_u8())
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_row(hex: u32, alpha: f32) -> ColorRow {
+    let r = ((hex >> 16) & 255).to_u8()
+    let g = ((hex >> 8) & 255).to_u8()
+    let b = (hex & 255).to_u8()
+    let lr = srgb_u8_to_linear(r)
+    let lg = srgb_u8_to_linear(g)
+    let lb = srgb_u8_to_linear(b)
+    // Linear sRGB -> linear Display P3 (D65). Matches the generated ColorRow tables.
+    let pr = 0.8224621 * lr + 0.1775380 * lg
+    let pg = 0.0331941 * lr + 0.9668058 * lg
+    let pb = 0.0170827 * lr + 0.0723974 * lg + 0.9105199 * lb
+    let y = 0.212639 * lr + 0.715169 * lg + 0.072192 * lb
+    ColorRow {
+        l: y, c: 0.0, h: 255.0, a: alpha,
+        p3_r: pr, p3_g: pg, p3_b: pb,
+        srgb: hex & 0xffffff,
+        c256: 0u8, c16: Pen16.Default, bold: false, italic: false,
+    }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_state_hex(hex: u32, st: State, t: OmarchyTheme, accent_mix: bool) -> (u32, f32) {
+    if st is State.Disabled { return (om_mix(hex, t.background, 0.5), 0.55) }
+    if st is State.Rest { return (hex, 1.0) }
+    if st is State.Hover { return (om_mix(hex, if accent_mix { t.accent } else { t.foreground }, 0.09), 1.0) }
+    if st is State.Press { return (om_mix(hex, if accent_mix { t.accent } else { t.foreground }, 0.16), 1.0) }
+    if st is State.Focus { return (om_mix(hex, t.accent, 0.12), 1.0) }
+    if st is State.Selected { return (om_mix(hex, t.accent, 0.08), 1.0) }
+    (hex, 1.0)
+}
+
+pub fn OmarchyTheme.surface_row(t: OmarchyTheme, s: Surface, st: State) -> ColorRow {
+    if s is Surface.Selected {
+        let (hex, a) = om_state_hex(t.selection, st, t, true)
+        return om_row(hex, a)
+    }
+    let base = match s {
+        Surface.Inherit => t.background,
+        Surface.Sunken => t.dark_background,
+        Surface.Base => t.background,
+        Surface.Raised => t.lighter_background,
+        Surface.Overlay => t.lighter_background,
+        Surface.Popover => t.background,
+        Surface.Selected => t.selection,
+        Surface.Keycap => t.lighter_background,
+        Surface.AccentSolid => t.accent,
+    }
+    let accent_mix = s is Surface.AccentSolid
+    let (hex, a) = om_state_hex(base, st, t, accent_mix)
+    om_row(hex, a)
+}
+
+pub fn OmarchyTheme.ink_row(t: OmarchyTheme, i: Ink, st: State) -> ColorRow {
+    // Omarchy's menu draws the keyboard-selected row in the theme accent.
+    if st is State.Selected {
+        match i {
+            Ink.Title | Ink.Text | Ink.Accent => return om_row(t.accent, 1.0),
+            Ink.Quiet | Ink.Faint => return om_row(t.accent, 0.62),
+            Ink.AccentSoft => return om_row(t.accent, 0.75),
+            _ => ()
+        }
+    }
+    let base = match i {
+        Ink.Title => t.bright_foreground,
+        Ink.Text => t.foreground,
+        Ink.Quiet => t.muted,
+        Ink.Faint => t.dark_foreground,
+        Ink.OnAccent => t.background,
+        Ink.Accent => t.accent,
+        Ink.AccentSoft => om_mix(t.accent, t.background, 0.40),
+        Ink.Link => t.blue,
+        Ink.Ok => t.green,
+        Ink.Warn => t.yellow,
+        Ink.Danger => t.red,
+        Ink.Code { tok } => match tok {
+            Tok.Plain => t.foreground,
+            Tok.Keyword => t.magenta,
+            Tok.Type => t.yellow,
+            Tok.Literal => t.orange,
+            Tok.Str => t.green,
+            Tok.Comment => t.muted,
+        },
+    }
+    let a: f32 = if st is State.Disabled { 0.50 } else if st is State.Rest { 1.0 } else if st is State.Selected { 1.0 } else { 0.94 }
+    om_row(base, a)
+}
+
+pub fn OmarchyTheme.border_row(t: OmarchyTheme, b: Border, st: State) -> ColorRow {
+    match b {
+        Border.None => om_row(0, 0.0),
+        Border.Hairline => om_row(t.foreground, if st is State.Disabled { 0.05 } else { 0.10 }),
+        Border.Subtle => om_row(t.foreground, if st is State.Disabled { 0.09 } else { 0.17 }),
+        Border.Strong => om_row(t.foreground, if st is State.Disabled { 0.16 } else { 0.30 }),
+        Border.Focus => om_row(t.accent, 1.0),
+        Border.GlassRim => om_row(t.foreground, if st is State.Disabled { 0.06 } else { 0.12 }),
+    }
+}
+
+pub fn OmarchyTheme.control_row(t: OmarchyTheme, c: Control, st: State) -> ColorRow {
+    let boost: f32 = if st is State.Hover { 0.06 } else if st is State.Press { 0.10 } else if st is State.Selected { 0.04 } else { 0.0 }
+    let a: f32 = if st is State.Disabled { 0.35 } else { 1.0 }
+    match c {
+        Control.Subtle => om_row(t.accent, std.num.min(0.14 + boost, 1.0) * a),
+        Control.Tint => om_row(t.accent, std.num.min(0.22 + boost, 1.0) * a),
+        Control.TintRim => om_row(t.accent, std.num.min(0.46 + boost, 1.0) * a),
+        Control.Solid => {
+            let hex = if boost > 0.0 { om_mix(t.accent, t.foreground, boost) } else { t.accent }
+            om_row(hex, a)
+        }
+        Control.SolidRim => om_row(om_mix(t.accent, t.foreground, 0.20), a),
+        Control.Caret => om_row(t.accent, a),
+    }
+}
+
+pub fn OmarchyTheme.signal_row(t: OmarchyTheme, s: Signal, st: State) -> ColorRow {
+    let base = match s {
+        Signal.Ok => t.green,
+        Signal.Warn => t.yellow,
+        Signal.Danger => t.red,
+        Signal.Live => t.cyan,
+        Signal.Halo => t.accent,
+    }
+    let a: f32 = if st is State.Disabled { 0.45 } else if s is Signal.Halo { 0.24 } else { 1.0 }
+    om_row(base, a)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_unquote(v: str) -> str {
+    let s = std.text.trim(v)
+    if s.len() >= 2 && ((s.byte(0) == '"' && s.byte(s.len() - 1) == '"') || (s.byte(0) == '\'' && s.byte(s.len() - 1) == '\'')) {
+        s[1..s.len() - 1].clone()
+    } else {
+        // Strip a trailing inline comment from bare values.
+        match std.text.find_sub_in(s, 0, s.len(), " ") {
+            .Some(cut) => s[0..cut].clone()
+            .None => s.clone()
+        }
+    }
+}
+
+priv fn om_milli(v: str, fallback_milli: u32) -> u32 {
+    let u = om_unquote(v)
+    let parsed = (try std.num.parse_f64(u)).ok()
+    match parsed {
+        .Some(x) => (std.num.clamp(x.to_f32(), 0.0, 1.0) * 1000.0).round().to_u32()
+        .None => fallback_milli
+    }
+}
+
+priv fn om_shell_color(v: str, t: OmarchyTheme) -> Option<u32> {
+    let u = om_unquote(v)
+    if om_parse_hex(u) is .Some(hex) { return .Some(hex) }
+    if u == "foreground" || u == "text" { return .Some(t.foreground) }
+    if u == "background" { return .Some(t.background) }
+    if u == "accent" { return .Some(t.accent) }
+    if u == "urgent" { return .Some(t.red) }
+    if u == "muted" { return .Some(t.muted) }
+    .None
+}
+
+/// Apply the Omarchy shell's `[menu]` surface tokens (background, text, selected row) so the
+/// launcher reads the same colors and opacities as the Super+Space menu.
+pub fn OmarchyTheme.apply_shell(t: OmarchyTheme, raw: str) -> OmarchyTheme {
+    if raw.len() == 0 { return t }
+    let out = t
+    let section = ""
+    let sel_bg: u32 = 0
+    let got_sel_bg = false
+    for raw_line in std.text.split(raw, "\n") {
+        let line = std.text.trim(raw_line)
+        if line.len() == 0 || line.byte(0) == '#' { continue }
+        if line.byte(0) == '[' {
+            let close = match std.text.find_sub_in(line, 0, line.len(), "]") { .Some(i) => i, .None => line.len() }
+            section = line[1..close].clone()
+            continue
+        }
+        let parts = std.text.split(line, "=")
+        if parts.len() < 2 { continue }
+        let key = std.text.trim(parts[0])
+        let val = parts[1]
+        if section == "menu" {
+            if key == "background" {
+                if om_shell_color(val, t) is .Some(c) { out.background = c }
+            } else if key == "background-alpha" {
+                out.card_alpha_milli = om_milli(val, out.card_alpha_milli)
+            } else if key == "text" {
+                if om_shell_color(val, t) is .Some(c) {
+                    out.foreground = c
+                    out.bright_foreground = c
+                }
+            } else if key == "selected-text" {
+                if om_shell_color(val, t) is .Some(c) { out.accent = c }
+            } else if key == "selected-background" {
+                if om_shell_color(val, t) is .Some(c) { sel_bg = c; got_sel_bg = true }
+            } else if key == "selected-background-alpha" {
+                out.selected_alpha_milli = om_milli(val, out.selected_alpha_milli)
+            } else if key == "selected-border-alpha" {
+                out.selected_border_alpha_milli = om_milli(val, out.selected_border_alpha_milli)
+            }
+        }
+    }
+    if got_sel_bg { out.selection = om_mix(out.background, sel_bg, out.selected_alpha_milli.to_f32() / 1000.0) }
+    out
+}
+
+@budget(max_heap_allocs: 0)
+priv fn om_parse_hex(v: str) -> Option<u32> {
+    if v.len() != 7 || v.byte(0) != '#' { return .None }
+    let out: u64 = 0
+    for i: u64 in 1..7 {
+        let d = hex_nibble(v.byte(i)) ?? return .None
+        out = out * 16 + d.to_u64()
+    }
+    .Some(out.to_u32())
+}
+
+/// Parse an Omarchy `colors.toml`. Returns the inactive empty theme when required keys are missing.
+pub fn OmarchyTheme.parse(raw: str) -> OmarchyTheme {
+    if raw.len() == 0 { return OmarchyTheme.none() }
+    let t = OmarchyTheme { active: true }
+    let mode_set = false
+    let got_bg = false
+    let got_fg = false
+    let got_accent = false
+    for raw_line in std.text.split(raw, "\n") {
+        let line = std.text.trim(raw_line)
+        if line.len() == 0 || line.byte(0) == '#' || line.byte(0) == '[' { continue }
+        let parts = std.text.split(line, "=")
+        if parts.len() < 2 { continue }
+        let key = std.text.trim(parts[0])
+        let val = std.text.trim(parts[1])
+        if val.len() >= 2 && (val.byte(0) == '"' || val.byte(0) == '\'') {
+            let q = val.byte(0)
+            let inner = val[1..val.len()].clone()
+            match std.text.find_sub_in(inner, 0, inner.len(), if q == '"' { "\"" } else { "'" }) {
+                .Some(end) => val = inner[0..end].clone()
+                .None => val = inner
+            }
+        } else if val.len() > 0 {
+            if std.text.find_sub_in(val, 0, val.len(), " ") is .Some(cut) { val = val[0..cut].clone() }
+        }
+        let hex = om_parse_hex(val)
+        if key == "mode" {
+            if val == "light" { t.dark = false; mode_set = true }
+            else if val == "dark" { t.dark = true; mode_set = true }
+        } else if key == "theme_type" && !mode_set {
+            if val == "light" { t.dark = false } else if val == "dark" { t.dark = true }
+        } else if hex is .Some(hex_val) {
+            let hex = hex_val
+            if key == "accent" { t.accent = hex; got_accent = true }
+            else if key == "selection" { t.selection = hex }
+            else if key == "muted" { t.muted = hex }
+            else if key == "background" { t.background = hex; got_bg = true }
+            else if key == "dark_background" { t.dark_background = hex }
+            else if key == "darker_background" { t.darker_background = hex }
+            else if key == "lighter_background" { t.lighter_background = hex }
+            else if key == "foreground" { t.foreground = hex; got_fg = true }
+            else if key == "dark_foreground" { t.dark_foreground = hex }
+            else if key == "light_foreground" { t.light_foreground = hex }
+            else if key == "bright_foreground" { t.bright_foreground = hex }
+            else if key == "red" { t.red = hex }
+            else if key == "yellow" { t.yellow = hex }
+            else if key == "orange" { t.orange = hex }
+            else if key == "green" { t.green = hex }
+            else if key == "cyan" { t.cyan = hex }
+            else if key == "blue" { t.blue = hex }
+            else if key == "magenta" { t.magenta = hex }
+            else if key == "brown" { t.brown = hex }
+        }
+    }
+    if !got_bg || !got_fg { return OmarchyTheme.none() }
+    if !got_accent { t.accent = t.blue }
+    t
+}

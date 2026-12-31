@@ -1,0 +1,407 @@
+/// Browser-prefixed web search: typing `firefox: query`, `chrome: query`, `brave: query` (and the
+/// other installed browsers) turns everything after the first colon into a search opened in that
+/// browser. Browsers are discovered from the scanned application catalog, so no configuration is
+/// needed and every browser-typed query just needs one URL launch.
+namespace switchblade
+
+/// Fallback search engine used when neither the Web Search setting nor the `g` quicklink supplies one.
+pub const BROWSER_SEARCH_URL: str = "https://www.google.com/search?q={query}"
+
+/// True for an HTTP(S) search URL template that contains `{query}`.
+pub fn browser_search_template_valid(raw: str) -> bool {
+    let t = std.text.trim(raw)
+    if t.len() == 0 || !std.text.contains(t, "{query}") { return false }
+    let low = std.text.lower(t)
+    low.starts_with("http://") || low.starts_with("https://")
+}
+
+/// Template for browser-prefixed searches: the explicit Settings › Search › Web Search URL when
+/// set, else the editable `g` quicklink's URL, else Google.
+pub fn browser_search_url(links: Vec<Quicklink>, custom_url: str) -> str {
+    let custom = std.text.trim(custom_url)
+    if browser_search_template_valid(custom) { return custom.clone() }
+    let idx = quicklink_find_idx(links, "g") ?? return BROWSER_SEARCH_URL
+    let ql = links[idx]
+    if quicklink_takes_query(ql) && quicklink_is_http_url(ql.url) { ql.url.clone() } else { BROWSER_SEARCH_URL }
+}
+
+/// Human label for a search URL template: `duckduckgo.com`, `google.com`, etc.
+pub fn browser_search_template_host(raw: str) -> str {
+    let t = std.text.trim(raw)
+    let low = std.text.lower(t)
+    let start: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { 0 }
+    let end: u64 = loop (i: u64 = start) {
+        if i >= t.len() { break t.len() }
+        let b = t.byte(i)
+        if b == '/' || b == '?' || b == '#' { break i }
+        continue(i + 1)
+    }
+    let host = t[start..end].clone()
+    if host.len() == 0 { return "Custom" }
+    let lower_host = std.text.lower(host)
+    if lower_host.starts_with("www.") { host[4..host.len()].clone() } else { host }
+}
+
+/// Settings row/summary label for the effective browser search engine.
+pub fn browser_search_label(links: Vec<Quicklink>, custom_url: str) -> str {
+    let host = browser_search_template_host(browser_search_url(links, custom_url.clone()))
+    if host.len() == 0 { "Custom".clone() } else { host }
+}
+
+pub struct BrowserSearchHit {
+    pub keyword: str = ""
+    pub name: str = ""
+    pub app: str = ""
+    pub query: str = ""
+}
+
+priv struct BrowserEntry {
+    pub keyword: str = ""
+    pub name: str = ""
+    pub app: str = ""
+    pub family: str = ""
+    pub bundle_l: str = ""
+    pub title_l: str = ""
+}
+
+/// Lowercase slug: ASCII alphanumerics kept, runs of anything else become a single `-`.
+priv fn browser_slug(raw: str) -> str {
+    if raw.len() == 0 { return "" }
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let dash = false
+    for i: u64 in 0..raw.len() {
+        let low = std.text.ascii_lower(raw.byte(i))
+        if std.text.is_ascii_alnum(low) {
+            out.push_byte(low)
+            dash = false
+        } else if !dash && out.len() > 0 {
+            out.push_byte('-')
+            dash = true
+        }
+    }
+    let s = bytes_into_str(out)
+    let lo: u64 = 0
+    while lo < s.len() && s.byte(lo) == '-' { lo = lo + 1 }
+    let hi: u64 = s.len()
+    while hi > lo && s.byte(hi - 1) == '-' { hi = hi - 1 }
+    s[lo..hi].clone()
+}
+
+/// Browser family for one catalog app, or "" when it is not a known browser. Title and desktop-id
+/// matches are exact/prefix-shaped so Chrome PWAs and companion tools do not become browsers.
+priv fn browser_family(title_l: str, bundle_l: str) -> str {
+    if title_l.len() == 0 && bundle_l.len() == 0 { return "" }
+    if std.text.contains(title_l, "remote desktop") || std.text.contains(bundle_l, "remote-desktop")
+        || std.text.contains(bundle_l, "chromedriver") {
+        return ""
+    }
+    if bundle_l.starts_with("librewolf") || title_l.starts_with("librewolf ") || title_l == "librewolf" {
+        return "librewolf"
+    }
+    if bundle_l.starts_with("waterfox") || title_l.starts_with("waterfox ") || title_l == "waterfox" {
+        return "waterfox"
+    }
+    if bundle_l.starts_with("mullvad") || title_l == "mullvad browser" || title_l.starts_with("mullvad browser ") {
+        return "mullvad"
+    }
+    if bundle_l.starts_with("tor-browser") || bundle_l.starts_with("torbrowser")
+        || title_l == "tor browser" || title_l.starts_with("tor browser ") {
+        return "tor"
+    }
+    if bundle_l == "zen" || bundle_l.starts_with("zen-") || bundle_l.contains("zen_browser")
+        || bundle_l.contains("zen-browser") || title_l == "zen browser" || title_l.starts_with("zen browser ") {
+        return "zen"
+    }
+    if bundle_l.starts_with("floorp") || title_l == "floorp" || title_l.starts_with("floorp ") {
+        return "floorp"
+    }
+    if bundle_l == "firefox" || bundle_l.starts_with("firefox-")
+        || title_l == "firefox" || title_l.starts_with("firefox ") {
+        return "firefox"
+    }
+    if bundle_l == "brave" || bundle_l.starts_with("brave") || bundle_l.starts_with("com.brave")
+        || title_l == "brave" || title_l == "brave browser" || title_l.starts_with("brave ") {
+        return "brave"
+    }
+    if bundle_l.starts_with("vivaldi") || title_l == "vivaldi" || title_l.starts_with("vivaldi ") {
+        return "vivaldi"
+    }
+    if bundle_l.starts_with("opera") || bundle_l.starts_with("com.opera")
+        || title_l == "opera" || title_l.starts_with("opera ") {
+        return "opera"
+    }
+    if bundle_l.starts_with("microsoft-edge") || bundle_l == "msedge" || bundle_l.starts_with("com.microsoft.edge")
+        || title_l == "microsoft edge" || title_l.starts_with("microsoft edge ") {
+        return "edge"
+    }
+    if bundle_l == "chromium" || bundle_l == "chromium-browser" || bundle_l.starts_with("ungoogled-chromium")
+        || title_l == "chromium" || title_l.starts_with("chromium ") || title_l.starts_with("ungoogled chromium") {
+        return "chromium"
+    }
+    if bundle_l == "google-chrome" || bundle_l == "google-chrome-stable" || bundle_l == "google-chrome-beta"
+        || bundle_l == "google-chrome-unstable" || bundle_l == "chrome" || bundle_l == "com.google.chrome"
+        || title_l == "google chrome" || title_l.starts_with("google chrome ") || title_l == "chrome" {
+        return "chrome"
+    }
+    if bundle_l == "org.gnome.epiphany" || bundle_l.starts_with("epiphany")
+        || title_l == "gnome web" || title_l == "epiphany" {
+        return "epiphany"
+    }
+    if bundle_l.starts_with("org.kde.falkon") || bundle_l.starts_with("falkon")
+        || title_l == "falkon" || title_l.starts_with("falkon ") {
+        return "falkon"
+    }
+    if bundle_l.starts_with("midori") || title_l == "midori" || title_l.starts_with("midori ") {
+        return "midori"
+    }
+    if bundle_l.starts_with("org.qutebrowser") || bundle_l.starts_with("qutebrowser")
+        || title_l == "qutebrowser" || title_l.starts_with("qutebrowser ") {
+        return "qutebrowser"
+    }
+    if bundle_l.starts_with("nyxt") || title_l == "nyxt" || title_l.starts_with("nyxt ") {
+        return "nyxt"
+    }
+    if bundle_l == "safari" || title_l == "safari" { return "safari" }
+    ""
+}
+
+/// True when this app is the plain/main browser of its family and should own the bare family
+/// keyword (`firefox`, `chrome`, `brave`, …). Variants keep their own `firefox-nightly` keyword.
+priv fn browser_is_primary(family: str, title_l: str, bundle_l: str) -> bool {
+    match family {
+        "firefox" => title_l == "firefox" || bundle_l == "firefox"
+        "chrome" => title_l == "google chrome" || bundle_l == "google-chrome" || bundle_l == "google-chrome-stable" || bundle_l == "chrome"
+        "chromium" => title_l == "chromium" || bundle_l == "chromium" || bundle_l == "chromium-browser"
+        "brave" => title_l == "brave" || title_l == "brave browser" || bundle_l == "brave" || bundle_l == "brave-browser"
+        "edge" => title_l == "microsoft edge" || bundle_l == "microsoft-edge"
+        "vivaldi" => title_l == "vivaldi" || bundle_l == "vivaldi"
+        "opera" => title_l == "opera" || bundle_l == "opera"
+        "zen" => title_l == "zen browser" || bundle_l == "zen" || bundle_l == "zen-browser"
+        "librewolf" => title_l == "librewolf" || bundle_l == "librewolf"
+        "waterfox" => title_l == "waterfox" || bundle_l == "waterfox"
+        "floorp" => title_l == "floorp" || bundle_l == "floorp"
+        "mullvad" => title_l == "mullvad browser" || bundle_l == "mullvad-browser"
+        "tor" => title_l == "tor browser" || bundle_l == "tor-browser"
+        "epiphany" => title_l == "gnome web" || title_l == "epiphany" || bundle_l == "org.gnome.epiphany"
+        "falkon" => title_l == "falkon" || bundle_l == "org.kde.falkon"
+        "midori" => title_l == "midori" || bundle_l == "midori"
+        "qutebrowser" => title_l == "qutebrowser" || bundle_l == "qutebrowser"
+        "nyxt" => title_l == "nyxt" || bundle_l == "nyxt"
+        "safari" => title_l == "safari" || bundle_l == "safari"
+        _ => false
+    }
+}
+
+/// True when slot `i` is the browser that owns its family's bare keyword: the plain browser when
+/// present, otherwise the first installed variant of that family.
+priv fn browser_is_primary_slot(raw: Vec<BrowserEntry>, i: u64) -> bool {
+    let fam = raw[i].family
+    let first: u64 = raw.len()
+    for j: u64 in 0..raw.len() {
+        if raw[j].family != fam { continue }
+        if first == raw.len() { first = j }
+        if browser_is_primary(fam, raw[j].title_l, raw[j].bundle_l) { return i == j }
+    }
+    i == first
+}
+
+priv fn browser_keyword_taken(entries: Vec<BrowserEntry>, keyword: str) -> bool {
+    for e in entries {
+        if e.keyword == keyword { return true }
+    }
+    false
+}
+
+/// Extra short aliases for families whose common name is not the family keyword.
+priv fn browser_family_alias(family: str, prefix: str) -> bool {
+    match family {
+        "firefox" => prefix == "ff"
+        "edge" => prefix == "msedge"
+        "epiphany" => prefix == "gnome-web"
+        "tor" => prefix == "tor-browser"
+        _ => false
+    }
+}
+
+priv fn browser_entry_matches_prefix(e: BrowserEntry, prefix: str) -> bool {
+    if prefix.len() == 0 { return false }
+    if prefix == e.keyword || prefix == e.bundle_l { return true }
+    if prefix == browser_slug(e.title_l) { return true }
+    if e.keyword == e.family && browser_family_alias(e.family, prefix) { return true }
+    false
+}
+
+/// Every installed browser discovered from the application catalog, deduplicated by family+title.
+pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
+    let raw: Vec<BrowserEntry> = []
+    for a in cat.apps {
+        let title_l = a.title_lower.clone()
+        let bundle_l = std.text.lower(a.bundle_id)
+        let fam = browser_family(title_l, bundle_l)
+        if fam.len() == 0 || a.path.len() == 0 { continue }
+        let i: u64 = 0
+        let dup = false
+        while i < raw.len() {
+            if raw[i].family == fam && raw[i].title_l == title_l {
+                if bundle_l.len() < raw[i].bundle_l.len() {
+                    let old = raw[i].clone()
+                    raw[i] = BrowserEntry {
+                        name: a.title.clone(),
+                        app: a.path.clone(),
+                        bundle_l: bundle_l.clone(),
+                        ..old
+                    }
+                }
+                dup = true
+                break ()
+            }
+            i = i + 1
+        }
+        if !dup {
+            raw.push(BrowserEntry { name: a.title.clone(), app: a.path.clone(), family: fam, bundle_l, title_l })
+        }
+    }
+    let out: Vec<BrowserEntry> = []
+    for i: u64 in 0..raw.len() {
+        let e = raw[i].clone()
+        let kw = if browser_is_primary_slot(raw, i) {
+            e.family.clone()
+        } else {
+            let s = browser_slug(e.title_l)
+            if s.len() > 0 && !browser_keyword_taken(out, s) {
+                s
+            } else {
+                let b = browser_slug(e.bundle_l)
+                if b.len() > 0 && !browser_keyword_taken(out, b) { b } else { "" }
+            }
+        }
+        if kw.len() == 0 { continue }
+        out.push(BrowserEntry { keyword: kw, ..e })
+    }
+    out
+}
+
+/// `<browser>: <query>` for an installed browser alias. Everything after the first colon is the
+/// search text; an empty query or an unknown prefix returns None so normal search takes over.
+pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<BrowserSearchHit> {
+    let q = std.text.trim(raw_query)
+    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
+    let colon: u64 = q.len()
+    for i: u64 in 0..q.len() {
+        if q.byte(i) == ':' { colon = i; break () }
+    }
+    if colon == 0 || colon >= q.len() { return .None }
+    for i: u64 in 0..colon {
+        let b = q.byte(i)
+        if b == ' ' || b == '\t' { return .None }
+    }
+    let arg = std.text.trim(q[colon + 1..q.len()])
+    if arg.len() == 0 { return .None }
+    let prefix = std.text.lower(q[0..colon])
+    for e in browser_entries(cat) {
+        if browser_entry_matches_prefix(e, prefix) {
+            return .Some(BrowserSearchHit { keyword: e.keyword.clone(), name: e.name.clone(), app: e.app.clone(), query: arg.clone() })
+        }
+    }
+    .None
+}
+
+/// Root row for a browser search: an inline Quicklink-styled row pinned above Results.
+pub fn row_from_browser_search(hit: BrowserSearchHit, links: Vec<Quicklink>, custom_url: str) -> DisplayRow {
+    let link = Quicklink {
+        id: QuicklinkId { raw: 0 },
+        keyword: hit.keyword.clone(),
+        keyword_lower: std.text.lower(hit.keyword),
+        name: hit.name.clone(),
+        name_lower: std.text.lower(hit.name),
+        url: browser_search_url(links, custom_url),
+        symbol: "globe",
+        app: hit.app.clone(),
+    }
+    let m = quicklink_match_query(link, hit.query, false)
+    let row = row_from_quicklink_match(m, 7)
+    DisplayRow {
+        quicklink_browser: hit.app.clone(),
+        kind_label: "Browser",
+        sf_symbol: "globe",
+        ..row
+    }
+}
+
+/// True for a Root row produced by [[row_from_browser_search]].
+pub fn row_is_browser_search(row: DisplayRow) -> bool {
+    row.kind is DisplayRowKind.Quicklink && row.quicklink_browser.len() > 0
+}
+
+/// Prefix test for Tab completion: ASCII case-insensitive `low_q` at the start of `target`.
+priv fn browser_completion_prefix(low_q: str, target: str) -> bool {
+    if low_q.len() == 0 || low_q.len() > target.len() { return false }
+    for i: u64 in 0..low_q.len() {
+        if low_q.byte(i) != std.text.ascii_lower(target.byte(i)) { return false }
+    }
+    true
+}
+
+/// `browser: ` completion for a selected browser App row when the query is still a prefix of the
+/// browser's keyword, title, or desktop id. Empty for every other row or query.
+pub fn browser_app_completion(cat: CatalogIndex, row: DisplayRow, raw_query: str) -> Option<str> {
+    if !(row.kind is DisplayRowKind.App) || row.app_lifecycle is .Some { return .None }
+    let q = std.text.trim(raw_query)
+    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
+    let app_idx = row.app_idx.to_u64()
+    let app: Option<AppRecord> = if app_idx < cat.apps.len()
+        && (cat.apps[app_idx].uri_key == row.uri_key || cat.apps[app_idx].path == row.copy_text) {
+        .Some(cat.apps[app_idx].clone())
+    } else {
+        for a in cat.apps {
+            if (row.uri_key.len() > 0 && a.uri_key == row.uri_key)
+                || (row.copy_text.len() > 0 && a.path == row.copy_text) {
+                break .Some(a.clone())
+            }
+        } else { .None }
+    }
+    let a = app ?? return .None
+    let fam = browser_family(a.title_lower, std.text.lower(a.bundle_id))
+    if fam.len() == 0 { return .None }
+    let entries = browser_entries(cat)
+    let keyword: str = for e in entries {
+        if e.family == fam { break e.keyword.clone() }
+    } else { "" }
+    if keyword.len() == 0 { return .None }
+    let q_low = std.text.lower(q)
+    let bundle_l = std.text.lower(a.bundle_id)
+    let matches = browser_completion_prefix(q_low, keyword)
+        || browser_completion_prefix(q_low, a.title_lower)
+        || browser_completion_prefix(q_low, bundle_l)
+    if !matches { return .None }
+    .Some("${keyword}: ")
+}
+
+/// Ghost suffix shown after `query` when Tab will complete `completion` (e.g. `fox: ` for `fire`).
+pub fn browser_completion_ghost(query: str, completion: str) -> str {
+    if query.len() == 0 || completion.len() == 0 { return "" }
+    if completion.len() <= query.len() || !browser_completion_prefix(std.text.lower(query), completion) {
+        return ""
+    }
+    completion[query.len()..completion.len()].clone()
+}
+
+/// Ephemeral quicklink carrying the browser search template and target app, for validation and
+/// `gio launch`/`gtk-launch`/`open -a` execution without touching `quicklinks.tsv`.
+pub fn browser_search_row_quicklink(row: DisplayRow, links: Vec<Quicklink>, custom_url: str) -> Quicklink {
+    let kw = if row.quicklink_key.starts_with("ql:") {
+        row.quicklink_key[3..row.quicklink_key.len()].clone()
+    } else {
+        row.quicklink_key.clone()
+    }
+    Quicklink {
+        id: QuicklinkId { raw: 0 },
+        keyword: kw.clone(),
+        keyword_lower: std.text.lower(kw),
+        name: row.subtitle.clone(),
+        name_lower: std.text.lower(row.subtitle),
+        url: browser_search_url(links, custom_url),
+        symbol: row.sf_symbol.clone(),
+        app: row.quicklink_browser.clone(),
+    }
+}

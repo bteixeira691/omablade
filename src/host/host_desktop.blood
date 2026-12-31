@@ -137,8 +137,12 @@ priv fn host_open_app_url(path: str) needs { Apps, std.sys.Fs } {
 /// Only the explicit `RowActionKind.RunAsAdmin` action calls this; `app_url_path_allowed` and
 /// `open_url_allowed` continue to reject `switchblade-runas:` for all other callers.
 priv fn host_open_app_runas_ok(path: str) -> bool needs { Apps, std.sys.Fs } {
-    if !std.os.windows() || !is_win_runas_target(path) { return false }
-    if !(std.sys.Fs.exists(path) ?? false) { return false }
+    if !std.os.windows() { return false }
+    if is_win_runas_target(path) {
+        if !(std.sys.Fs.exists(path) ?? false) { return false }
+    } else if !is_win_appsfolder_runas_spec(path) {
+        return false
+    }
     Apps.open_url("switchblade-runas:$path")
 }
 
@@ -325,9 +329,14 @@ priv fn open_in_terminal(path: str) -> bool needs { Shell } {
     Shell.open_in_terminal(path)
 }
 
-/// True when `url` uses a safe web or desktop meeting scheme Switchblade may open directly.
+/// Exclusive byte cap enforced by `switchblade_mac_open_url` on macOS, Windows, and Linux (max 4095 bytes).
+priv const OPEN_URL_MAX_BYTES: u64 = 4096
+
+/// True when `url` uses a safe web or desktop meeting scheme Switchblade may open directly
+/// and fits within `OPEN_URL_MAX_BYTES`.
 priv fn open_url_allowed(url: str) -> bool {
     let trimmed = std.text.trim(url)
+    if trimmed.len() == 0 || trimmed.len() >= OPEN_URL_MAX_BYTES { return false }
     let low = std.text.lower(trimmed)
     if low.starts_with("opencode://session/") { return oc_sid_is_valid(trimmed[19..trimmed.len()]) }
     if std.os.windows() && low.starts_with("ms-settings:") { return windows_settings_url_allowed(low) }
@@ -443,8 +452,8 @@ priv fn host_write_clipboard_as(host: HostHandle, text: str, kind: ClipboardWrit
     Clipboard.write_text(host, text, kind)
 }
 
-priv fn host_write_clipboard(host: HostHandle, text: str) needs { Clipboard } {
-    let _ = host_write_clipboard_as(host, text, ClipboardWriteKind.Standard)
+priv fn host_write_clipboard(host: HostHandle, text: str) -> bool needs { Clipboard } {
+    host_write_clipboard_as(host, text, ClipboardWriteKind.Standard)
 }
 
 priv fn host_clipboard_sync(host: HostHandle) needs { Clipboard } {

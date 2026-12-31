@@ -13,6 +13,8 @@ priv fn app_suspend_custom_hotkeys(host: HostHandle) needs { Input } {
 
 priv fn app_hotkey_missing(st: LauncherState, key: str) -> bool {
     if key.starts_with("ext:") { return st.catalog.exts.find_id(key) is .None }
+    if key.starts_with("ql:") { return quicklink_find_idx(st.catalog.quicklinks, key[3..key.len()]) is .None }
+    if key.starts_with("snip:") { return !snippet_has_key(st.catalog.snippets, key) }
     for k in st.catalog.missing_hotkey_apps { if k == key { return true } }
     false
 }
@@ -64,7 +66,9 @@ priv fn app_sync_custom_hotkeys(st: LauncherState, host: HostHandle) -> Vec<str>
     for i: u64 in 0..st.overrides.hotkeys.len() {
         let hk = st.overrides.hotkeys[i]
         if !app_hotkey_enabled(st, hk.key) { continue }
-        if i >= HOTKEY_CUSTOM_MAX || !host_register_hotkey(host, hk.mac_keycode.to_u64(), hk.mods, HOTKEY_CUSTOM_BASE + i) {
+        let bad_dt = hk.mac_keycode == SUMMON_KEY_DOUBLE_TAP.to_u32() && !summon_double_tap_supported(st.platform, hk.mods)
+        let reg_mods = hotkey_register_mods(st.platform, hk.mac_keycode, hk.mods, hk.force_override)
+        if i >= HOTKEY_CUSTOM_MAX || bad_dt || hotkey_os_reserved(st.platform, hk.mac_keycode, hk.mods) || !host_register_hotkey(host, hk.mac_keycode.to_u64(), reg_mods, HOTKEY_CUSTOM_BASE + i) {
             failed.push(hk.key.clone())
         }
     }
@@ -90,6 +94,7 @@ priv fn system_action_view(act: SystemAction) -> Option<ViewMode> {
         SystemAction.OpenContacts => Option<ViewMode>.Some(ViewMode.Contacts)
         SystemAction.OpenSystemMonitor => Option<ViewMode>.Some(ViewMode.SystemMonitor)
         SystemAction.OpenTranslator => Option<ViewMode>.Some(ViewMode.Translate)
+        SystemAction.OpenScratchpad => Option<ViewMode>.Some(ViewMode.Scratchpad)
         SystemAction.OpenGif => Option<ViewMode>.Some(ViewMode.Gif)
         SystemAction.OpenWidgets => Option<ViewMode>.Some(ViewMode.Widgets)
         SystemAction.OpenChat => Option<ViewMode>.Some(ViewMode.Chat)
@@ -97,12 +102,12 @@ priv fn system_action_view(act: SystemAction) -> Option<ViewMode> {
         SystemAction.OpenBluetooth => Option<ViewMode>.Some(ViewMode.Bluetooth)
         SystemAction.OpenSnippets | SystemAction.CreateSnippet => Option<ViewMode>.Some(ViewMode.Snippets)
         SystemAction.EditQuicklinks | SystemAction.SaveCurrentPage => Option<ViewMode>.Some(ViewMode.Quicklinks)
-        SystemAction.ImportLauncher | SystemAction.CreateEvent => Option<ViewMode>.Some(ViewMode.Root)
+        SystemAction.ImportLauncher | SystemAction.CreateEvent | SystemAction.OpenWhatsNew => Option<ViewMode>.Some(ViewMode.Root)
         SystemAction.OpenSettings | SystemAction.EditAiModel => Option<ViewMode>.Some(ViewMode.Settings)
         SystemAction.OpenAppIconStudio => Option<ViewMode>.Some(ViewMode.AppIcon)
         SystemAction.OpenOnboarding => Option<ViewMode>.Some(ViewMode.Onboarding)
         SystemAction.EmptyTrash | SystemAction.SearchFiles | SystemAction.SearchScreenshots | SystemAction.OpenGlassSettings | SystemAction.ReindexFiles | SystemAction.ReloadApps | SystemAction.ResetAllRanking | SystemAction.UnhideItems | SystemAction.ReloadScripts | SystemAction.Restart | SystemAction.ShutDown | SystemAction.LogOut => Option<ViewMode>.Some(ViewMode.Root)
-        SystemAction.PickColor | SystemAction.SleepDisplays | SystemAction.LockScreen | SystemAction.StartScreenSaver | SystemAction.ToggleDarkMode | SystemAction.AudioToggleMute | SystemAction.AudioVolumeUp | SystemAction.AudioVolumeDown | SystemAction.AudioNextOutput | SystemAction.AudioNextInput | SystemAction.ScreenOcr | SystemAction.OpenScriptsFolder | SystemAction.ToggleSummonHotkey | SystemAction.RestoreSpotlightHotkey | SystemAction.ToggleDockIcon | SystemAction.ToggleMenuBarIcon | SystemAction.ResetWindowPosition | SystemAction.JoinNextMeeting | SystemAction.MediaPlayPause | SystemAction.MediaNext | SystemAction.MediaPrev | SystemAction.MediaCopyTrack | SystemAction.CopyLatestDownload | SystemAction.OpenLatestDownload | SystemAction.CheckUpdates | SystemAction.InstallUpdate | SystemAction.Confetti | SystemAction.SendFeedback | SystemAction.QuitSwitchblade | SystemAction.Sleep | SystemAction.EjectAllDisks | SystemAction.ToggleMicMute | SystemAction.KeepAwake | SystemAction.ToggleHiddenFiles | SystemAction.ShowDesktop | SystemAction.HideOtherApps | SystemAction.UnhideAllApps | SystemAction.RestartFrontmostApp | SystemAction.DismissNotifications | SystemAction.OpenTrash | SystemAction.WindowLeftHalf | SystemAction.WindowRightHalf | SystemAction.WindowTopHalf | SystemAction.WindowBottomHalf | SystemAction.WindowFirstThird | SystemAction.WindowCenterThird | SystemAction.WindowLastThird | SystemAction.WindowFirstTwoThirds | SystemAction.WindowLastTwoThirds | SystemAction.WindowTopLeftQuarter | SystemAction.WindowTopRightQuarter | SystemAction.WindowBottomLeftQuarter | SystemAction.WindowBottomRightQuarter | SystemAction.WindowMaximize | SystemAction.WindowAlmostMaximize | SystemAction.WindowMaximizeWidth | SystemAction.WindowMaximizeHeight | SystemAction.WindowCenter | SystemAction.WindowReasonableSize | SystemAction.WindowRestore | SystemAction.WindowNextDisplay | SystemAction.WindowPreviousDisplay | SystemAction.WindowMakeLarger | SystemAction.WindowMakeSmaller | SystemAction.WindowMoveUp | SystemAction.WindowMoveDown | SystemAction.WindowMoveLeft | SystemAction.WindowMoveRight | SystemAction.WindowCenterHalf | SystemAction.WindowCenterThreeFourths | SystemAction.WindowTopCenterSixth | SystemAction.WindowMoveToLeftEdge | SystemAction.WindowMoveToRightEdge | SystemAction.WindowMoveToTopEdge | SystemAction.WindowMoveToBottomEdge | SystemAction.WindowToggleFullscreen => Option<ViewMode>.None
+        SystemAction.PickColor | SystemAction.SleepDisplays | SystemAction.LockScreen | SystemAction.StartScreenSaver | SystemAction.ToggleDarkMode | SystemAction.AudioToggleMute | SystemAction.AudioVolumeUp | SystemAction.AudioVolumeDown | SystemAction.AudioNextOutput | SystemAction.AudioNextInput | SystemAction.ScreenOcr | SystemAction.OpenScriptsFolder | SystemAction.ToggleSummonHotkey | SystemAction.RestoreSpotlightHotkey | SystemAction.ToggleDockIcon | SystemAction.ToggleMenuBarIcon | SystemAction.ResetWindowPosition | SystemAction.JoinNextMeeting | SystemAction.MediaPlayPause | SystemAction.MediaNext | SystemAction.MediaPrev | SystemAction.MediaCopyTrack | SystemAction.CopyLatestDownload | SystemAction.OpenLatestDownload | SystemAction.CheckUpdates | SystemAction.InstallUpdate | SystemAction.Confetti | SystemAction.SendFeedback | SystemAction.QuitSwitchblade | SystemAction.Sleep | SystemAction.EjectAllDisks | SystemAction.ToggleMicMute | SystemAction.KeepAwake | SystemAction.ToggleHiddenFiles | SystemAction.ShowDesktop | SystemAction.HideOtherApps | SystemAction.UnhideAllApps | SystemAction.QuitFrontmostApp | SystemAction.RestartFrontmostApp | SystemAction.DismissNotifications | SystemAction.OpenTrash | SystemAction.WindowLeftHalf | SystemAction.WindowRightHalf | SystemAction.WindowTopHalf | SystemAction.WindowBottomHalf | SystemAction.WindowFirstThird | SystemAction.WindowCenterThird | SystemAction.WindowLastThird | SystemAction.WindowFirstTwoThirds | SystemAction.WindowLastTwoThirds | SystemAction.WindowTopLeftQuarter | SystemAction.WindowTopRightQuarter | SystemAction.WindowBottomLeftQuarter | SystemAction.WindowBottomRightQuarter | SystemAction.WindowMaximize | SystemAction.WindowAlmostMaximize | SystemAction.WindowMaximizeWidth | SystemAction.WindowMaximizeHeight | SystemAction.WindowCenter | SystemAction.WindowReasonableSize | SystemAction.WindowRestore | SystemAction.WindowNextDisplay | SystemAction.WindowPreviousDisplay | SystemAction.WindowDisplayBelow | SystemAction.WindowMakeLarger | SystemAction.WindowMakeSmaller | SystemAction.WindowMoveUp | SystemAction.WindowMoveDown | SystemAction.WindowMoveLeft | SystemAction.WindowMoveRight | SystemAction.WindowCenterHalf | SystemAction.WindowFirstThreeFourths | SystemAction.WindowCenterThreeFourths | SystemAction.WindowLastThreeFourths | SystemAction.WindowTopCenterSixth | SystemAction.WindowMoveToLeftEdge | SystemAction.WindowMoveToRightEdge | SystemAction.WindowMoveToTopEdge | SystemAction.WindowMoveToBottomEdge | SystemAction.WindowToggleFullscreen => Option<ViewMode>.None
     }
 }
 
@@ -119,6 +124,7 @@ priv fn hotkey_root_scope_active(st: LauncherState, act: SystemAction) -> bool {
 /// command; pressing a view's shortcut again while that view shows hides Switchblade.
 priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, slot: u64, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
     if slot < st.overrides.hotkeys.len() {
+        st.live.plugin.pending_launch = .None
         let key = st.overrides.hotkeys[slot].key.clone()
         if key.starts_with("app:") {
             // The app can disappear in the interval before its catalog notification.
@@ -138,6 +144,8 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
             host_open_app_url(path)
         } else if key.starts_with("snip:") || key.starts_with("script:") {
             app_run_item_hotkey(mut st, mut vs, host, key, now_ns)
+        } else if key.starts_with("ql:") {
+            app_run_quicklink_hotkey(mut st, mut vs, host, key, now_ns)
         } else if key.starts_with("ext:") {
             let was_standalone = !st.visible || st.panel.opened_via_hotkey
             app_run_ext_hotkey(mut st, mut vs, host, key, now_ns)
@@ -199,7 +207,7 @@ priv fn hotkey_item_title(cmds: Vec<SystemCmd>, key: str) -> str {
 /// The footer icon for item `key`: the selected Root row's own icon when it is that item, an app's
 /// bundle, or a command's symbol; `keyboard` otherwise.
 priv fn hotkey_item_icon(st: LauncherState, key: str) -> (str, str) {
-    if key.starts_with("ext:") || audio_is_cmd_slug(key) {
+    if key.starts_with("ext:") || key.starts_with("ql:") || audio_is_cmd_slug(key) {
         let (_, path, symbol) = hotkey_row_label(st, key)
         return (path, symbol)
     }
@@ -220,15 +228,15 @@ priv fn hotkey_item_icon(st: LauncherState, key: str) -> (str, str) {
 /// current selection's actions (Esc goes back to them). Every view opens the same sub-view; the
 /// user's hotkeys stay unregistered while it listens.
 priv fn app_open_hotkey_recorder(mut st: LauncherState, host: HostHandle, key: str, title: str) needs { AppServices, std.sys.Clock } {
-    let existing = match OverrideStore.get_hotkey(st.overrides, key) {
-        .Some(hk) => hk.label.clone()
-        .None => ""
+    let (existing, shown_existing) = match OverrideStore.get_hotkey(st.overrides, key) {
+        .Some(hk) => (hk.label.clone(), app_custom_hotkey_display_label(st, hk))
+        .None => ("", "")
     }
     let (icon_path, symbol) = hotkey_item_icon(st, key)
     app_open_actions(mut st, host)
     if !st.overlay.actions.open { ActionsMenuState.open_with(mut st.overlay.actions, []) }
     st.overlay.actions.rec = HotkeyRecorderState.for_item(HotkeyRecorderTarget { key: key.clone(), title: title.clone(), existing: existing.clone(), icon_path: icon_path.clone(), symbol: symbol.clone() })
-    st.overlay.actions.rec.existing = app_hotkey_label(st, existing)
+    st.overlay.actions.rec.existing = shown_existing
     app_suspend_custom_hotkeys(host)
     host_hotkey_recorder(host, true)
     st.dirty = true
@@ -261,6 +269,7 @@ priv fn app_resume_hotkeys_after_recorder(mut st: LauncherState, host: HostHandl
 /// Close whichever card shows.
 priv fn app_close_card(mut st: LauncherState) {
     if st.overlay.card is PanelCard.OpenWith { .. } { OpenWithState.close(mut st.overlay.open_with) }
+    if st.overlay.card is PanelCard.FilePreview { st.overlay.file_preview = FilePreviewState {} }
     st.overlay.card = PanelCard.None
     st.dirty = true
 }
@@ -288,7 +297,7 @@ priv fn app_recorder_close(mut st: LauncherState, host: HostHandle) needs { Inpu
 /// Save shortcut and alias changes with the private atomic writer so even
 /// a failed write leaves the restart state intact.
 priv fn app_save_bindings(st: LauncherState) -> bool needs { Store, std.sys.Fs } {
-    !st.is_live() || (st.home.len() > 0 && !(host_read_config(st.home, "overrides.tsv") is ConfigRead.Failed) &&
+    !st.is_live() || (!st.overrides.read_failed && st.home.len() > 0 && !(host_read_config(st.home, "overrides.tsv") is ConfigRead.Failed) &&
         host_write_private_config(st.home, "overrides.tsv", OverrideStore.encode_tsv(st.overrides)))
 }
 
@@ -329,6 +338,7 @@ priv fn app_clear_hotkey(mut st: LauncherState, mut vs: LauncherViewState, host:
 
 priv fn app_set_recorder_note(mut st: LauncherState, msg: str) {
     st.overlay.actions.rec.pending = .None
+    st.overlay.actions.rec.pending_label = ""
     st.overlay.actions.rec.before = []
     st.overlay.actions.rec.note = msg.clone()
     st.overlay.actions.rec.held = ""
@@ -364,28 +374,41 @@ priv fn app_recorder_mods(mut st: LauncherState, mods: u32) {
     }
 }
 
+priv fn app_recorder_mods_event(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    app_recorder_mods(mut st, mods)
+    let dt_mod = RecorderDoubleTap.on_mods(mut st.overlay.actions.rec.dt, st.platform, mods, now_ns)
+    if dt_mod != 0 {
+        app_recorder_bind(mut st, mut vs, host, SUMMON_KEY_DOUBLE_TAP.to_u32(), dt_mod, summon_double_tap_raw_label(dt_mod), false, false, now_ns)
+    }
+}
+
 priv fn app_recorder_offer(mut st: LauncherState, owner: UserHotkey) {
     let (title, _, _) = hotkey_row_label(st, owner.key)
     let group = if hotkey_kind_label(st.catalog.exts, owner.key) == AI_COMMANDS_TITLE { " · $AI_COMMANDS_TITLE" } else { "" }
-    let suffix = if app_hotkey_missing(st, owner.key) { " · Not installed" } else if !app_hotkey_enabled(st, owner.key) { " · Off" } else { "" }
+    let suffix = if app_hotkey_missing(st, owner.key) { " · ${hotkey_missing_label(owner.key)}" } else if !app_hotkey_enabled(st, owner.key) { " · Off" } else { "" }
+    let canon = normalize_hotkey_label(owner.label)
+    let shown = app_hotkey_label(st, canon)
     app_set_recorder_note(mut st, "Used by $title$group$suffix")
-    st.overlay.actions.rec.release_mask = owner.mods
+    st.overlay.actions.rec.release_mask = if owner.mac_keycode == SUMMON_KEY_DOUBLE_TAP.to_u32() { 0 } else { owner.mods }
     st.overlay.actions.rec.before = st.overrides.hotkeys.clone()
-    st.overlay.actions.rec.pending = .Some(owner.clone())
+    st.overlay.actions.rec.pending = .Some(UserHotkey { label: canon, ..owner.clone() })
+    st.overlay.actions.rec.pending_label = shown
 }
 
 priv fn app_recorder_warn(mut st: LauncherState, kc: u32, mods: u32, label: str) {
-    let shown = app_hotkey_label(st, label)
+    let canon = normalize_hotkey_label(label)
+    let shown = app_hotkey_label(st, canon)
     let display = shortcut_text(st.platform, shown)
     app_set_recorder_note(mut st, "$display is used by many apps — press again or ↵")
     st.overlay.actions.rec.release_mask = mods
-    st.overlay.actions.rec.pending = .Some(UserHotkey { key: "", mac_keycode: kc, mods, label: shown })
+    st.overlay.actions.rec.pending = .Some(UserHotkey { key: "", mac_keycode: kc, mods, label: canon })
+    st.overlay.actions.rec.pending_label = shown
 }
 
 priv fn app_recorder_reserved(st: LauncherState, kc: u32, mods: u32) -> bool {
-    if st.platform.is_linux() || !st.panel.active_hotkey_registered { return false }
+    if !st.panel.active_hotkey_registered { return false }
     let summon = summon_user_hotkey(st.panel.active_summon_hotkey)
-    kc == summon.mac_keycode && mods == summon.mods
+    hotkey_chords_match(st.platform, kc, mods, summon.mac_keycode, summon.mods)
 }
 
 /// Commit or restore the entire vector, including its registration slot order.
@@ -396,9 +419,14 @@ priv fn app_finish_hotkey_registration(mut st: LauncherState, mut vs: LauncherVi
     let taken = for f in failed { if f == key { break true } } else { false }
     let too_many = st.overrides.hotkeys.len() > HOTKEY_CUSTOM_MAX
     if too_many || taken || !app_save_bindings(st) {
+        let attempted = OverrideStore.get_hotkey(st.overrides, key)
         st.overrides.hotkeys = original.clone()
         app_probe_hotkey_apps(mut st)
         app_suspend_custom_hotkeys(host)
+        if !too_many && taken && attempted is .Some(a) && !a.force_override && hotkey_win_can_override(st.platform, a.mac_keycode, a.mods) {
+            app_recorder_offer_override(mut st, a.mac_keycode, a.mods, label, hotkey_win_owned(st.platform, a.mac_keycode, a.mods))
+            return ()
+        }
         let reason = if too_many { "Remove a shortcut first (limit $HOTKEY_CUSTOM_MAX)" } else if taken { if st.platform.is_linux() { "Shortcut unavailable (in use, or no X11/GlobalShortcuts portal)" } else { "$display is in use by another app" } } else { "Couldn’t save shortcuts" }
         app_set_recorder_note(mut st, reason)
         return ()
@@ -410,7 +438,7 @@ priv fn app_finish_hotkey_registration(mut st: LauncherState, mut vs: LauncherVi
     app_set_toast(mut st, "Shortcut $display saved for $title", now_ns)
 }
 
-priv fn app_recorder_bind_summon(mut st: LauncherState, host: HostHandle, kc: u32, mods: u32, label: str, confirm: bool, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+priv fn app_recorder_bind_summon(mut st: LauncherState, host: HostHandle, kc: u32, mods: u32, label: str, confirm: bool, force_override: bool, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
     let next = summon_hotkey_from_chord_key(kc, mods, summon_label_key_ascii(label))
     if st.panel.active_hotkey_registered && next == st.panel.active_summon_hotkey && st.overrides.summon_hotkey == next {
         app_set_recorder_note(mut st, "Already your summon shortcut")
@@ -422,7 +450,7 @@ priv fn app_recorder_bind_summon(mut st: LauncherState, host: HostHandle, kc: u3
     }
     let owners: Vec<str> = []
     for h in st.overrides.hotkeys {
-        if h.mac_keycode == kc && h.mods == mods { owners.push(h.key.clone()) }
+        if hotkey_chords_match(st.platform, h.mac_keycode, h.mods, kc, mods) { owners.push(h.key.clone()) }
     }
     if owners.len() > 1 {
         app_set_recorder_note(mut st, "Multiple owners. Remove duplicates in Hotkeys.")
@@ -435,7 +463,7 @@ priv fn app_recorder_bind_summon(mut st: LauncherState, host: HostHandle, kc: u3
     if owners.len() == 1 {
         app_probe_hotkey_apps(mut st)
         if !confirm {
-            app_recorder_offer(mut st, UserHotkey { key: owners[0].clone(), mac_keycode: kc, mods, label: app_hotkey_label(st, label) })
+            app_recorder_offer(mut st, UserHotkey { key: owners[0].clone(), mac_keycode: kc, mods, label: label.clone(), force_override })
             return ()
         }
         if !(st.overlay.actions.rec.pending is .Some(owner) && owner.key == owners[0]) {
@@ -445,18 +473,24 @@ priv fn app_recorder_bind_summon(mut st: LauncherState, host: HostHandle, kc: u3
     }
     let original_hotkeys = st.overrides.hotkeys.clone()
     let prev_pref = st.overrides.summon_hotkey
+    let prev_ov = st.overrides.summon_hotkey_override
     let prev_active = st.panel.active_summon_hotkey
     let prev_reg = st.panel.active_hotkey_registered
     let prev_sp = st.panel.spotlight_owns_cmd_space
     if owners.len() == 1 { let _ = OverrideStore.clear_hotkey(mut st.overrides, owners[0]) }
-    match app_apply_summon_hotkey(mut st, host, next, true) {
+    match app_apply_summon_hotkey_ex(mut st, host, next, true, force_override) {
         .Err(err) => {
             st.overrides.hotkeys = original_hotkeys
-            app_set_recorder_note(mut st, err)
+            if !force_override && hotkey_win_can_override(st.platform, kc, mods) {
+                app_recorder_offer_override(mut st, kc, mods, label, hotkey_win_owned(st.platform, kc, mods))
+            } else {
+                app_set_recorder_note(mut st, err)
+            }
         }
         .Ok(msg) => {
             if !app_save_bindings(st) {
                 st.overrides.hotkeys = original_hotkeys
+                st.overrides.summon_hotkey_override = prev_ov
                 app_rollback_summon_hotkey(mut st, host, prev_pref, prev_active, prev_reg, prev_sp)
                 app_set_recorder_note(mut st, "Couldn’t save shortcuts")
                 return ()
@@ -472,12 +506,13 @@ priv fn app_recorder_reset_summon(mut st: LauncherState, host: HostHandle, now_n
     let sp = if st.platform.is_macos() && st.is_live() { host_spotlight_cmd_space_active() } else { st.panel.spotlight_owns_cmd_space }
     let target = summon_resolve_target(st.platform, SummonHotkey.Auto, sp)
     let (kc, mods) = summon_hotkey_chord(target)
-    if OverrideStore.find_hotkey_key(st.overrides, kc, mods) is .Some(key) {
+    if OverrideStore.find_hotkey_key(st.overrides, st.platform, kc, mods) is .Some(key) {
         let (title, _, _) = hotkey_row_label(st, key)
         app_set_recorder_note(mut st, "Default is used by $title")
         return ()
     }
     let prev_pref = st.overrides.summon_hotkey
+    let prev_ov = st.overrides.summon_hotkey_override
     let prev_active = st.panel.active_summon_hotkey
     let prev_reg = st.panel.active_hotkey_registered
     let prev_sp = st.panel.spotlight_owns_cmd_space
@@ -485,6 +520,7 @@ priv fn app_recorder_reset_summon(mut st: LauncherState, host: HostHandle, now_n
         .Err(err) => app_set_recorder_note(mut st, err)
         .Ok(msg) => {
             if !app_save_bindings(st) {
+                st.overrides.summon_hotkey_override = prev_ov
                 app_rollback_summon_hotkey(mut st, host, prev_pref, prev_active, prev_reg, prev_sp)
                 app_set_recorder_note(mut st, "Couldn’t save shortcuts")
                 return ()
@@ -496,9 +532,9 @@ priv fn app_recorder_reset_summon(mut st: LauncherState, host: HostHandle, now_n
     }
 }
 
-priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, kc: u32, mods: u32, label: str, confirm: bool, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, kc: u32, mods: u32, label: str, confirm: bool, force_override: bool, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
     let key = st.overlay.actions.rec.key.clone()
-    if key == SUMMON_RECORDER_KEY { app_recorder_bind_summon(mut st, host, kc, mods, label, confirm, now_ns); return () }
+    if key == SUMMON_RECORDER_KEY { app_recorder_bind_summon(mut st, host, kc, mods, label, confirm, force_override, now_ns); return () }
     if app_recorder_reserved(st, kc, mods) { app_recorder_summon_note(mut st); return () }
     if confirm && st.overlay.actions.rec.before != st.overrides.hotkeys {
         app_set_recorder_note(mut st, "Shortcuts changed. Press the keys again.")
@@ -506,7 +542,7 @@ priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host
     }
     let owners: Vec<str> = []
     for h in st.overrides.hotkeys {
-        if h.key != key && h.mac_keycode == kc && h.mods == mods { owners.push(h.key.clone()) }
+        if h.key != key && hotkey_chords_match(st.platform, h.mac_keycode, h.mods, kc, mods) { owners.push(h.key.clone()) }
     }
     if owners.len() > 1 {
         app_set_recorder_note(mut st, "Multiple owners. Remove duplicates in Hotkeys.")
@@ -523,7 +559,7 @@ priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host
             return ()
         }
         if !confirm {
-            app_recorder_offer(mut st, UserHotkey { key: owners[0].clone(), mac_keycode: kc, mods, label: app_hotkey_label(st, label) })
+            app_recorder_offer(mut st, UserHotkey { key: owners[0].clone(), mac_keycode: kc, mods, label: label.clone(), force_override })
             return ()
         }
         if !(st.overlay.actions.rec.pending is .Some(owner) && owner.key == owners[0]) {
@@ -532,7 +568,8 @@ priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host
         }
     }
     let original = st.overrides.hotkeys.clone()
-    OverrideStore.set_hotkey(mut st.overrides, key, kc, mods, label)
+    if owners.len() == 1 { let _ = OverrideStore.clear_hotkey(mut st.overrides, owners[0]) }
+    OverrideStore.set_hotkey_with_override(mut st.overrides, key, kc, mods, label, force_override && hotkey_win_can_override(st.platform, kc, mods))
     app_probe_hotkey_apps(mut st)
     if confirm && !app_hotkey_enabled(st, key) {
         st.overrides.hotkeys = original
@@ -545,14 +582,17 @@ priv fn app_recorder_bind(mut st: LauncherState, mut vs: LauncherViewState, host
 }
 
 priv fn app_recorder_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mac_keycode: u32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    // Ignore held-key auto-repeats so holding a chord or Return cannot confirm a warning or conflict.
     if !st.overlay.actions.recording() { return () }
+    RecorderDoubleTap.cancel(mut st.overlay.actions.rec.dt)
+    if (mods & MOD_REPEAT) != 0 { return () }
     let bare = (mods & (MOD_HYPER | MOD_SHIFT)) == 0
     if st.platform.is_macos() && st.overrides.hyperkey.enabled && (key == KEY_F18 || mac_keycode == 79) { return () }
     if key == KEY_ESCAPE && bare {
         app_recorder_back(mut st, host)
     } else if key == KEY_RETURN && bare {
         if st.overlay.actions.rec.pending is .Some(owner) {
-            app_recorder_bind(mut st, mut vs, host, owner.mac_keycode, owner.mods, owner.label.clone(), owner.key.len() > 0, now_ns)
+            app_recorder_bind(mut st, mut vs, host, owner.mac_keycode, owner.mods, owner.label.clone(), owner.key.len() > 0, owner.force_override, now_ns)
         } else {
             app_recorder_close(mut st, host)
         }
@@ -564,38 +604,26 @@ priv fn app_recorder_key(mut st: LauncherState, mut vs: LauncherViewState, host:
             app_clear_hotkey(mut st, mut vs, host, st.overlay.actions.rec.key.clone(), st.overlay.actions.rec.title.clone(), now_ns)
         } else { app_set_recorder_note(mut st, "No shortcut to remove") }
     } else {
-        match hotkey_chord(mods, key, mac_keycode) {
+        match hotkey_chord_for(st.platform, mods, key, mac_keycode) {
             HotkeyChord.NeedsModifier => app_set_recorder_note(mut st, if st.platform.is_windows() { "Add Ctrl, Alt, or Win" } else if st.platform.is_linux() { "Add Ctrl, Alt, or Super (F-keys work bare)" } else { "Add ⌘, ⌥, or ⌃ (F-keys work bare)" })
             HotkeyChord.Unsupported => app_set_recorder_note(mut st, "Unsupported key for a shortcut")
             HotkeyChord.Reserved { label } => {
-                let note = if st.platform.is_windows() { "${shortcut_text(st.platform, label)} is reserved — try adding Shift or Alt" } else { "$label is reserved — try adding ⇧ or ⌥" }
+                let note = if label.ends_with("⇥") {
+                    "${shortcut_text(st.platform, label)} is reserved by ${hotkey_os_name(st.platform)}"
+                } else if !st.platform.is_macos() {
+                    if label == "F12" { "F12 is reserved by Windows — try adding Ctrl or Alt" }
+                    else { "${shortcut_text(st.platform, label)} is reserved — try adding Shift or Alt" }
+                } else { "$label is reserved — try adding ⇧ or ⌥" }
                 app_set_recorder_note(mut st, note)
             }
-            HotkeyChord.Warn { mac_keycode: kc, mods: m, label } => {
-                if st.overlay.actions.rec.is_summon() {
-                    let next = summon_hotkey_from_chord_key(kc, m, summon_label_key_ascii(label))
-                    if st.panel.active_hotkey_registered && next == st.panel.active_summon_hotkey && st.overrides.summon_hotkey == next {
-                        app_set_recorder_note(mut st, "Already your summon shortcut")
-                        return ()
-                    }
-                } else if app_recorder_reserved(st, kc, m) {
-                    app_recorder_summon_note(mut st)
-                    return ()
-                }
-                let shown = app_hotkey_label(st, label)
-                if st.overlay.actions.rec.pending is .Some(owner) && owner.key.len() == 0
-                    && owner.mac_keycode == kc && owner.mods == m && owner.label == shown {
-                    app_recorder_bind(mut st, mut vs, host, kc, m, label, false, now_ns)
-                } else {
-                    app_recorder_warn(mut st, kc, m, label)
-                }
-            }
-            HotkeyChord.Bind { mac_keycode: kc, mods: m, label } => app_recorder_bind(mut st, mut vs, host, kc, m, label, false, now_ns)
+            HotkeyChord.Warn { mac_keycode: kc, mods: m, label } => app_recorder_on_chord(mut st, mut vs, host, kc, m, label, true, now_ns)
+            HotkeyChord.Bind { mac_keycode: kc, mods: m, label } => app_recorder_on_chord(mut st, mut vs, host, kc, m, label, false, now_ns)
         }
     }
 }
 
 priv fn app_recorder_click(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, px: f32, py: f32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    RecorderDoubleTap.cancel(mut st.overlay.actions.rec.dt)
     let hint = hit_test_footer_hint(vs, px, py) ?? ""
     if hint == "Cancel" {
         app_recorder_back(mut st, host)
@@ -614,7 +642,7 @@ priv fn app_ax_primer_if_untrusted(mut st: LauncherState, host: HostHandle, text
     if host_ax_is_trusted() {
         false
     } else {
-        host_write_clipboard(host, text)
+        let _ = host_write_clipboard(host, text)
         st.overlay.card = PanelCard.AxPrimer { copied: if emoji { text.clone() } else { "it" }, emoji, window_mgmt: false }
         st.dirty = true
         true
@@ -651,7 +679,8 @@ priv fn app_wants_ax_watch(st: LauncherState) -> bool {
     if st.overlay.card is PanelCard.AxPrimer { .. } { return true }
     if st.mode is ViewMode.Onboarding { return st.onb_step() is OnbStep.Permissions }
     if st.mode is ViewMode.Settings {
-        return st.panel.settings.tab is SettingsSection.Permissions
+        return st.panel.settings.page is SettingsPage.Group { group: SettingsGroup.Permissions, .. }
+            || (st.panel.settings.tab is SettingsSection.General && st.panel.settings.page is SettingsPage.None)
             || st.panel.settings.page is SettingsPage.Hyperkey { .. }
             || (st.panel.settings.tab is SettingsSection.Hotkeys && st.overrides.hyperkey.enabled)
             || st.query.len() > 0
@@ -721,6 +750,7 @@ priv fn app_handle_card_key(mut st: LauncherState, mut vs: LauncherViewState, ho
             }
         }
         PanelCard.OpenWith { .. } => app_open_with_key(mut st, host, key, mods, now_ns)
+        PanelCard.FilePreview => app_file_preview_key(mut st, host, key, mods, now_ns)
     }
 }
 

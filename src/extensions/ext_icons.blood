@@ -68,10 +68,37 @@ priv const EXT_ICON_NAMES: [str; 230] = [
     "xmark", "xmark.bin", "xmark.circle", "xmark.square",
 ]
 
-/// True when `name` is a built-in extension icon (empty names mean "unset", so they are not "known").
+/// True when `name` is a single well-formed non-ASCII UTF-8 scalar glyph (e.g. a Nerd Font icon).
+@budget(max_heap_allocs: 0)
+priv fn ext_icon_glyph_valid(name: str) -> bool {
+    if name.len == 0 { return false }
+    let b0 = name.byte(0)
+    if b0 < 0xC2 { return false }
+    let want: u64 = if b0 >= 0xF0 && b0 <= 0xF4 { 4 }
+        else if b0 >= 0xE0 && b0 <= 0xEF { 3 }
+        else if b0 <= 0xDF { 2 }
+        else { return false }
+    if name.len != want { return false }
+    let cp: u32 = if want == 2 { (b0 & 0x1F).to_u32() }
+        else if want == 3 { (b0 & 0x0F).to_u32() }
+        else { (b0 & 0x07).to_u32() }
+    for k: u64 in 1..want {
+        let b = name.byte(k)
+        if (b & 0xC0) != 0x80 { return false }
+        cp = (cp << 6) | (b & 0x3F).to_u32()
+    }
+    if cp < 0x80 || (cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF { return false }
+    if want == 3 && cp < 0x800 { return false }
+    if want == 4 && cp < 0x10000 { return false }
+    true
+}
+
+/// True when `name` is a built-in extension icon or a non-ASCII glyph icon
+/// (empty names mean "unset", so they are not "known").
 @budget(max_heap_allocs: 0)
 priv fn ext_icon_known(name: str) -> bool {
-    if name.len() == 0 { return false }
+    if name.len == 0 { return false }
+    if ext_icon_glyph_valid(name) { return true }
     for known in EXT_ICON_NAMES {
         if known == name { return true }
     }

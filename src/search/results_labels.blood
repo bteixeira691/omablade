@@ -1,0 +1,37 @@
+/// Row capability and primary-action labels extracted from `results.blood`.
+namespace switchblade
+
+/// Applications, built-in commands, quicklinks, snippets, scripts and extensions can be bound to a global keyboard shortcut.
+@budget(max_heap_allocs: 0)
+priv fn row_takes_hotkey(row: DisplayRow) -> bool {
+    ((row.kind is DisplayRowKind.App && (row.app_lifecycle is .None)) || (row.kind is DisplayRowKind.Command && row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY && !row_is_typed_url(row)) || row.kind is DisplayRowKind.Snippet || row.kind is DisplayRowKind.Script || row.kind is DisplayRowKind.Extension || row.kind is DisplayRowKind.Quicklink) && row.uri_key.len() > 0
+}
+
+priv fn row_primary_label(row: DisplayRow) -> str {
+    match row.kind {
+        DisplayRowKind.App => match row.app_lifecycle {
+            .Some(verb) => app_lifecycle_label(verb)
+            .None => "Open"
+        }
+        DisplayRowKind.Entry => "Open"
+        DisplayRowKind.Stock => if row.copy_text.len() == 0 { "Fetch" } else { "Copy" }
+        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Color | DisplayRowKind.DateTime => "Copy"
+        DisplayRowKind.Dictionary => if row.answer_from.len() == 0 { "Define" } else { "Open" }
+        DisplayRowKind.Timer => if row.answer_from == "Alarm" || row.answer_from == "Reminder" { "Set" } else { "Start" }
+        DisplayRowKind.BrowserTab | DisplayRowKind.Bookmark | DisplayRowKind.RecentProject => "Open"
+        DisplayRowKind.SshHost => "Connect"
+        DisplayRowKind.Emoji => "Paste"
+        DisplayRowKind.Quicklink => if row.quicklink_takes_arg { "Focus" } else { "Open" }
+        DisplayRowKind.Process => "Quit"
+        DisplayRowKind.Command => if row.ask_prompt.len() > 0 { "Ask" } else if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
+        DisplayRowKind.Script => "Run"
+        DisplayRowKind.Extension => if row.ext_is_menu { "Open" } else if row.ext_takes_arg && !row.ext_arg_optional { "Arguments" } else { "Run" }
+        DisplayRowKind.PluginInline => if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
+        DisplayRowKind.Snippet | DisplayRowKind.Clipboard => "Paste"
+        DisplayRowKind.Transform => if row_transform_pastes(row) { "Paste" } else { "Copy" }
+        DisplayRowKind.Pane => "Open"
+        DisplayRowKind.Contact => "Open"
+        DisplayRowKind.OpenCodeSession => "Steer"
+        DisplayRowKind.CalendarCreate => "Review Event"
+    }
+}

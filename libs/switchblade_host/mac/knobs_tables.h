@@ -12,9 +12,10 @@ enum {
     KNOB_PRIMARY_COUNT = 5,
     KNOB_SLIDER_COUNT  = 12,
     KNOB_SWATCH_COUNT  = 7,
-    KNOB_THEME_COUNT   = 5,
-    KNOB_CUSTOM_COUNT  = 6,
-    KNOB_CUSTOM_ID_BASE = 4,
+    KNOB_THEME_COUNT       = 5,
+    KNOB_MAX_SAVED_PRESETS = 64,
+    KNOB_CUSTOM_ID_BASE    = 4,
+    KNOB_SAVED_ID_BASE     = 16,
 };
 
 typedef struct {
@@ -41,8 +42,10 @@ static const KnobRowSpec kKnobSpecs[KNOB_SLIDER_COUNT] = {
     { "Pill Rim",       0.00f, 0.06f,  2, offsetof(SwitchbladeGlassKnobs, pill_rim)       },
 };
 
-// The bit of SwitchbladeGlassKnobs.preset_id that says the launcher is drawing its Light theme
-// (GLASS_KNOBS_LIGHT_BIT in src/glass.blood), so the grid previews the presets' Light forms.
+// Low 10 bits of SwitchbladeGlassKnobs.preset_id carry the active preset ID (0..=1023).
+// Bit 10 says the launcher is drawing its Light theme (GLASS_KNOBS_LIGHT_BIT in src/ui/glass.blood).
+// Bits 14..16 are reserved for the Windows DWM backdrop.
+#define KNOB_PRESET_ID_MASK        0x3FFu
 #define KNOB_LIGHT_APPEARANCE_BIT 0x400u
 
 // The built-in presets as the grid shows them, airiest to densest: name, preset ID, then the dot

@@ -3,16 +3,19 @@
 /// rows in `theme_tables.blood`; every other role reads the theme's own tables.
 namespace switchblade
 
-@derive(Copy)
 pub struct Palette {
     pub mode: Theme
     pub accent: AccentPreset = AccentPreset.Sapphire
     pub graphite: bool = false
+    /// Active Omarchy theme colors (only while Appearance is System and a theme is loaded).
+    pub omarchy: OmarchyTheme = OmarchyTheme {}
+    pub custom: CustomTheme = CustomTheme {}
 }
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.surface_row(p: Palette, s: Surface, st: State) -> ColorRow {
-    p.mode.accent_surface_row(p.accent, s, st)
+    let base = if p.omarchy.active { p.omarchy.surface_row(s, st) } else { p.mode.accent_surface_row(p.accent, s, st) }
+    p.custom.surface_row(p.mode, s, st, base)
 }
 
 @budget(max_heap_allocs: 0)
@@ -22,7 +25,8 @@ pub fn Palette.surface(p: Palette, s: Surface, st: State) -> ui.Color {
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.ink_row(p: Palette, i: Ink, st: State) -> ColorRow {
-    p.mode.accent_ink_row(p.accent, i, st)
+    let base = if p.omarchy.active { p.omarchy.ink_row(i, st) } else { p.mode.accent_ink_row(p.accent, i, st) }
+    p.custom.ink_row(i, st, base)
 }
 
 @budget(max_heap_allocs: 0)
@@ -32,7 +36,8 @@ pub fn Palette.ink_color(p: Palette, i: Ink, st: State, alpha: f32) -> ui.Color 
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.border_row(p: Palette, b: Border, st: State) -> ColorRow {
-    p.mode.accent_border_row(p.accent, b, st)
+    let base = if p.omarchy.active { p.omarchy.border_row(b, st) } else { p.mode.accent_border_row(p.accent, b, st) }
+    p.custom.border_row(b, st, base)
 }
 
 @budget(max_heap_allocs: 0)
@@ -41,13 +46,25 @@ pub fn Palette.border(p: Palette, b: Border, st: State) -> ui.Color {
 }
 
 @budget(max_heap_allocs: 0)
+pub fn Palette.control_row(p: Palette, c: Control, st: State) -> ColorRow {
+    let base = if p.omarchy.active { p.omarchy.control_row(c, st) } else { p.mode.accent_control_row(p.accent, c, st) }
+    p.custom.control_row(base)
+}
+
+@budget(max_heap_allocs: 0)
 pub fn Palette.control(p: Palette, c: Control, st: State) -> ui.Color {
-    p.mode.accent_control_row(p.accent, c, st).to_ui()
+    p.control_row(c, st).to_ui()
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Palette.signal_row(p: Palette, s: Signal, st: State) -> ColorRow {
+    let base = if p.omarchy.active { p.omarchy.signal_row(s, st) } else { p.mode.signal_row(s, st) }
+    p.custom.signal_row(s, st, base)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn Palette.signal(p: Palette, s: Signal, st: State) -> ui.Color {
-    p.mode.signal(s, st)
+    p.signal_row(s, st).to_ui()
 }
 
 /// The dark Actions list is neutral across accent presets. Keep the glass

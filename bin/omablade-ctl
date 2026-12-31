@@ -1,0 +1,1806 @@
+#!/usr/bin/env bash
+# Omablade CLI and Omarchy plugin helper.
+# The QML plugin calls the internal flags below; install/setup/uninstall follow
+# the same command shape as the oma-cast Omarchy plugin.
+set -euo pipefail
+
+if [[ -z ${HOME:-} || $HOME != /* || $HOME == *$'\n'* || $HOME == *$'\r'* ]]; then
+  echo "omablade-ctl: HOME must be an absolute path without control characters" >&2
+  exit 1
+fi
+
+self=$(readlink -f "${BASH_SOURCE[0]}")
+script_dir=$(cd "$(dirname "$self")" && pwd -P)
+repo=$(cd "$script_dir/.." && pwd -P)
+PLUGIN_ID="io.github.bteixeira691.omablade"
+
+canonical_path() {
+  local path="$1" resolved
+  if command -v realpath >/dev/null 2>&1 && resolved="$(realpath -m -- "$path" 2>/dev/null)"; then
+    printf '%s' "$resolved"
+  else
+    printf '%s' "$path"
+  fi
+}
+plugins_dir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins"
+plugin_link="$plugins_dir/$PLUGIN_ID"
+hypr_dir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
+hypr_main="$hypr_dir/hyprland.lua"
+hypr_file="$hypr_dir/omablade.lua"
+legacy_bindings="$hypr_dir/bindings.lua"
+legacy_autostart="$hypr_dir/autostart.lua"
+bin_dir="$HOME/.local/bin"
+native_bin="$bin_dir/omablade"
+cli_link="$bin_dir/omablade-ctl"
+state_dir="${XDG_STATE_HOME:-$HOME/.local/state}/omablade"
+state_file="$state_dir/install.state"
+ext_state_file="$state_dir/extensions.state"
+ext_lock_dir="$state_dir/extensions.lock"
+menu_sync_status_file="$state_dir/menu-sync.status"
+bootstrap_status_file="$state_dir/bootstrap.status"
+bootstrap_lock_file="$state_dir/bootstrap.lock"
+bootstrap_retry_seconds=3600
+backup_bin="$state_dir/previous-omablade"
+ext_dir="${XDG_CONFIG_HOME:-$HOME/.config}/switchblade/extensions/omarchy"
+ext_dir_recorded="$(canonical_path "$ext_dir")"
+ext_src_dir="$repo/packaging/omarchy/extensions/omarchy"
+ext_owned_files=(sync.js watch.js watch.sh run-action switchblade.toml)
+ext_static_files=(sync.js watch.js watch.sh run-action)
+ext_lock_held=0
+ext_stage_dir=""
+ext_backup_dir=""
+desktop_dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications/omablade.desktop"
+icon="$repo/icon.png"
+desktop_marker="X-Omablade-Managed=true"
+wgpu_dir="$HOME/.local/wgpu-native"
+wgpu_url="https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
+wgpu_sha="95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+release_repo="bteixeira691/omablade"
+release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/releases/download}"
+release_base="${release_base%/}"
+release_workflow="$release_repo/.github/workflows/omablade-release.yml"
+sdk_cleanup=""
+release_cleanup=""
+prebuilt_bin_path=""
+last_step_error=""
+
+cleanup_sdk() {
+  if [[ -n $sdk_cleanup ]]; then
+    rm -rf "$sdk_cleanup"
+    sdk_cleanup=""
+  fi
+}
+
+cleanup_release() {
+  if [[ -n $release_cleanup ]]; then
+    rm -rf "$release_cleanup"
+    release_cleanup=""
+  fi
+  prebuilt_bin_path=""
+}
+
+cleanup_extension_staging() {
+  local d name
+  for d in "$ext_stage_dir" "$ext_backup_dir"; do
+    [[ -n $d && -d $d && ! -L $d ]] || continue
+    for name in "${ext_static_files[@]}"; do
+      rm -f "$d/$name"
+    done
+    rmdir "$d" 2>/dev/null || true
+  done
+  ext_stage_dir=""
+  ext_backup_dir=""
+}
+
+cleanup() {
+  cleanup_sdk
+  cleanup_release
+  cleanup_extension_staging
+  if (( ext_lock_held )); then
+    ext_lock_release
+    ext_lock_held=0
+  fi
+}
+trap cleanup EXIT
+
+usage() {
+  cat <<'USAGE'
+Usage: omablade-ctl <command> [args]
+
+Launcher
+  toggle                 Show or hide Omablade (default)
+  --toggle               Forward --toggle to the Omablade binary
+  --bootstrap            Internal flag used by the Omarchy plugin: install
+                         missing pieces and ensure the daemon is running
+  --ensure               Internal flag: start the daemon and menu watcher
+  --show | --hide        Internal flags used by the Omablade panel wrapper
+  --install-desktop      Install the managed Omablade desktop entry
+  --remove-desktop       Remove the managed Omablade desktop entry
+  <args...>              Forward arguments to the Omablade binary
+
+Setup
+  install [--build] [--no-plugin]
+                         Install the launcher (verified prebuilt release when
+                         available; --build forces a source build), link this
+                         CLI into ~/.local/bin, and enable the Omarchy plugin
+  setup hyprland [--yes] [--no-plugin]
+                         Bind Omablade in ~/.config/hypr/omablade.lua
+  doctor                 Check that the pieces are in place
+  uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
+
+A development checkout passed to install is linked into
+~/.config/omarchy/plugins and enabled.
+USAGE
+}
+
+die() { echo "omablade-ctl: $*" >&2; exit 1; }
+
+managed() { [[ $repo == "$(cd "$plugins_dir" 2>/dev/null && pwd -P)/$PLUGIN_ID" ]]; }
+
+installed_links() {
+  local link
+  for link in "$plugin_link" "$plugin_link".dev-*; do
+    [[ -L $link && $(readlink -f "$link") == "$repo" ]] && printf '%s\n' "$link"
+  done
+}
+
+current_link() { installed_links | tail -n1; }
+
+interactive() { [[ -t 0 && -t 1 ]]; }
+
+confirm() {
+  local prompt="$1" assume_yes="$2" answer
+  (( assume_yes )) && return 0
+  interactive || die "refusing to change your config without confirmation; pass --yes"
+  if command -v gum >/dev/null 2>&1; then
+    gum confirm "$prompt"
+  else
+    read -r -p "$prompt [y/N] " answer
+    [[ $answer == [yY]* ]]
+  fi
+}
+
+resolve_bin() {
+  local found="${OMABLADE_BIN:-}" candidate
+  if [[ -z $found ]]; then
+    for candidate in "$native_bin" "$HOME/.local/bin/switchblade"; do
+      if [[ -x $candidate ]]; then
+        found="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ -z $found ]]; then
+    found="$(command -v omablade 2>/dev/null || true)"
+  fi
+  printf '%s' "$found"
+}
+
+daemon_running() {
+  [[ -n $1 && -x $1 ]] && "$1" ctl status 2>/dev/null | grep -q '"running":true'
+}
+
+file_sha256() {
+  sha256sum "$1" 2>/dev/null | awk '{print $1}'
+}
+
+sha256_valid() {
+  [[ ${1:-} =~ ^[0-9a-f]{64}$ ]]
+}
+
+omablade_version() {
+  local version=""
+  if [[ -r $repo/VERSION ]]; then
+    version="$(tr -d '[:space:]' < "$repo/VERSION" 2>/dev/null || true)"
+  fi
+  [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] || return 1
+  printf '%s' "$version"
+}
+
+find_node() {
+  local node
+  node="$(command -v node 2>/dev/null || true)"
+  if [[ -z $node && -x "$HOME/.local/share/mise/installs/node/latest/bin/node" ]]; then
+    node="$HOME/.local/share/mise/installs/node/latest/bin/node"
+  fi
+  [[ -n $node ]] || return 1
+  printf '%s' "$node"
+}
+
+format_age() {
+  local updated="${1:-}" now age
+  [[ $updated =~ ^[0-9]+$ ]] || { printf 'unknown'; return 0; }
+  now="$(date +%s)"
+  age=$((now - updated))
+  (( age < 0 )) && age=0
+  if (( age < 60 )); then
+    printf '%ds' "$age"
+  elif (( age < 3600 )); then
+    printf '%dm' "$((age / 60))"
+  elif (( age < 86400 )); then
+    printf '%dh' "$((age / 3600))"
+  else
+    printf '%dd' "$((age / 86400))"
+  fi
+}
+
+write_menu_sync_status() {
+  local status="$1" source="$2" manifest="$3" manifest_sha="$4"
+  local manifest_bytes="$5" trimmed="$6" message="${7:-}"
+  local tmp
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  [[ $manifest_bytes =~ ^[0-9]+$ ]] || manifest_bytes=0
+  [[ $trimmed == 1 ]] || trimmed=0
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.menu-sync.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'status=%s\n' "$status"
+      printf 'source=%s\n' "$source"
+      printf 'updated_at=%s\n' "$(date +%s)"
+      printf 'manifest=%s\n' "$manifest"
+      printf 'manifest_sha256=%s\n' "$manifest_sha"
+      printf 'manifest_bytes=%s\n' "$manifest_bytes"
+      printf 'trimmed=%s\n' "$trimmed"
+      printf 'message=%s\n' "$message"
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$menu_sync_status_file" || { rm -f "$tmp"; return 1; }
+}
+
+field_from_file() {
+  local file="$1" field="$2"
+  [[ -r $file ]] || return 0
+  awk -F= -v key="$field" '$1 == key { print substr($0, length(key) + 2); exit }' "$file"
+}
+
+recorded_field() { field_from_file "$state_file" "$1"; }
+ext_field() { field_from_file "$ext_state_file" "$1"; }
+
+recorded_sha() { recorded_field sha256; }
+recorded_path() { recorded_field binary; }
+
+binary_managed() {
+  [[ -f $native_bin && ! -L $native_bin ]] || return 1
+  local recorded
+  recorded="$(recorded_sha)"
+  [[ -n $recorded && $(recorded_path) == "$native_bin" ]] || return 1
+  [[ $(file_sha256 "$native_bin") == "$recorded" ]]
+}
+
+ext_receipt_valid() {
+  [[ -f $ext_state_file && ! -L $ext_state_file ]] || return 1
+  [[ $(ext_field version) == 1 ]] || return 1
+  [[ $(ext_field directory) == "$ext_dir_recorded" ]]
+}
+
+ext_lock_acquire() {
+  local attempts=0 mtime now
+  install -d -m 0700 "$state_dir" || return 1
+  while true; do
+    if mkdir "$ext_lock_dir" 2>/dev/null; then
+      ext_lock_held=1
+      return 0
+    fi
+    if [[ -d $ext_lock_dir && ! -L $ext_lock_dir ]]; then
+      mtime="$(stat -c %Y "$ext_lock_dir" 2>/dev/null || true)"
+      now="$(date +%s)"
+      if [[ $mtime =~ ^[0-9]+$ ]] && (( now - mtime > 30 )); then
+        rmdir "$ext_lock_dir" 2>/dev/null || true
+      fi
+    fi
+    (( attempts >= 50 )) && return 1
+    sleep 0.1
+    attempts=$((attempts + 1))
+  done
+}
+
+ext_lock_release() {
+  rmdir "$ext_lock_dir" 2>/dev/null || true
+}
+
+release_ext_lock() {
+  if (( ext_lock_held )); then
+    ext_lock_release
+    ext_lock_held=0
+  fi
+}
+
+extension_owned_file() {
+  local name="$1" path="$ext_dir/$1" recorded
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  [[ -f $path && ! -L $path ]] || return 1
+  recorded="$(ext_field "$name")"
+  sha256_valid "$recorded" || return 1
+  [[ $(file_sha256 "$path") == "$recorded" ]]
+}
+
+extension_static_files_owned() {
+  local name
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  for name in "${ext_static_files[@]}"; do
+    extension_owned_file "$name" || return 1
+  done
+}
+
+write_ext_state_file() {
+  local dir="$1" sync_sha="$2" watch_sha="$3" watchsh_sha="$4" runaction_sha="$5" manifest_sha="$6" tmp
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.extensions.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'directory=%s\n' "$dir"
+      printf 'sync.js=%s\n' "$sync_sha"
+      printf 'watch.js=%s\n' "$watch_sha"
+      printf 'watch.sh=%s\n' "$watchsh_sha"
+      printf 'run-action=%s\n' "$runaction_sha"
+      if [[ -n $manifest_sha ]]; then
+        printf 'switchblade.toml=%s\n' "$manifest_sha"
+      fi
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$ext_state_file" || { rm -f "$tmp"; return 1; }
+}
+
+update_ext_manifest_receipt() {
+  local hash="$1" tmp status=0
+  ext_lock_acquire || return 1
+  if ! ext_receipt_valid; then
+    release_ext_lock
+    return 1
+  fi
+  if [[ $(ext_field switchblade.toml) == "$hash" ]]; then
+    release_ext_lock
+    return 0
+  fi
+  tmp="$(mktemp "$state_dir/.extensions.XXXXXX")" || {
+    release_ext_lock
+    return 1
+  }
+  if ! (umask 077; awk -v value="$hash" '
+      BEGIN { done = 0 }
+      /^switchblade\.toml=/ { if (!done) { print "switchblade.toml=" value; done = 1 } next }
+      { print }
+      END { if (!done) print "switchblade.toml=" value }
+    ' "$ext_state_file" > "$tmp"); then
+    status=1
+  elif ! chmod 0600 "$tmp" || ! mv -f "$tmp" "$ext_state_file"; then
+    status=1
+  fi
+  if (( status )); then
+    rm -f "$tmp"
+  fi
+  release_ext_lock
+  return $status
+}
+
+write_install_state() {
+  local sha="$1" release="${2:-}" tmp
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.install.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'binary=%s\n' "$native_bin"
+      printf 'sha256=%s\n' "$sha"
+      printf 'plugin=%s\n' "$PLUGIN_ID"
+      if [[ -n $release ]]; then
+        printf 'release=%s\n' "$release"
+      fi
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$state_file" || { rm -f "$tmp"; return 1; }
+}
+
+verify_writable_target() {
+  [[ -e $native_bin || -L $native_bin ]] || return 0
+  [[ -f $native_bin && ! -L $native_bin ]] || die "refusing to overwrite non-regular $native_bin"
+  local recorded
+  recorded="$(recorded_sha)"
+  if [[ -z $recorded || $(recorded_path) != "$native_bin" ]]; then
+    die "refusing to overwrite unmanaged $native_bin; move it aside or remove it first"
+  fi
+  if [[ $(file_sha256 "$native_bin") != "$recorded" ]]; then
+    die "refusing to overwrite modified $native_bin; move it aside or remove it first"
+  fi
+}
+
+verify_extension_targets() {
+  if [[ -L $ext_dir ]] || { [[ -e $ext_dir ]] && [[ ! -d $ext_dir ]]; }; then
+    die "refusing to use $ext_dir; it exists and is not a real directory"
+  fi
+  local has_receipt=0 name path recorded actual
+  if [[ -e $ext_state_file || -L $ext_state_file ]]; then
+    if [[ ! -f $ext_state_file || -L $ext_state_file ]] || ! ext_receipt_valid; then
+      die "refusing to manage $ext_dir; extension receipt $ext_state_file is invalid or belongs to another directory"
+    fi
+    has_receipt=1
+  fi
+  for name in "${ext_owned_files[@]}"; do
+    path="$ext_dir/$name"
+    if [[ ! -e $path && ! -L $path ]]; then
+      continue
+    fi
+    if (( ! has_receipt )); then
+      die "found existing extension files in $ext_dir without $ext_state_file; move the old extension files aside or remove them manually, then re-run omablade-ctl install"
+    fi
+    if [[ -L $path || ! -f $path ]]; then
+      die "refusing to overwrite $path; it is not a regular file"
+    fi
+    recorded="$(ext_field "$name")"
+    actual="$(file_sha256 "$path")"
+    if ! sha256_valid "$recorded"; then
+      die "refusing to overwrite untracked $path; it has no recorded hash in $ext_state_file"
+    fi
+    if [[ -z $actual || $actual != "$recorded" ]]; then
+      die "refusing to overwrite modified $path; move it aside or restore it first"
+    fi
+  done
+}
+
+rollback_extension_static_files() {
+  local backup_dir="$1" name
+  for name in "${ext_static_files[@]}"; do
+    if [[ -f $backup_dir/$name ]]; then
+      mv -f "$backup_dir/$name" "$ext_dir/$name" 2>/dev/null || true
+    else
+      rm -f "$ext_dir/$name" 2>/dev/null || true
+    fi
+  done
+}
+
+install_binary() {
+  local src="${1:-$repo/.build/switchblade}" tmp sha release
+  [[ -f $src && -x $src ]] || die "missing built binary at $src"
+  verify_writable_target
+  install -d -m 0755 "$bin_dir"
+  if [[ -f $native_bin ]]; then
+    install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+    local prev_tmp
+    prev_tmp="$(mktemp "$state_dir/.previous.XXXXXX")" || die "cannot stage previous binary"
+    if ! cp -p "$native_bin" "$prev_tmp" || ! mv -f "$prev_tmp" "$backup_bin"; then
+      rm -f "$prev_tmp"
+      die "failed to preserve previous $native_bin"
+    fi
+  fi
+  tmp="$(mktemp "$bin_dir/.omablade.new.XXXXXX")" || die "cannot stage $native_bin"
+  if ! cp "$src" "$tmp" || ! chmod 0755 "$tmp"; then
+    rm -f "$tmp"
+    die "failed to stage $native_bin"
+  fi
+  if ! mv -f "$tmp" "$native_bin"; then
+    rm -f "$tmp"
+    if [[ -f $backup_bin ]]; then cp -p "$backup_bin" "$native_bin" || true; fi
+    die "failed to install $native_bin"
+  fi
+  sha="$(file_sha256 "$native_bin")"
+  release="$(omablade_version || true)"
+  if [[ -z $sha ]] || ! write_install_state "$sha" "$release"; then
+    if [[ -f $backup_bin ]]; then
+      cp -p "$backup_bin" "$native_bin" || true
+    else
+      rm -f "$native_bin"
+    fi
+    die "failed to record the installed binary"
+  fi
+  echo "==> installed $native_bin"
+}
+
+remove_managed_binary() {
+  if [[ -e $native_bin || -L $native_bin ]]; then
+    if binary_managed; then
+      rm -f "$native_bin" && echo "removed $native_bin"
+    else
+      echo "kept $native_bin; it does not match the recorded Omablade install" >&2
+    fi
+  fi
+  if [[ -f $state_file && $(recorded_path) == "$native_bin" ]]; then
+    rm -f "$state_file" "$backup_bin"
+    rmdir "$state_dir" 2>/dev/null || true
+  fi
+}
+
+remove_managed_extensions() {
+  if [[ ! -e $ext_dir && ! -L $ext_dir && ! -e $ext_state_file && ! -L $ext_state_file ]]; then
+    return 0
+  fi
+  if ! ext_receipt_valid; then
+    echo "warning: leaving $ext_dir untouched; no valid extension receipt matches it" >&2
+    return 0
+  fi
+  if ! ext_lock_acquire; then
+    echo "warning: could not lock extension state; leaving $ext_dir untouched" >&2
+    return 0
+  fi
+  if ! ext_receipt_valid; then
+    echo "warning: leaving $ext_dir untouched; extension receipt changed" >&2
+    release_ext_lock
+    return 0
+  fi
+  if [[ -L $ext_dir || ( -e $ext_dir && ! -d $ext_dir ) ]]; then
+    echo "warning: leaving $ext_dir untouched; it is not a real directory" >&2
+    release_ext_lock
+    return 0
+  fi
+  local name path recorded actual
+  for name in "${ext_owned_files[@]}"; do
+    path="$ext_dir/$name"
+    if [[ -L $path ]]; then
+      echo "warning: kept $path; it is a symlink" >&2
+      continue
+    fi
+    [[ -e $path ]] || continue
+    if [[ ! -f $path ]]; then
+      echo "warning: kept $path; it is not a regular file" >&2
+      continue
+    fi
+    recorded="$(ext_field "$name")"
+    actual="$(file_sha256 "$path")"
+    if sha256_valid "$recorded" && [[ -n $actual && $actual == "$recorded" ]]; then
+      rm -f "$path" && echo "removed $path"
+    else
+      echo "warning: kept modified or untracked $path; it does not match the extension receipt" >&2
+    fi
+  done
+  rm -f "$ext_state_file"
+  if [[ -f $menu_sync_status_file && ! -L $menu_sync_status_file ]]; then
+    rm -f "$menu_sync_status_file"
+  fi
+  release_ext_lock
+  if [[ -d $ext_dir && ! -L $ext_dir ]]; then
+    rmdir "$ext_dir" 2>/dev/null || true
+  fi
+  rmdir "$state_dir" 2>/dev/null || true
+}
+
+installed_daemon_running() {
+  binary_managed && daemon_running "$native_bin"
+}
+
+launch_daemon() {
+  local exe="$1" _
+  [[ -x $exe ]] || return 0
+  daemon_running "$exe" && return 0
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f "$exe" --background </dev/null >/dev/null 2>&1 8>&- || true
+  else
+    nohup "$exe" --background </dev/null >/dev/null 2>&1 8>&- &
+  fi
+  for _ in {1..20}; do
+    daemon_running "$exe" && break
+    sleep 0.1
+  done
+}
+
+launch_watcher() {
+  extension_owned_file watch.sh || return 0
+  extension_owned_file watch.js || return 0
+  local watch="$ext_dir/watch.sh"
+  [[ -x $watch ]] || return 0
+  if command -v setsid >/dev/null 2>&1; then
+    setsid -f "$watch" </dev/null >/dev/null 2>&1 8>&- || true
+  else
+    nohup "$watch" </dev/null >/dev/null 2>&1 8>&- &
+  fi
+}
+
+start_background() {
+  launch_daemon "$native_bin"
+  launch_watcher
+}
+
+stop_watcher() {
+  extension_owned_file watch.js || return 0
+  local runtime pidfile pid
+  local -a args
+  if [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR && -O $XDG_RUNTIME_DIR ]]; then
+    runtime="$XDG_RUNTIME_DIR/omablade"
+  else
+    runtime="${TMPDIR:-/tmp}/omablade-$(id -u)"
+  fi
+  pidfile="$runtime/omarchy-watch.pid"
+  if [[ -r $pidfile ]]; then
+    pid="$(head -n 1 "$pidfile" 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]] && [[ -r /proc/$pid/cmdline ]]; then
+      mapfile -d '' -t args < "/proc/$pid/cmdline" || true
+      if [[ ${args[0]##*/} == node ]] \
+          && [[ ${args[1]:-} == "$ext_dir/watch.js" || ${args[1]:-} == "$ext_dir_recorded/watch.js" ]]; then
+        kill "$pid" 2>/dev/null || true
+      fi
+    fi
+    rm -f "$pidfile"
+  fi
+  for pid in $(pgrep -f 'extensions/omarchy/watch\.js' 2>/dev/null || true); do
+    [[ -r /proc/$pid/cmdline ]] || continue
+    mapfile -d '' -t args < "/proc/$pid/cmdline" || true
+    if [[ ${args[0]##*/} == node ]] \
+        && [[ ${args[1]:-} == "$ext_dir/watch.js" || ${args[1]:-} == "$ext_dir_recorded/watch.js" ]]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+}
+
+desktop_quote_exec() {
+  local s="$1"
+  if [[ $s =~ ^[A-Za-z0-9_@%+=:,./-]+$ ]]; then
+    printf '%s' "$s"
+    return 0
+  fi
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//\`/\\\`}"
+  s="${s//\$/\\\$}"
+  printf '"%s"' "$s"
+}
+
+install_desktop() {
+  local exe="${1:-}"
+  [[ -n $exe ]] || exe="$native_bin"
+  local exe_q
+  exe_q="$(desktop_quote_exec "$exe")"
+  if [[ -e $desktop_dest ]] && ! grep -q "^${desktop_marker}$" "$desktop_dest"; then
+    return 0
+  fi
+  mkdir -p "${desktop_dest%/*}" || return 0
+  local tmp
+  tmp="$(mktemp "${desktop_dest%/*}/.omablade.XXXXXX")" || return 0
+  if ! printf '%s\n' \
+    '[Desktop Entry]' \
+    'Type=Application' \
+    'Name=Omablade' \
+    'GenericName=Launcher' \
+    'Comment=Omarchy-first launcher with live theme colours and Omarchy menu actions' \
+    "Exec=$exe_q --toggle" \
+    "TryExec=$exe" \
+    "Icon=$icon" \
+    'Terminal=false' \
+    'StartupNotify=false' \
+    'Categories=Utility;' \
+    'Keywords=launcher;omarchy;omablade;search;clipboard;spotlight;' \
+    "$desktop_marker" > "$tmp"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod 0644 "$tmp" || { rm -f "$tmp"; return 0; }
+  if [[ -f $desktop_dest && ! -L $desktop_dest ]] && cmp -s "$tmp" "$desktop_dest"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  mv -f "$tmp" "$desktop_dest" || rm -f "$tmp"
+}
+
+remove_desktop() {
+  if [[ -f $desktop_dest ]] && grep -q "^${desktop_marker}$" "$desktop_dest"; then
+    rm -f "$desktop_dest"
+  fi
+}
+
+strip_legacy_block() {
+  local file="$1"
+  [[ -f $file ]] || return 0
+  grep -q -- '-- omablade: begin' "$file" || return 0
+  local tmp
+  tmp="$(mktemp "${file}.omablade.XXXXXX")"
+  awk '
+    /-- omablade: begin/ { skip = 1; next }
+    /-- omablade: end/ { skip = 0; next }
+    !skip { print }
+  ' "$file" > "$tmp"
+  cat "$tmp" > "$file"
+  rm -f "$tmp"
+}
+
+# Print the chord of the first Omablade `o.bind(...)`/`hl.bind(...)` line in `file`.
+omablade_chord_from_file() {
+  local file="$1" line
+  [[ -r $file ]] || return 0
+  line="$(grep -E '^[[:space:]]*(o|hl)\.bind[[:space:]]*\(' "$file" 2>/dev/null |
+    grep -iF -e 'omablade' |
+    head -n 1 || true)"
+  [[ -n $line ]] || return 0
+  if [[ $line =~ \"([^\"]+)\" ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  elif [[ $line =~ \'([^\']+)\' ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  fi
+}
+
+# Print binding lines that conflict with `chord`, treating existing Omablade bindings as free.
+binding_conflicts() {
+  local chord="$1" print_pattern legacy_pattern
+  case "$chord" in
+    "ALT + SPACE")
+      print_pattern='^ALT[ +]+SPACE[[:space:]]'
+      legacy_pattern="\"ALT \+ SPACE\"|'ALT \+ SPACE'|=[[:space:]]*ALT, ?SPACE"
+      ;;
+    "ALT + SHIFT + SPACE")
+      print_pattern='^(SHIFT[ +]+ALT|ALT[ +]+SHIFT)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"(ALT \+ SHIFT \+ SPACE|SHIFT \+ ALT \+ SPACE)\"|'(ALT \+ SHIFT \+ SPACE|SHIFT \+ ALT \+ SPACE)'|=[[:space:]]*(ALT, ?SHIFT|SHIFT, ?ALT), ?SPACE|=[[:space:]]*(ALT SHIFT|SHIFT ALT), ?SPACE)"
+      ;;
+    "SUPER + SHIFT + ALT + SPACE")
+      print_pattern='^(SUPER[ +]+SHIFT[ +]+ALT|SUPER[ +]+ALT[ +]+SHIFT)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"SUPER \+ SHIFT \+ ALT \+ SPACE\"|'SUPER \+ SHIFT \+ ALT \+ SPACE'|=[[:space:]]*SUPER SHIFT ALT, ?SPACE|=[[:space:]]*SUPER, ?SHIFT, ?ALT, ?SPACE)"
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+  if command -v omarchy >/dev/null 2>&1; then
+    omarchy menu keybindings --print 2>/dev/null |
+      grep -E "$print_pattern" |
+      grep -viF -e 'Omablade' || true
+  else
+    grep -rnE "$legacy_pattern" "$hypr_dir" 2>/dev/null |
+      grep -vF -e "$hypr_file:" |
+      grep -vE '^\S+:[0-9]+:\s*(--|#)' |
+      grep -viF -e 'Omablade' || true
+  fi
+}
+
+shell_quote_single() {
+  local s="$1"
+  s=${s//\'/\'\\\'\'}
+  printf "'%s'" "$s"
+}
+
+lua_quote() {
+  local s="$1"
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//$'\n'/\\n}
+  s=${s//$'\r'/\\r}
+  printf '"%s"' "$s"
+}
+
+is_omablade_cli_checkout() {
+  local path="$1"
+  [[ -n $path && -f $path && ! -L $path && ${path##*/} == omablade-ctl ]] || return 1
+  grep -qF "PLUGIN_ID=\"$PLUGIN_ID\"" "$path"
+}
+
+link_cli() {
+  cli_linked && return 0
+  mkdir -p "$bin_dir"
+  if [[ -L $cli_link ]]; then
+    local target
+    target="$(readlink -f "$cli_link" 2>/dev/null || true)"
+    if [[ -n $target && $target == "$self" ]] || is_omablade_cli_checkout "$target"; then
+      ln -sfn "$self" "$cli_link"
+      echo "linked $cli_link"
+    else
+      echo "warning: left foreign symlink $cli_link untouched; it does not point to an Omablade CLI" >&2
+    fi
+  elif [[ -e $cli_link ]]; then
+    echo "left $cli_link alone; it is not a symlink"
+  else
+    ln -sfn "$self" "$cli_link"
+    echo "linked $cli_link"
+  fi
+}
+
+cli_linked() {
+  [[ -L $cli_link && $(readlink -f "$cli_link") == "$self" ]]
+}
+
+plugin_enabled() {
+  local json
+  json="$(omarchy plugin list --json 2>/dev/null)" || return 1
+  if command -v jq >/dev/null 2>&1; then
+    jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled)' <<<"$json" >/dev/null 2>&1
+  else
+    tr -d '\n' <<<"$json" | grep -o "{[^{}]*\"id\":\"$PLUGIN_ID\"[^{}]*}" | grep -q '"enabled":true'
+  fi
+}
+
+ensure_wgpu() {
+  if [[ -n ${WGPU_NATIVE_PREFIX:-} ]]; then
+    if [[ ! -f "$WGPU_NATIVE_PREFIX/include/webgpu/webgpu.h" || ! -f "$WGPU_NATIVE_PREFIX/lib/libwgpu_native.a" ]]; then
+      die "WGPU_NATIVE_PREFIX=$WGPU_NATIVE_PREFIX lacks include/webgpu/webgpu.h or lib/libwgpu_native.a"
+    fi
+    return 0
+  fi
+  if [[ -f /usr/local/include/webgpu/webgpu.h && -f /usr/local/lib/libwgpu_native.a ]]; then return 0; fi
+  if [[ -f "$wgpu_dir/include/webgpu/webgpu.h" && -f "$wgpu_dir/lib/libwgpu_native.a" ]]; then return 0; fi
+  command -v curl >/dev/null 2>&1 || die "curl is required to fetch wgpu-native"
+  command -v unzip >/dev/null 2>&1 || die "unzip is required to fetch wgpu-native"
+  echo "==> downloading pinned wgpu-native SDK into $wgpu_dir"
+  sdk_cleanup="$(mktemp -d)"
+  curl -fsSL "$wgpu_url" -o "$sdk_cleanup/wgpu.zip"
+  echo "$wgpu_sha  $sdk_cleanup/wgpu.zip" | sha256sum -c -
+  unzip -qo "$sdk_cleanup/wgpu.zip" -d "$sdk_cleanup/wgpu"
+  mkdir -p "$wgpu_dir/include/webgpu" "$wgpu_dir/lib"
+  cp -R "$sdk_cleanup/wgpu/include/webgpu/." "$wgpu_dir/include/webgpu/"
+  cp "$sdk_cleanup/wgpu/lib/libwgpu_native.a" "$wgpu_dir/lib/libwgpu_native.a"
+  cleanup_sdk
+}
+
+install_extensions_fallback() {
+  local existing_sha="$1"
+  local manifest="$ext_dir/switchblade.toml"
+  local fallback="$ext_src_dir/fallback.toml"
+  local message sha bytes tmp installed_sha
+  if [[ -n $existing_sha ]]; then
+    extension_owned_file switchblade.toml \
+      || die "refusing to overwrite modified $manifest"
+    sha="$(file_sha256 "$manifest")"
+    sha256_valid "$sha" || die "cannot hash existing manifest at $manifest"
+    bytes="$(wc -c < "$manifest" | tr -d '[:space:]')"
+    [[ $bytes =~ ^[0-9]+$ ]] || die "cannot measure existing manifest at $manifest"
+    message="Node.js is unavailable; preserved the existing verified Omarchy menu manifest"
+    write_menu_sync_status ok fallback "$manifest" "$sha" "$bytes" 0 "$message" \
+      || echo "warning: could not record menu sync status in $menu_sync_status_file" >&2
+    echo "warning: Node.js not found; kept the existing verified Omarchy menu manifest." >&2
+    echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+    return 0
+  fi
+  if [[ -e $manifest || -L $manifest ]]; then
+    die "refusing to overwrite existing $manifest; no verified manifest receipt exists"
+  fi
+  if [[ ! -f $fallback || -L $fallback ]]; then
+    die "Node.js not found and bundled fallback manifest is missing at $fallback"
+  fi
+  sha="$(file_sha256 "$fallback")"
+  sha256_valid "$sha" || die "cannot hash bundled fallback manifest at $fallback"
+  bytes="$(wc -c < "$fallback" | tr -d '[:space:]')"
+  [[ $bytes =~ ^[0-9]+$ ]] || die "cannot measure bundled fallback manifest at $fallback"
+  tmp="$(mktemp "$ext_dir/.switchblade.XXXXXX")" || die "cannot stage fallback manifest in $ext_dir"
+  if ! cp "$fallback" "$tmp" || ! chmod 0600 "$tmp" || ! mv -f "$tmp" "$manifest"; then
+    rm -f "$tmp"
+    die "failed to install bundled fallback manifest at $manifest"
+  fi
+  installed_sha="$(file_sha256 "$manifest")"
+  if [[ -z $installed_sha || $installed_sha != "$sha" ]]; then
+    rm -f "$manifest"
+    die "bundled fallback manifest changed while installing $manifest"
+  fi
+  if ! update_ext_manifest_receipt "$sha"; then
+    rm -f "$manifest"
+    die "failed to record switchblade.toml in $ext_state_file"
+  fi
+  message="Node.js is unavailable; using the bundled fallback Omarchy menu manifest"
+  write_menu_sync_status ok fallback "$manifest" "$sha" "$bytes" 0 "$message" \
+    || echo "warning: could not record menu sync status in $menu_sync_status_file" >&2
+  echo "warning: Node.js not found; installed the bundled fallback Omarchy menu manifest." >&2
+  echo "         Install Node (e.g. 'omarchy pkg add nodejs') and run: node $ext_dir/sync.js" >&2
+}
+
+install_extensions() {
+  local name src sha node
+  local sync_sha watch_sha watchsh_sha runaction_sha manifest_sha recorded_manifest
+  for name in "${ext_static_files[@]}"; do
+    [[ -f $ext_src_dir/$name ]] || die "missing extension file $ext_src_dir/$name"
+  done
+  sync_sha="$(file_sha256 "$ext_src_dir/sync.js")"
+  watch_sha="$(file_sha256 "$ext_src_dir/watch.js")"
+  watchsh_sha="$(file_sha256 "$ext_src_dir/watch.sh")"
+  runaction_sha="$(file_sha256 "$ext_src_dir/run-action")"
+  for sha in "$sync_sha" "$watch_sha" "$watchsh_sha" "$runaction_sha"; do
+    sha256_valid "$sha" || die "cannot hash extension files in $ext_src_dir"
+  done
+
+  verify_extension_targets
+  ext_lock_acquire || die "cannot acquire $ext_lock_dir"
+  verify_extension_targets
+
+  install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+  if [[ ! -d $ext_dir ]]; then
+    install -d -m 0755 "$ext_dir" || die "cannot create $ext_dir"
+  fi
+  [[ -d $ext_dir && ! -L $ext_dir ]] || die "refusing to use non-directory $ext_dir"
+
+  manifest_sha=""
+  if ext_receipt_valid; then
+    recorded_manifest="$(ext_field switchblade.toml)"
+    if [[ -f $ext_dir/switchblade.toml && ! -L $ext_dir/switchblade.toml ]] \
+        && sha256_valid "$recorded_manifest" \
+        && [[ $(file_sha256 "$ext_dir/switchblade.toml") == "$recorded_manifest" ]]; then
+      manifest_sha="$recorded_manifest"
+    fi
+  fi
+
+  ext_stage_dir="$(mktemp -d "$ext_dir/.omablade-stage.XXXXXX")" || die "cannot stage extension files in $ext_dir"
+  for name in "${ext_static_files[@]}"; do
+    src="$ext_src_dir/$name"
+    if ! cp "$src" "$ext_stage_dir/$name" || ! chmod 0755 "$ext_stage_dir/$name"; then
+      die "failed to stage extension file $name"
+    fi
+  done
+
+  ext_backup_dir="$(mktemp -d "$state_dir/.ext-backup.XXXXXX")" || die "cannot stage extension backup"
+  for name in "${ext_static_files[@]}"; do
+    if [[ -f $ext_dir/$name && ! -L $ext_dir/$name ]]; then
+      cp -p "$ext_dir/$name" "$ext_backup_dir/$name" || die "failed to preserve existing $name"
+    fi
+  done
+
+  for name in "${ext_static_files[@]}"; do
+    if ! mv -f "$ext_stage_dir/$name" "$ext_dir/$name"; then
+      rollback_extension_static_files "$ext_backup_dir"
+      die "failed to install $ext_dir/$name"
+    fi
+  done
+
+  if ! write_ext_state_file "$ext_dir_recorded" "$sync_sha" "$watch_sha" "$watchsh_sha" "$runaction_sha" "$manifest_sha"; then
+    rollback_extension_static_files "$ext_backup_dir"
+    die "failed to record the installed extension files in $ext_state_file"
+  fi
+
+  cleanup_extension_staging
+  release_ext_lock
+
+  node="$(find_node || true)"
+  if [[ -n $node ]]; then
+    if ! ( cd "$ext_dir" && OMABLADE_SYNC_SOURCE=install "$node" "$ext_dir/sync.js" ); then
+      die "Omarchy menu sync failed; extension files and receipt were kept consistent and the existing manifest was left unchanged"
+    fi
+    echo "==> generated Omarchy menu commands"
+    if [[ -f $ext_dir/switchblade.toml && ! -L $ext_dir/switchblade.toml ]]; then
+      local manifest_new
+      manifest_new="$(file_sha256 "$ext_dir/switchblade.toml")"
+      if sha256_valid "$manifest_new"; then
+        update_ext_manifest_receipt "$manifest_new" \
+          || echo "warning: could not record switchblade.toml in $ext_state_file" >&2
+      fi
+    fi
+  else
+    install_extensions_fallback "$manifest_sha"
+  fi
+}
+
+plugin_target_owned() {
+  local target
+  target="$(readlink -f "$plugin_link" 2>/dev/null || true)"
+  [[ -n $target && -d $target ]] || return 1
+  [[ $target == "$repo" ]] && return 0
+  [[ -f $target/manifest.json ]] || return 1
+  grep -qE "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\"" "$target/manifest.json"
+}
+
+enable_plugin() {
+  if ! managed; then
+    mkdir -p "$plugins_dir"
+    if [[ -e $plugin_link || -L $plugin_link ]]; then
+      if [[ ! -L $plugin_link ]]; then
+        die "$plugin_link exists and is not a symlink; remove it with: omarchy plugin remove $PLUGIN_ID"
+      fi
+      if ! plugin_target_owned; then
+        die "refusing to replace $plugin_link; it points to a different plugin; remove it with: omarchy plugin remove $PLUGIN_ID"
+      fi
+    fi
+    ln -sfn "$repo" "$plugin_link"
+    echo "linked $plugin_link -> $repo"
+  fi
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  fi
+  if command -v omarchy >/dev/null 2>&1; then
+    local found=0 _
+    for _ in {1..50}; do
+      if omarchy plugin list --json 2>/dev/null | grep -q "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\""; then
+        found=1
+        break
+      fi
+      sleep 0.1
+    done
+    if (( found )); then
+      if ! plugin_enabled; then
+        omarchy plugin enable "$PLUGIN_ID" --section right >/dev/null 2>&1 \
+          || echo "warning: could not enable $PLUGIN_ID; run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+      fi
+    elif command -v omarchy-shell >/dev/null 2>&1; then
+      echo "warning: omarchy-shell has not discovered $PLUGIN_ID yet; run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+    else
+      echo "warning: omarchy-shell is not running; after login run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+    fi
+  else
+    echo "warning: omarchy CLI not found; after installing Omarchy run: omarchy plugin enable $PLUGIN_ID --section right" >&2
+  fi
+}
+
+build_source() {
+  local version="${1:-}" blood_tag
+  [[ -f "$repo/scripts/build-linux.sh" ]] || die "source checkout missing scripts/build-linux.sh"
+  [[ -f "$repo/scripts/toolchain.sh" ]] || die "source checkout missing scripts/toolchain.sh"
+  blood_tag="$(sed -n 's/^BLOOD_TAG="\([^"]*\)".*/\1/p' "$repo/scripts/toolchain.sh" | head -n 1)"
+  [[ -n $blood_tag ]] || die "cannot read pinned Blood version from $repo/scripts/toolchain.sh"
+  ensure_wgpu
+  if [[ ! -x "$repo/.toolchain/$blood_tag/blood" ]]; then
+    echo "==> installing pinned Blood toolchain"
+    "$repo/scripts/install-toolchain.sh"
+  fi
+  echo "==> building Omablade"
+  if [[ -n $version ]]; then
+    SWITCHBLADE_VERSION="$version" SWITCHBLADE_BUILD_CHANNEL=omablade SWITCHBLADE_RUN_TESTS=0 \
+      "$repo/scripts/build-linux.sh"
+  else
+    SWITCHBLADE_BUILD_CHANNEL=omablade SWITCHBLADE_RUN_TESTS=0 "$repo/scripts/build-linux.sh"
+  fi
+}
+
+fetch_prebuilt_binary() {
+  local version asset tag url sha_url dir archive expected record_name extra actual bin
+  local -a checksum_lines=()
+  prebuilt_bin_path=""
+  if ! version="$(omablade_version)"; then
+    echo "warning: cannot determine version from $repo/VERSION for the prebuilt release" >&2
+    return 1
+  fi
+  local tool
+  for tool in curl tar sha256sum gh; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+      echo "warning: prebuilt install requires $tool" >&2
+      return 1
+    fi
+  done
+  asset="omablade-$version-linux-x64.tar.gz"
+  tag="omablade-v$version"
+  url="$release_base/$tag/$asset"
+  sha_url="$url.sha256"
+  cleanup_release
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/omablade-release.XXXXXX")" || {
+    echo "warning: cannot create a temporary directory for the prebuilt release" >&2
+    return 1
+  }
+  release_cleanup="$dir"
+  archive="$dir/$asset"
+  if ! curl -fsSL --connect-timeout 15 --max-time 300 "$url" -o "$archive" 2>/dev/null; then
+    echo "warning: could not download prebuilt Omablade from $url" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! curl -fsSL --connect-timeout 15 --max-time 60 "$sha_url" -o "$archive.sha256" 2>/dev/null; then
+    echo "warning: could not download prebuilt checksum from $sha_url" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! mapfile -t checksum_lines < "$archive.sha256" || (( ${#checksum_lines[@]} != 1 )); then
+    echo "warning: malformed checksum file for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  read -r expected record_name extra <<<"${checksum_lines[0]}" || true
+  record_name="${record_name#\*}"
+  if ! sha256_valid "$expected" || [[ $record_name != "$asset" ]] || [[ -n ${extra:-} ]]; then
+    echo "warning: invalid checksum entry for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  actual="$(file_sha256 "$archive")"
+  if ! sha256_valid "$actual" || [[ $actual != "$expected" ]]; then
+    echo "warning: prebuilt checksum verification failed for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! gh attestation verify "$archive" --repo "$release_repo" --signer-workflow "$release_workflow" --deny-self-hosted-runners >/dev/null 2>&1; then
+    echo "warning: prebuilt build provenance verification failed for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  mkdir -p "$dir/extract" || { cleanup_release; return 1; }
+  if ! tar -xzf "$archive" -C "$dir/extract" 2>/dev/null; then
+    echo "warning: could not extract prebuilt release $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  bin="$dir/extract/omablade"
+  if [[ ! -f $bin || -L $bin ]]; then
+    echo "warning: prebuilt release $asset is missing top-level omablade executable" >&2
+    cleanup_release
+    return 1
+  fi
+  if [[ ! -x $bin ]] && ! chmod 0755 "$bin"; then
+    echo "warning: prebuilt omablade binary is not executable" >&2
+    cleanup_release
+    return 1
+  fi
+  local version_out
+  if ! version_out="$("$bin" --version 2>/dev/null)"; then
+    echo "warning: prebuilt omablade binary failed to report its version" >&2
+    cleanup_release
+    return 1
+  fi
+  version_out="${version_out%%$'\n'*}"
+  if [[ $version_out != "switchblade $version "* ]]; then
+    echo "warning: prebuilt binary version '$version_out' does not match 'switchblade $version'" >&2
+    cleanup_release
+    return 1
+  fi
+  prebuilt_bin_path="$bin"
+  return 0
+}
+
+bootstrap_binary_ready() {
+  binary_managed || return 1
+  local version release out
+  version="$(omablade_version || true)"
+  [[ -n $version ]] || return 0
+  release="$(recorded_field release)"
+  if [[ -n $release ]]; then
+    [[ $release == "$version" ]]
+    return
+  fi
+  # Older install receipts did not record a release. Trust a binary whose
+  # version matches, and avoid reinstalling when it cannot report one (for
+  # example a local test stub) rather than churning on every shell start.
+  out="$("$native_bin" --version 2>/dev/null | head -n 1 || true)"
+  [[ -z $out || $out == "switchblade $version "* || $out == "switchblade $version" ]]
+}
+
+extensions_up_to_date() {
+  ext_receipt_valid || return 1
+  [[ -d $ext_dir && ! -L $ext_dir ]] || return 1
+  local name src_sha
+  for name in "${ext_static_files[@]}"; do
+    extension_owned_file "$name" || return 1
+    [[ -f $ext_src_dir/$name ]] || return 1
+    src_sha="$(file_sha256 "$ext_src_dir/$name")"
+    sha256_valid "$src_sha" || return 1
+    [[ $(ext_field "$name") == "$src_sha" ]] || return 1
+  done
+  extension_owned_file switchblade.toml
+}
+
+bootstrap_source_build_ready() {
+  [[ -f $repo/scripts/build-linux.sh && -f $repo/scripts/toolchain.sh ]] || return 1
+  local cc="${CC:-clang}"
+  command -v "$cc" >/dev/null 2>&1 || return 1
+  command -v pkg-config >/dev/null 2>&1
+}
+
+bootstrap_preflight_binary() { verify_writable_target; }
+bootstrap_preflight_extensions() { verify_extension_targets; }
+
+bootstrap_prepare_binary() {
+  local version binary_src
+  version="$(omablade_version || true)"
+  if [[ -x "$repo/.build/switchblade" ]]; then
+    binary_src="$repo/.build/switchblade"
+  elif fetch_prebuilt_binary; then
+    binary_src="$prebuilt_bin_path"
+  else
+    if ! bootstrap_source_build_ready; then
+      die "verified prebuilt release unavailable and source-build prerequisites are missing"
+    fi
+    echo "warning: prebuilt Omablade binary unavailable; falling back to source build" >&2
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
+  fi
+  verify_writable_target
+  if binary_managed && daemon_running "$native_bin"; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  install_binary "$binary_src"
+  cleanup_release
+}
+
+bootstrap_status_field() { field_from_file "$bootstrap_status_file" "$1"; }
+
+bootstrap_status_is_ok() {
+  [[ -f $bootstrap_status_file && ! -L $bootstrap_status_file ]] || return 1
+  [[ $(bootstrap_status_field status) == ok ]]
+}
+
+bootstrap_status_blocked() {
+  [[ -f $bootstrap_status_file && ! -L $bootstrap_status_file ]] || return 1
+  [[ $(bootstrap_status_field status) == failed ]] || return 1
+  local attempted now release version
+  attempted="$(bootstrap_status_field attempted_at)"
+  [[ $attempted =~ ^[0-9]+$ ]] || return 1
+  now="$(date +%s)"
+  (( now - attempted < bootstrap_retry_seconds )) || return 1
+  release="$(bootstrap_status_field release)"
+  version="$(omablade_version || true)"
+  [[ -n $release && -n $version ]] || return 0
+  [[ $release == "$version" ]]
+}
+
+write_bootstrap_status() {
+  local status="$1" message="${2:-}" tmp release
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  message="${message//$'\t'/ }"
+  message="${message:0:400}"
+  release="$(omablade_version || true)"
+  install -d -m 0700 "$state_dir" || return 1
+  tmp="$(mktemp "$state_dir/.bootstrap.XXXXXX")" || return 1
+  if ! (umask 077; {
+      printf 'version=1\n'
+      printf 'status=%s\n' "$status"
+      printf 'attempted_at=%s\n' "$(date +%s)"
+      printf 'release=%s\n' "$release"
+      printf 'message=%s\n' "$message"
+    } > "$tmp"); then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 0600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$bootstrap_status_file" || { rm -f "$tmp"; return 1; }
+}
+
+run_bootstrap_step() {
+  local fn="$1" log rc line
+  log="$(mktemp "$state_dir/.bootstrap-log.XXXXXX")" || return 1
+  if ( trap cleanup EXIT; "$fn" ) >"$log" 2>&1; then
+    [[ -s $log ]] && cat "$log" >&2
+    rm -f "$log"
+    return 0
+  else
+    rc=$?
+  fi
+  line="$(grep -v '^[[:space:]]*$' "$log" 2>/dev/null | tail -n 1 || true)"
+  last_step_error="${line:-$fn failed}"
+  [[ -s $log ]] && cat "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
+cmd_bootstrap() {
+  install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>>"$bootstrap_lock_file" || die "cannot open $bootstrap_lock_file"
+    flock -n 8 || return 0
+  fi
+
+  local blocked=0 binary_ok=0 failed=0 failure=""
+  bootstrap_status_blocked && blocked=1
+  if bootstrap_binary_ready; then
+    binary_ok=1
+  elif (( blocked )) && binary_managed; then
+    binary_ok=1
+  fi
+
+  if (( blocked == 0 )); then
+    if (( binary_ok == 0 )); then
+      if ! run_bootstrap_step bootstrap_preflight_binary; then
+        failed=1
+        failure="${last_step_error:-refusing to overwrite $native_bin}"
+      fi
+    fi
+    if (( failed == 0 )) && ! extensions_up_to_date; then
+      if ! run_bootstrap_step bootstrap_preflight_extensions; then
+        failed=1
+        failure="${last_step_error:-refusing to use $ext_dir}"
+      fi
+    fi
+    if (( failed == 0 && binary_ok == 0 )); then
+      if run_bootstrap_step bootstrap_prepare_binary; then
+        binary_ok=1
+      else
+        failed=1
+        failure="${last_step_error:-installing the Omablade binary failed}"
+        binary_managed && binary_ok=1
+      fi
+    fi
+    if (( failed == 0 && binary_ok )) && ! extensions_up_to_date; then
+      if ! run_bootstrap_step install_extensions; then
+        failed=1
+        [[ -n $failure ]] || failure="${last_step_error:-installing the extension pack failed}"
+      fi
+    fi
+  fi
+
+  if (( binary_ok )); then
+    install_desktop "$(resolve_bin)"
+    link_cli
+    start_background
+  fi
+
+  if (( failed )); then
+    write_bootstrap_status failed "$failure" || true
+    return 1
+  fi
+  if (( blocked == 0 )) && ! bootstrap_status_is_ok; then
+    write_bootstrap_status ok "" || true
+  fi
+  return 0
+}
+
+cmd_install() {
+  local force_build=0 no_plugin=0
+  while (( $# > 0 )); do
+    case "$1" in
+      --build) force_build=1 ;;
+      --no-plugin) no_plugin=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl install [--build] [--no-plugin]" ;;
+    esac
+    shift
+  done
+
+  if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    die "install is for Linux/Omarchy x86_64"
+  fi
+  [[ -f "$repo/manifest.json" ]] || die "plugin manifest missing at $repo"
+
+  verify_extension_targets
+  verify_writable_target
+
+  local version binary_src
+  version="$(omablade_version || true)"
+  if (( force_build )); then
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
+  elif [[ -x "$repo/.build/switchblade" ]]; then
+    binary_src="$repo/.build/switchblade"
+  elif fetch_prebuilt_binary; then
+    binary_src="$prebuilt_bin_path"
+  else
+    echo "warning: prebuilt Omablade binary unavailable; falling back to source build" >&2
+    build_source "$version"
+    binary_src="$repo/.build/switchblade"
+  fi
+
+  verify_writable_target
+  if binary_managed && daemon_running "$native_bin"; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  install_binary "$binary_src"
+  cleanup_release
+
+  echo "==> installing Omarchy extension pack"
+  install_extensions
+  install_desktop "$native_bin"
+  link_cli
+
+  if (( no_plugin == 0 )) && [[ -d "$HOME/.config/omarchy" ]]; then
+    enable_plugin
+  elif (( no_plugin == 0 )); then
+    echo "warning: ~/.config/omarchy not found; skipping plugin enable" >&2
+  fi
+
+  start_background
+  if [[ ! -f $hypr_file ]]; then
+    echo "bind a hotkey with: omablade-ctl setup hyprland"
+  elif ! grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+    echo "hotkey file exists but is not loaded; run: omablade-ctl setup hyprland"
+  else
+    echo "==> Omablade is ready"
+  fi
+}
+
+cmd_setup_hyprland() {
+  local assume_yes=0 no_plugin=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) assume_yes=1 ;;
+      --no-plugin) no_plugin=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
+    esac
+  done
+
+  [[ -f $hypr_main ]] || die "no $hypr_main; this setup targets Lua-configured Hyprland"
+
+  local plugin_manages_startup=0
+  if [[ ! -f $hypr_file ]] && (( no_plugin == 0 )) && plugin_enabled; then
+    plugin_manages_startup=1
+  fi
+
+  local plan=() legacy_files=() file chosen_chord="" final_chord="" conflicts="" conflict_report="" candidate
+  local -a candidate_chords=("ALT + SPACE" "ALT + SHIFT + SPACE" "SUPER + SHIFT + ALT + SPACE")
+  for file in "$legacy_bindings" "$legacy_autostart"; do
+    if grep -q -- '-- omablade: begin' "$file" 2>/dev/null; then
+      legacy_files+=("$file")
+      plan+=("remove the old -- omablade block from $file")
+    fi
+  done
+  if [[ -f $hypr_file ]]; then
+    final_chord="$(omablade_chord_from_file "$hypr_file")"
+    if [[ -n $final_chord ]]; then
+      plan+=("keep your existing $hypr_file (binds $final_chord)")
+    else
+      plan+=("keep your existing $hypr_file")
+    fi
+  else
+    for candidate in "${candidate_chords[@]}"; do
+      conflicts="$(binding_conflicts "$candidate")"
+      if [[ -z $conflicts ]]; then
+        chosen_chord="$candidate"
+        break
+      fi
+      conflict_report+="${candidate}:"$'\n'"${conflicts}"$'\n'
+    done
+    if [[ -z $chosen_chord ]]; then
+      echo "all candidate Omablade chords are already bound:" >&2
+      printf '  - %s\n' "${candidate_chords[@]}" >&2
+      if [[ -n $conflict_report ]]; then
+        printf '%s' "$conflict_report" >&2
+      fi
+      die "unbind one of these chords, or write $hypr_file yourself with another key"
+    fi
+    final_chord="$chosen_chord"
+    if (( plugin_manages_startup )); then
+      plan+=("write $hypr_file, binding $chosen_chord to Omablade (plugin service manages startup)")
+    else
+      plan+=("write $hypr_file, binding $chosen_chord to Omablade (starts daemon and watcher at login)")
+    fi
+  fi
+
+  local needs_require=1
+  if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+    needs_require=0
+    plan+=("keep the require(\"hypr.omablade\") line in $hypr_main")
+  else
+    plan+=("append require(\"hypr.omablade\") to $hypr_main")
+  fi
+  plan+=("reload Hyprland")
+
+  echo "omablade-ctl setup hyprland will:"
+  printf '  - %s\n' "${plan[@]}"
+  confirm "Make these changes?" "$assume_yes" || die "nothing changed"
+
+  for file in "${legacy_files[@]}"; do
+    strip_legacy_block "$file"
+  done
+
+  if [[ ! -f $hypr_file ]]; then
+    [[ -x $native_bin ]] || echo "warning: $native_bin is not installed yet; run: omablade-ctl install" >&2
+    local toggle_cmd background_cmd watch_cmd
+    toggle_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --toggle")"
+    background_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --background")"
+    watch_cmd="$(lua_quote "$(shell_quote_single "$ext_dir/watch.sh")")"
+    {
+      printf '%s\n' '-- Written by `omablade-ctl setup hyprland`. Safe to edit; rerunning setup keeps it.'
+      printf '%s\n' "-- $chosen_chord opens Omablade; Super+Space stays Omarchy's own menu."
+      printf 'o.bind("%s", "Omablade", %s)\n' "$chosen_chord" "$toggle_cmd"
+      if (( plugin_manages_startup )); then
+        printf '%s\n' '-- Startup is managed by the Omablade Omarchy plugin service (--ensure).'
+      else
+        printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
+        printf 'o.exec_on_start(%s)\n' "$background_cmd"
+        printf 'o.exec_on_start(%s)\n' "$watch_cmd"
+      fi
+    } > "$hypr_file"
+    echo "wrote $hypr_file (binds $chosen_chord to Omablade)"
+  elif [[ -n $final_chord ]]; then
+    echo "kept $hypr_file (binds $final_chord to Omablade)"
+  else
+    echo "kept $hypr_file"
+  fi
+
+  if (( needs_require )); then
+    printf '\nrequire("hypr.omablade")\n' >> "$hypr_main"
+    echo "added require(\"hypr.omablade\") to $hypr_main"
+  fi
+
+  if command -v hyprctl >/dev/null 2>&1; then
+    hyprctl reload >/dev/null 2>&1 || true
+    if [[ -n $final_chord ]]; then
+      echo "reloaded Hyprland; $final_chord toggles Omablade"
+    else
+      echo "reloaded Hyprland"
+    fi
+  fi
+}
+
+cmd_uninstall() {
+  local assume_yes=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --yes|-y) assume_yes=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl uninstall [--yes]" ;;
+    esac
+  done
+
+  if [[ -x $native_bin ]] && binary_managed; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  stop_watcher
+  if [[ -f $bootstrap_lock_file && ! -L $bootstrap_lock_file ]]; then
+    rm -f "$bootstrap_lock_file"
+  fi
+  rm -f "$bootstrap_status_file"
+
+  local hotkey_present=0
+  if [[ -f $hypr_file ]]; then hotkey_present=1; fi
+  if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then hotkey_present=1; fi
+  if grep -q -- '-- omablade: begin' "$legacy_bindings" 2>/dev/null; then hotkey_present=1; fi
+  if grep -q -- '-- omablade: begin' "$legacy_autostart" 2>/dev/null; then hotkey_present=1; fi
+
+  if (( hotkey_present )); then
+    if ! (( assume_yes )) && ! interactive; then
+      echo "kept the hotkey; remove $hypr_file and its require yourself, or pass --yes"
+    elif confirm "Remove the hotkey ($hypr_file and its require in hyprland.lua)?" "$assume_yes"; then
+      rm -f "$hypr_file"
+      if [[ -f $hypr_main ]]; then
+        sed -i -E '/^\s*require\("hypr\.omablade"\)\s*$/d' "$hypr_main"
+      fi
+      strip_legacy_block "$legacy_bindings"
+      strip_legacy_block "$legacy_autostart"
+      if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+
+  if cli_linked; then
+    rm "$cli_link" && echo "removed $cli_link"
+  fi
+  remove_desktop
+  remove_managed_extensions
+  remove_managed_binary
+
+  if managed; then
+    echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
+    if command -v omarchy >/dev/null 2>&1; then
+      local args=()
+      (( assume_yes )) && args=(--yes)
+      exec omarchy plugin remove "$PLUGIN_ID" "${args[@]}"
+    fi
+    rm -rf "$plugin_link"
+    return 0
+  fi
+
+  if command -v omarchy >/dev/null 2>&1; then
+    omarchy plugin disable "$PLUGIN_ID" >/dev/null 2>&1 || true
+  fi
+  local link
+  while IFS= read -r link; do
+    [[ -n $link ]] && rm "$link" && echo "removed $link"
+  done < <(installed_links)
+  if command -v omarchy-shell >/dev/null 2>&1; then
+    omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  fi
+  echo "Omablade removed from Omarchy. Your ~/.config/switchblade data was kept."
+}
+
+report_menu_sync_doctor() {
+  local status_file="$menu_sync_status_file"
+  local manifest="$ext_dir/switchblade.toml"
+  local status source updated message bytes trimmed age ret=0
+  if [[ -L $status_file || ( -e $status_file && ! -f $status_file ) ]]; then
+    printf '  FAIL  %s is not a regular menu sync status file\n' "$status_file"
+    return 1
+  fi
+  if [[ ! -f $status_file ]]; then
+    if [[ -f $manifest ]] || sha256_valid "$(ext_field switchblade.toml)"; then
+      printf '  FAIL  menu sync status is missing (%s)\n' "$status_file"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      return 1
+    fi
+    printf '  info  menu sync status is missing; it is recorded by install or: node %s\n' "$ext_dir/sync.js"
+    return 0
+  fi
+  status="$(field_from_file "$status_file" status)"
+  source="$(field_from_file "$status_file" source)"
+  updated="$(field_from_file "$status_file" updated_at)"
+  message="$(field_from_file "$status_file" message)"
+  bytes="$(field_from_file "$status_file" manifest_bytes)"
+  trimmed="$(field_from_file "$status_file" trimmed)"
+  [[ -n $source ]] || source="unknown"
+  age="$(format_age "$updated")"
+  case "$status" in
+    ok)
+      printf '  ok    menu sync status ok (source=%s, age=%s)\n' "$source" "$age"
+      if [[ -n $message ]]; then
+        printf '  info  menu sync: %s\n' "$message"
+      elif [[ $source == fallback ]]; then
+        printf '  info  menu sync used the bundled fallback manifest (Node.js unavailable)\n'
+      fi
+      if [[ $bytes =~ ^[0-9]+$ ]]; then
+        if [[ $trimmed == 1 ]]; then
+          printf '  info  menu sync manifest: %s bytes, trimmed=1\n' "$bytes"
+        else
+          printf '  info  menu sync manifest: %s bytes, trimmed=0\n' "$bytes"
+        fi
+      fi
+      ;;
+    error)
+      printf '  FAIL  menu sync failed (source=%s, age=%s): %s\n' \
+        "$source" "$age" "${message:-unknown error}"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      if [[ $bytes =~ ^[0-9]+$ ]]; then
+        printf '  info  menu sync manifest: %s bytes, trimmed=%s\n' "$bytes" "${trimmed:-0}"
+      fi
+      ret=1
+      ;;
+    *)
+      printf '  FAIL  menu sync status is invalid in %s (status=%s)\n' "$status_file" "${status:-missing}"
+      printf '  info  rerun menu sync: node %s\n' "$ext_dir/sync.js"
+      ret=1
+      ;;
+  esac
+  return $ret
+}
+
+cmd_doctor() {
+  local bad=0
+  check() {
+    local label="$1"
+    shift
+    if "$@" >/dev/null 2>&1; then
+      printf '  ok    %s\n' "$label"
+    else
+      printf '  FAIL  %s\n' "$label"
+      bad=1
+    fi
+  }
+
+  echo "omablade doctor"
+  check "omablade binary is installed" test -x "$native_bin"
+  check "omablade binary matches the recorded install" binary_managed
+  check "omablade daemon is running" installed_daemon_running
+  if managed; then
+    printf '  ok    plugin is installed in %s\n' "$repo"
+  elif [[ -n $(current_link) ]]; then
+    printf '  ok    plugin is linked into %s\n' "$plugins_dir"
+  elif [[ -f $plugin_link/manifest.json ]] \
+      && grep -q "\"id\"[[:space:]]*:[[:space:]]*\"$PLUGIN_ID\"" "$plugin_link/manifest.json" 2>/dev/null; then
+    printf '  ok    plugin is installed in %s\n' "$plugin_link"
+  else
+    printf '  FAIL  plugin is not installed in %s\n' "$plugins_dir"
+    bad=1
+  fi
+  check "omarchy CLI is installed" command -v omarchy
+  check "plugin is enabled" plugin_enabled
+  check "extension receipt matches $ext_dir" ext_receipt_valid
+  check "extension files match the recorded install" extension_static_files_owned
+  local manifest_path="$ext_dir/switchblade.toml"
+  if [[ -L $manifest_path || ( -e $manifest_path && ! -f $manifest_path ) ]]; then
+    printf '  FAIL  %s is not a regular manifest file\n' "$manifest_path"
+    bad=1
+  elif [[ -f $manifest_path ]]; then
+    if extension_owned_file switchblade.toml; then
+      printf '  ok    extension manifest matches the receipt\n'
+    else
+      printf '  FAIL  extension manifest does not match the receipt\n'
+      bad=1
+    fi
+  elif sha256_valid "$(ext_field switchblade.toml)"; then
+    printf '  FAIL  extension manifest recorded in %s is missing\n' "$ext_state_file"
+    bad=1
+  else
+    printf '  info  extension manifest has not been generated yet; run: node %s\n' "$manifest_path"
+  fi
+  if ! report_menu_sync_doctor; then
+    bad=1
+  fi
+  check "desktop entry is installed" test -f "$desktop_dest"
+  check "CLI is linked" cli_linked
+  local hypr_chord="" legacy_chord="" hotkey_chord=""
+  if [[ -f $hypr_file ]]; then
+    hypr_chord="$(omablade_chord_from_file "$hypr_file")"
+  fi
+  if [[ -f $legacy_bindings ]]; then
+    legacy_chord="$(omablade_chord_from_file "$legacy_bindings")"
+  fi
+  hotkey_chord="${hypr_chord:-$legacy_chord}"
+  if [[ -f $hypr_file ]]; then
+    printf '  ok    hotkey file %s\n' "$hypr_file"
+    if grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null; then
+      printf '  ok    %s requires hypr.omablade\n' "$hypr_main"
+    else
+      printf '  FAIL  %s does not require hypr.omablade\n' "$hypr_main"
+      bad=1
+    fi
+  elif [[ -n $legacy_chord ]]; then
+    printf '  ok    legacy hotkey file %s\n' "$legacy_bindings"
+  else
+    printf '  info  no hotkey yet; run: omablade-ctl setup hyprland\n'
+  fi
+  if [[ -n $hotkey_chord ]]; then
+    printf '  ok    hotkey binds %s\n' "$hotkey_chord"
+  fi
+  if plugin_enabled; then
+    printf '  ok    plugin service manages startup\n'
+  else
+    printf '  info  plugin service is not managing startup\n'
+  fi
+  if [[ -n $(find_node || true) ]]; then
+    printf '  ok    Node.js is available for menu sync\n'
+  else
+    printf '  info  Node.js is missing; install it (e.g. omarchy pkg add nodejs) and run: node %s\n' "$ext_dir/sync.js"
+  fi
+  return $bad
+}
+
+exec_native() {
+  local exe
+  exe="$(resolve_bin)"
+  if [[ -z $exe || ! -x $exe ]]; then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send -a Omablade "Omablade is not installed" "Run: $repo/bin/omablade-ctl install"
+    fi
+    echo "omablade-ctl: omablade is not installed; run: $repo/bin/omablade-ctl install" >&2
+    exit 127
+  fi
+  exec "$exe" "$@"
+}
+
+require_native_bin() {
+  local exe
+  exe="$(resolve_bin)"
+  [[ -n $exe && -x $exe ]] || die "omablade is not installed; run: $repo/bin/omablade-ctl install"
+  printf '%s' "$exe"
+}
+
+cmd_show() {
+  local exe
+  exe="$(require_native_bin)"
+  launch_daemon "$exe"
+  if ! daemon_running "$exe"; then
+    die "could not start the Omablade daemon; run: $exe --background"
+  fi
+  "$exe" ctl show
+}
+
+cmd_hide() {
+  local exe
+  exe="$(require_native_bin)"
+  "$exe" ctl hide
+}
+
+if (( $# == 0 )); then
+  exec_native --toggle
+fi
+
+case "$1" in
+  -h|--help|help)
+    usage
+    ;;
+  toggle)
+    shift
+    exec_native --toggle "$@"
+    ;;
+  install)
+    shift
+    cmd_install "$@"
+    ;;
+  uninstall)
+    shift
+    cmd_uninstall "$@"
+    ;;
+  setup)
+    shift
+    case "${1:-}" in
+      hyprland)
+        shift
+        cmd_setup_hyprland "$@"
+        ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
+    esac
+    ;;
+  doctor)
+    cmd_doctor
+    ;;
+  --toggle)
+    exec_native "$@"
+    ;;
+  --install-desktop)
+    install_desktop "$(resolve_bin)"
+    ;;
+  --remove-desktop)
+    remove_desktop
+    ;;
+  --bootstrap)
+    cmd_bootstrap
+    ;;
+  --ensure)
+    launch_daemon "$(resolve_bin)"
+    launch_watcher
+    ;;
+  --show)
+    cmd_show
+    ;;
+  --hide)
+    cmd_hide
+    ;;
+  *)
+    exec_native "$@"
+    ;;
+esac

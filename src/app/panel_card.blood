@@ -11,6 +11,8 @@ pub enum PanelCard {
     AxPrimer { copied: str, emoji: bool, window_mgmt: bool },
     /// The Files `Open In…` picker over `LauncherState.open_with`, `shown` (`0..OPEN_WITH_ROWS`) rows tall.
     OpenWith { shown: u64 },
+    /// The in-launcher file preview over `LauncherState.file_preview`.
+    FilePreview,
 }
 
 /// What a chord pressed in the recorder becomes.
@@ -20,7 +22,7 @@ pub enum HotkeyChord {
     Warn { mac_keycode: u32, mods: u32, label: str },
     /// No ⌘, ⌥ or ⌃: a bare key would fire while typing anywhere.
     NeedsModifier,
-    /// A key with no bindable keycode (Tab, Escape).
+    /// A key with no bindable keycode (Escape).
     Unsupported,
     /// A universal `⌘` chord every app relies on (`⌘Q`, `⌘W`, `⌘C`…), never bindable.
     Reserved { label: str },
@@ -47,6 +49,11 @@ priv const CARD_AX_CANCEL_W: f32 = 118.0
 priv const CARD_AX_OPEN_W: f32 = 186.0
 priv const CARD_AX_ROW_GAP: f32 = 8.0
 priv const CARD_OW_W: f32 = 404.0
+/// The file preview card leaves room for a header and footer inside the 750×460 panel.
+priv const CARD_FP_W: f32 = 716.0
+priv const CARD_FP_H: f32 = 392.0
+priv const FILE_PREVIEW_BODY_TOP: f32 = 78.0
+priv const FILE_PREVIEW_BODY_BOTTOM: f32 = 46.0
 /// The `Open In…` picker lists at most 7 apps; its height follows the filtered count.
 priv const OPEN_WITH_ROWS: u64 = 7
 priv const OPEN_WITH_ROW_TOP: f32 = 104.0
@@ -54,7 +61,7 @@ priv const OPEN_WITH_ROW_H: f32 = 32.0
 priv const OPEN_WITH_INPUT_DY: f32 = 62.0
 priv const OPEN_WITH_INPUT_H: f32 = 32.0
 /// Classify a lowercase ASCII key pressed with `⌘` alone (`Ctrl` on Windows/Linux).
-/// `Tab` and `Escape` are rejected as `Unsupported`; `Space` stays unreserved for summon.
+/// `Escape` is rejected as `Unsupported`; `Tab` reservations are per-OS in `hotkey_chord_for`; `Space` stays unreserved for summon.
 @budget(max_heap_allocs: 0)
 priv fn hotkey_cmd_key_reserve(key: u32) -> CmdKeyReserve {
     match key {
@@ -127,6 +134,7 @@ priv fn panel_card_rect(card: PanelCard) -> ui.Rect {
         PanelCard.None => (0.0, 0.0)
         PanelCard.AxPrimer { .. } => (CARD_AX_W, CARD_AX_H)
         PanelCard.OpenWith { shown } => (CARD_OW_W, open_with_card_height(shown))
+        PanelCard.FilePreview => (CARD_FP_W, CARD_FP_H)
     }
     ui.Rect { x: (PANEL_W - w) * 0.5, y: (PANEL_H - h) * 0.5, w, h }
 }
@@ -165,6 +173,17 @@ priv fn hit_test_ax_primer_cancel(px: f32, py: f32) -> bool {
 priv fn hit_test_panel_card(card: PanelCard, px: f32, py: f32) -> bool {
     let r = panel_card_rect(card)
     r.w > 0.0 && px >= r.x && px <= r.right() && py >= r.y && py <= r.bottom()
+}
+
+/// The text/image well inside the file preview card.
+@budget(max_heap_allocs: 0)
+priv fn file_preview_body_rect(r: ui.Rect) -> ui.Rect {
+    ui.Rect {
+        x: r.x + 18.0,
+        y: r.y + FILE_PREVIEW_BODY_TOP,
+        w: r.w - 36.0,
+        h: r.h - FILE_PREVIEW_BODY_TOP - FILE_PREVIEW_BODY_BOTTOM,
+    }
 }
 
 /// Height of the `Open In…` card for `shown` rows: title, filename, filter, rows, then the hint line.

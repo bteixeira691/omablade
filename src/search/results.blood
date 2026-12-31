@@ -20,6 +20,8 @@ pub enum DisplayRowKind {
     Timer,
     BrowserTab,
     Bookmark,
+    SshHost,
+    RecentProject,
     Quicklink,
     Process,
     Command,
@@ -50,6 +52,7 @@ pub struct DisplayRow {
     pub receipt: RankReceipt = RankReceipt {}
     pub app_idx: u32 = 0
     pub is_running: bool = false
+    pub can_run_as_admin: bool = false
     pub app_lifecycle: Option<AppLifecycleVerb> = .None
     /// Target Switchblade Settings row for `DisplayRowKind.Pane` deep links; `None` for OS panes.
     pub setting_row: Option<SettingRow> = .None
@@ -61,6 +64,8 @@ pub struct DisplayRow {
     pub quicklink_key: str = ""
     pub quicklink_id: QuicklinkId = QuicklinkId { raw: 0 }
     pub quicklink_takes_arg: bool = false
+    /// Browser app for a `<browser>: query` search row; empty for every other row.
+    pub quicklink_browser: str = ""
     pub snippet_id: SnippetId = SnippetId { raw: 0 }
     pub script_id: ScriptId = ScriptId { raw: 0 }
     pub script_takes_arg: bool = false
@@ -69,6 +74,8 @@ pub struct DisplayRow {
     pub ext_tint: ExtTint = ExtTint.Accent
     pub ext_takes_arg: bool = false
     pub ext_arg_optional: bool = false
+    /// True for `ExtExec.Menu` rows: Enter opens the submenu instead of running a command.
+    pub ext_is_menu: bool = false
     pub plugin_uri: str = ""
     pub plugin_item_id: str = ""
     pub plugin_completion: str = ""
@@ -105,6 +112,9 @@ pub struct RootQueryContext {
     pub now_s: i64 = 0
     pub tz_offset_s: i64 = 0
     pub dt_target_tz_offset_s: Option<i64> = .None
+    pub timer_target_tz_offset_s: Option<i64> = .None
+    pub cal_end_dst_shift_min: i64 = 0
+    pub locale: LocaleFormat = LocaleFormat {}
     pub platform: Platform = Platform.MacOS
     pub limit: u64 = 48
     pub panes: Vec<SettingsPane> = []
@@ -117,6 +127,8 @@ pub struct RootQueryContext {
     pub oc_sessions: Vec<OpenCodeSession> = []
     pub exts: Vec<ExtCmd> = []
     pub direct_path: Option<DirectPathHit> = .None
+    /// Non-empty while Root browses an extension submenu (`ExtExec.Menu` uri key).
+    pub ext_menu: str = ""
 }
 
 priv fn res_build_empty_suggestions(
@@ -285,11 +297,12 @@ priv fn res_collect_inline_answers(
         pinned_inline.push(dict_build_root_row(trig, ctx.dict_entry, ctx.dict_loading))
     }
     if stock_parse_query(query) is .Some(sym) {
-        pinned_inline.push(stock_build_root_row(ctx.stock_quote, sym))
+        pinned_inline.push(stock_build_root_row_in(ctx.stock_quote, sym, ctx.locale))
     }
-    if timer_parse_query(query) is .Some(spec) {
-        let prev = timer_build_root_row(spec)
-        pinned_inline.push(row_inline(DisplayRowKind.Timer, prev.title, "Timer", prev.copy_text, subtitle: prev.subtitle, answer_from: "Timer", uri_key: "timer:inline", sf_symbol: "timer", prior_cb: 9850))
+    if timer_parse_entry_query(query, ctx.now_s, ctx.tz_offset_s) is .Some(raw_entry) {
+        if timer_entry_with_target_tz(raw_entry, ctx.now_s, ctx.tz_offset_s, ctx.timer_target_tz_offset_s) is .Some(entry) {
+            pinned_inline.push(timer_entry_display_row_in(entry, ctx.now_s, ctx.tz_offset_s, ctx.locale))
+        }
     }
     if PlatformSupport.MacAndWindows.supports(ctx.platform) && tabs_parse_root_trigger(query) is .Some(tq) {
         let title = if tq.len() > 0 { "Search browser tabs for '$tq'" } else { "Browse open browser tabs" }
@@ -299,7 +312,7 @@ priv fn res_collect_inline_answers(
         .Some(col) => pinned_inline.push(row_from_color(col)),
         .None => ()
     }
-    match eval_datetime_with_target(query, ctx.now_s, ctx.tz_offset_s, ctx.dt_target_tz_offset_s) {
+    match eval_datetime_in(query, ctx.now_s, ctx.tz_offset_s, ctx.dt_target_tz_offset_s, ctx.locale) {
         .Some(dt) => {
             let sym = if dt.category == "Date" { "calendar" } else { "clock" }
             pinned_inline.push(row_inline(DisplayRowKind.DateTime, dt.title, dt.category, dt.copy_text, subtitle: dt.subtitle, sf_symbol: sym))
@@ -308,21 +321,21 @@ priv fn res_collect_inline_answers(
     }
     if ctx.platform is Platform.MacOS {
         if parse_calendar_root_query(query, ctx.now_s, ctx.tz_offset_s) is .Some(draft) {
-            pinned_inline.push(calendar_draft_row(draft, ctx.now_s, ctx.tz_offset_s, false))
+            pinned_inline.push(calendar_draft_row_in(draft, ctx.now_s, ctx.tz_offset_s, false, ctx.locale, ctx.cal_end_dst_shift_min))
         } else if cal_trigger_len(q_low) > 0 {
             pinned_inline.push(row_inline(DisplayRowKind.CalendarCreate, "Edit Event Draft", "New Event", cal_strip_trigger(query), subtitle: "Check the title, date and time", uri_key: "calendar:create", sf_symbol: "calendar.badge.plus", prior_cb: 9825))
         }
     }
-    match eval_calc(query) {
+    match eval_calc_in(query, ctx.locale) {
         .Some(ans) => {
-            let copy_fmt = ans.formatted.clone()
-            pinned_inline.push(row_inline(DisplayRowKind.Calc, ans.formatted, "Calculator", copy_fmt, answer_from: ans.expr, sf_symbol: "equal"))
+            let title = calc_display_in(ans.formatted, ctx.locale)
+            pinned_inline.push(row_inline(DisplayRowKind.Calc, title, "Calculator", ans.formatted, answer_from: ans.expr, sf_symbol: "equal"))
         }
         .None => ()
     }
-    match eval_convert_with(query, rates, default_currency) {
+    match eval_convert_in(query, rates, default_currency, ctx.locale) {
         .Some(cv) => pinned_inline.push(row_inline(DisplayRowKind.Convert, cv.title, cv.category, cv.copy_text, subtitle: cv.note, answer_from: cv.subtitle, sf_symbol: "arrow.left.arrow.right")),
-        .None => if eval_convert_crypto_status(query, rates, ctx.crypto_in_flight, default_currency) is .Some((cv, code)) {
+        .None => if eval_convert_crypto_status_in(query, rates, ctx.crypto_in_flight, default_currency, ctx.locale) is .Some((cv, code)) {
             pinned_inline.push(row_inline(DisplayRowKind.Convert, cv.title, cv.category, cv.copy_text, subtitle: cv.note, answer_from: cv.subtitle, uri_key: "crypto:$code", sf_symbol: "arrow.left.arrow.right"))
         }
     }
@@ -335,7 +348,7 @@ priv fn res_collect_inline_answers(
     }
     if parse_kill_query(query) is .Some {
         let phits = filter_processes(procs, query)
-        for i: u64 in 0..std.num.min(phits.len(), 8) { pinned_inline.push(row_from_process(procs[phits[i]])) }
+        for i: u64 in 0..std.num.min(phits.len(), 8) { pinned_inline.push(row_from_process(procs[phits[i]], query)) }
         return true
     }
     false
@@ -358,11 +371,14 @@ priv fn build_root_rows_borrowed(
 ) -> Vec<DisplayRow> {
     let limit = ctx.limit
     if limit == 0 { return [] }
+    if ctx.ext_menu.len() > 0 && scope is SearchScope.Root {
+        return build_ext_menu_rows(exts, usage, overrides, ctx.ext_menu, query, ctx)
+    }
     let q_trim = std.text.trim(query)
     if q_trim.len() == 0 {
         return res_build_empty_suggestions(cat, idx, cmds, quicklinks, snippets, scripts, panes, exts, usage, overrides, scope, ctx)
     }
-    let q_low = std.text.lower(q_trim)
+    let q_low = idx_lower(q_trim)
     let alias_owner = if scope is SearchScope.Root && overrides.aliases.len() > 0 { OverrideStore.alias_owner(overrides, q_low) } else { "" }
     let has_alias = alias_owner.len() > 0 && !OverrideStore.is_key_hidden_on(overrides, alias_owner, ctx.platform)
     if scope is SearchScope.Root {
@@ -370,11 +386,11 @@ priv fn build_root_rows_borrowed(
         let colon_port = port_only || (parse_any_colon_port(query) is .Some)
         let emoji_sc = !port_only && is_emoji_shortcode_query(query)
         let has_ql_kw = (colon_port || emoji_sc) && quicklink_find_idx(quicklinks, q_low) is .Some && !OverrideStore.is_hidden(overrides, "ql:$q_low")
-        if (colon_port || emoji_sc) && !has_alias && !has_ql_kw {
+        if (colon_port || emoji_sc) && !has_alias && !has_ql_kw && match_browser_search(cat, query) is .None {
             let out: Vec<DisplayRow> = []
             if colon_port {
                 let phits = filter_processes(procs, query)
-                for i: u64 in 0..std.num.min(phits.len(), limit) { out.push(row_from_process(procs[phits[i]])) }
+                for i: u64 in 0..std.num.min(phits.len(), limit) { out.push(row_from_process(procs[phits[i]], query)) }
             }
             if emoji_sc && out.len() < limit {
                 for h in search_emojis(emojis, query, usage, ctx.now_s, limit - out.len()) {
@@ -405,15 +421,25 @@ priv fn build_root_rows_borrowed(
     let non_pin_inline: bool = sel_hits > 0
     let catalog_hits: u64 = sel_hits
 
+    let typed_url: Option<TypedUrl> = if scope is SearchScope.Root { typed_url_parse_for_root(query, cat, overrides) } else { .None }
     if scope is SearchScope.Root {
+        if typed_url is .Some(tu) {
+            if tu.explicit_scheme { pinned_inline.push(typed_url_row(tu)) }
+        }
         if rates_cashtag(q_trim) is .Some(coin) {
-            let cv = crypto_quote(coin, rates, ctx.now_s, ctx.crypto_in_flight)
+            let cv = crypto_quote_in(coin, rates, ctx.now_s, ctx.crypto_in_flight, ctx.locale)
             pinned_inline.push(row_inline(DisplayRowKind.Convert, cv.title, cv.category, cv.copy_text,
                 subtitle: cv.note, answer_from: cv.subtitle, uri_key: "crypto:${rates_crypto_code(coin)}", sf_symbol: "chart.line.uptrend.xyaxis"))
         }
+        if match_browser_search(cat, query) is .Some(bm) {
+            pinned_inline.push(row_from_browser_search(bm, quicklinks.clone(), overrides.browser_search_url.clone()))
+            non_pin_inline = true
+        }
         if match_quicklink_prefix(quicklinks, query) is .Some(qm) {
             emitted_qls.push(qm.id.raw)
-            pinned_inline.push(row_from_quicklink_match(qm, 7))
+            let qr = row_from_quicklink_match(qm, 7)
+            if qr.uri_key.len() > 0 { qr.is_pinned = OverrideStore.is_pinned(overrides, qr.uri_key) }
+            pinned_inline.push(qr)
             ql_pin_n = 1
         }
         if res_collect_inline_answers(mut pinned_inline, query, q_low, procs, sel_hits, rates, overrides.default_currency, ctx) {
@@ -438,7 +464,7 @@ priv fn build_root_rows_borrowed(
                 let health: i64 = (if a.is_running { 180 } else { 0 }) + (if a.has_icon { 120 } else { 0 }) + 150
                 let cand = RankCandidate {
                     mr,
-                    prior_cb: 1200,
+                    prior_cb: res_app_prior_cb(mr.class, single_term, alias_tier),
                     health_cb: health,
                     len_pen: std.num.min(a.title.len(), 40).to_i64(),
                     tie: 65535 - std.num.min(i, 65535),
@@ -459,7 +485,7 @@ priv fn build_root_rows_borrowed(
                 // "calendar" names the agenda itself. Rank it as a keyword trigger before
                 // top-k pruning, below exact user aliases; other keyword hits stay descriptive.
                 let trigger = c.action is SystemAction.OpenSchedule && q_low == "calendar"
-                let cand = RankCandidate { mr, prior_cb: 1150, tie: 50000 - i, alias_tier, kw_tier: if trigger { 1 } else { 0 } }
+                let cand = RankCandidate { mr, prior_cb: res_cmd_prior_cb(c.action, q_low), tie: 50000 - i, alias_tier, kw_tier: if trigger { 1 } else { 0 } }
                 if res_rank_candidate(ranked, usage, c.slug, q_low, cand, ctx) is .Some(rc) {
                     res_insert_ranked(mut ranked, row_from_cmd_rc(cmds, CmdId { raw: i.to_u32() }, OverrideStore.is_pinned(overrides, c.slug), rc), limit)
                 }
@@ -475,14 +501,15 @@ priv fn build_root_rows_borrowed(
                 let tot: i64 = 0
                 let hl: u64 = 0
                 let ok: bool = true
-                let ws = compute_word_starts(ql.name)
+                let ws = if ql.name.len() == ql.name_lower.len() { compute_word_starts(ql.name) } else { compute_word_starts(ql.name_lower) }
                 for t in terms {
                     let m = match_sw_full(ql.name, ql.name_lower, ws, t, false)
                     if m.lexical_cb <= 0 { ok = false; break () }
                     tot = tot + m.lexical_cb
                     hl = hl | m.hl_mask64
                 }
-                if ok && tot >= min_lex { MatchReceipt { class: MatchClass.Prefix, lexical_cb: tot, hl_mask64: hl } } else { MatchReceipt {} }
+                let raw_mr = if ok { res_promote_exact_title(ql.name, ql.name_lower, ws, terms, MatchReceipt { class: MatchClass.Prefix, lexical_cb: tot, hl_mask64: hl }) } else { MatchReceipt {} }
+                if raw_mr.lexical_cb >= min_lex { raw_mr } else { MatchReceipt {} }
             }
             let has_aliases = overrides.aliases.len() > 0
             if mr.lexical_cb == 0 && !has_aliases { continue }
@@ -551,11 +578,11 @@ priv fn build_root_rows_borrowed(
         let fres = search_files_two_phase_visible(idx, terms, in_files, catalog_hits, file_cap, overrides.hidden_file_paths, overrides.file_ignore_patterns, ctx.platform)
         let has_scripts = !in_files && scripts.len() > 0
         let cold_file_state = usage.stats.len() == 0 && usage.affs.len() == 0 && overrides.hidden.len() == 0 && overrides.aliases.len() == 0
-        for fh in fres.hits {
-            let slot = fh.id.raw.to_u64()
-            if has_scripts && res_scripts_has_path(scripts, idx.entries[slot].path) { continue }
-            let lpen = std.num.min(idx.entries[slot].name.len(), 40).to_i64()
-            if cold_file_state {
+        if cold_file_state {
+            for fh in fres.hits {
+                let slot = fh.id.raw.to_u64()
+                if has_scripts && res_scripts_has_path(scripts, idx.entries[slot].path) { continue }
+                let lpen = std.num.min(idx.entries[slot].name.len(), 40).to_i64()
                 let lex = if fh.lexical_cb > 0 { fh.lexical_cb } else { 2000 }
                 let post = fh.prior_cb + lex - lpen
                 let rk = pack_rank_key(3, post, lex, 0, 0)
@@ -572,23 +599,9 @@ priv fn build_root_rows_borrowed(
                     class: fh.class,
                 }
                 res_insert_ranked(mut ranked, row_from_entry_rc(e, fh.id, move uk, is_pin, rc), limit)
-            } else {
-                let fe = idx.entries[slot]
-                if OverrideStore.is_file_excluded(overrides, fe.path, fe.kind is EntryKind.Dir, ctx.platform) { continue }
-                let uk = "file:${fe.path}"
-                let cand = RankCandidate {
-                    mr: MatchReceipt { class: fh.class, lexical_cb: fh.lexical_cb, hl_mask64: fh.hl_mask64 },
-                    prior_cb: fh.prior_cb,
-                    len_pen: lpen,
-                    alias_tier: OverrideStore.alias_match_tier(overrides, uk, q_low),
-                    entry_id: .Some(fh.id),
-                }
-                if res_rank_candidate(ranked, usage, uk, q_low, cand, ctx) is .Some(rc) {
-                    let is_pin = OverrideStore.is_pinned(overrides, uk)
-                    let e = idx.entries[slot]
-                    res_insert_ranked(mut ranked, row_from_entry_rc(e, fh.id, move uk, is_pin, rc), limit)
-                }
             }
+        } else {
+            res_rank_file_hits(mut ranked, idx, fres, terms, in_files, file_cap, scripts, has_scripts, usage, overrides, q_low, ctx)
         }
     }
 
@@ -622,6 +635,9 @@ priv fn build_root_rows_borrowed(
     ranked.truncate(limit - out.len())
     out.append_move(move ranked)
     if scope is SearchScope.Root && !has_inline_answer && q_trim.len() >= 2 && out.len() < limit {
+        if typed_url is .Some(tu) {
+            if !tu.explicit_scheme { out.push(typed_url_row(tu)) }
+        }
         for fb in fallback_rows(quicklinks, cmds, OverrideStore.fallback_keys(overrides), query) {
             let dup = fb.kind is DisplayRowKind.Quicklink && res_has_u32(emitted_qls, fb.quicklink_id.raw)
             if !dup && out.len() < limit { out.push(fb.clone()) }
@@ -641,7 +657,21 @@ pub fn DisplayRow.is_quote_status(row: DisplayRow) -> bool {
 /// True when `row` is a plain Windows application row eligible for `Run as Administrator`.
 @budget(max_heap_allocs: 0)
 priv fn row_can_run_as_admin(row: DisplayRow, platform: Platform) -> bool {
-    platform.is_windows() && row.kind is DisplayRowKind.App && row.app_lifecycle is .None && is_win_runas_target(row.copy_text)
+    platform.is_windows() && row.kind is DisplayRowKind.App && row.app_lifecycle is .None
+        && (is_win_runas_target(row.copy_text) || (row.can_run_as_admin && is_win_appsfolder_runas_spec(row.copy_text)))
+}
+
+/// Whether ⌘K and ⌃⌫ can hide `row` from Root search (apps, files, settings, and non-protected built-in commands).
+@budget(max_heap_allocs: 0)
+priv fn row_can_hide(row: DisplayRow) -> bool {
+    if row.uri_key.len() == 0 { return false }
+    match row.kind {
+        DisplayRowKind.App => row.app_lifecycle is .None
+        DisplayRowKind.Entry => true
+        DisplayRowKind.Command => cmd_key_is_builtin_manageable(row.uri_key) && !cmd_key_is_protected_from_hide(row.uri_key)
+        DisplayRowKind.Pane => pane_key_is_manageable(row.uri_key) && !cmd_key_is_protected_from_hide(row.uri_key)
+        _ => false
+    }
 }
 
 /// Whether ⌘P can pin `row`: an app, file or command Root can find again, not an answer or a live result.
@@ -650,9 +680,9 @@ priv fn row_can_pin(row: DisplayRow) -> bool {
     if row.uri_key.len() == 0 { return false }
     match row.kind {
         DisplayRowKind.App => row.app_lifecycle is .None
-        DisplayRowKind.Command => row.uri_key != DIRECT_PATH_URI_KEY
+        DisplayRowKind.Command => row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY && !row_is_typed_url(row)
         DisplayRowKind.Entry | DisplayRowKind.Quicklink | DisplayRowKind.Snippet | DisplayRowKind.Script | DisplayRowKind.Extension | DisplayRowKind.Pane => true
-        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Bookmark | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline => false
+        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.Bookmark | DisplayRowKind.SshHost | DisplayRowKind.RecentProject | DisplayRowKind.Process | DisplayRowKind.Emoji | DisplayRowKind.Clipboard | DisplayRowKind.Transform | DisplayRowKind.OpenCodeSession | DisplayRowKind.CalendarCreate | DisplayRowKind.Contact | DisplayRowKind.PluginInline => false
     }
 }
 
@@ -667,14 +697,14 @@ priv fn build_actions_for_row(
 ) -> Vec<RowAction> {
     let base = match row.kind {
         DisplayRowKind.App => match row.app_lifecycle {
-            .Some(verb) => build_app_lifecycle_row_actions(verb)
-            .None => build_app_actions_for(row.is_running && !app_path_is_self(row.copy_text, row.title), row_can_run_as_admin(row, platform))
+            .Some(verb) => build_app_lifecycle_row_actions(verb, !platform.is_linux())
+            .None => build_app_actions_for(row.is_running && !app_path_is_self(row.copy_text, row.title), row_can_run_as_admin(row, platform), !platform.is_linux())
         }
         DisplayRowKind.Entry => {
             let kind = if row.entry_id.raw.to_u64() < idx.entries.len() { idx.entries[row.entry_id.raw.to_u64()].kind } else { EntryKind.File }
             let choices = build_entry_actions(kind)
             if kind is EntryKind.Dir && platform.is_macos() { choices.push(act_make(.AnalyzeStorage, "Analyze Storage", "chart.pie", "")) }
-            if row.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && platform.is_macos() {
+            if row.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && screenshots_supported(platform) {
                 choices.push(act_with_divider(act_make_kw(RowActionKind.MoveToTrash, ActionSpec { title: "Move to Trash", symbol: "trash", shortcut: "⌘⌫", keywords: "delete remove trash screenshot" })))
             }
             choices
@@ -685,20 +715,22 @@ priv fn build_actions_for_row(
             if row.is_crypto_quote() { act_push_refresh(mut out, RowActionKind.RefreshQuote, "Refresh Price") }
             out
         }
-        DisplayRowKind.Stock => build_stock_root_actions()
+        DisplayRowKind.Stock => build_stock_root_actions(row.copy_text.len() == 0)
         DisplayRowKind.Color => build_color_actions(row.color_contrast)
         DisplayRowKind.DateTime => build_copy_actions()
-        DisplayRowKind.Dictionary => build_dict_root_actions()
-        DisplayRowKind.Timer => build_timer_root_actions()
+        DisplayRowKind.Dictionary => build_dict_root_actions(row.copy_text.len() > 0)
+        DisplayRowKind.Timer => build_timer_root_actions(row.answer_from)
         DisplayRowKind.BrowserTab => build_tab_root_actions()
         DisplayRowKind.Bookmark => build_bookmark_actions()
-        DisplayRowKind.Quicklink => build_quicklink_actions(row.quicklink_takes_arg)
+        DisplayRowKind.SshHost => build_ssh_host_actions()
+        DisplayRowKind.RecentProject => build_recent_project_actions(row.run_label)
+        DisplayRowKind.Quicklink => if row_is_browser_search(row) { build_browser_search_actions(row.subtitle) } else { build_quicklink_actions(row.quicklink_takes_arg) }
         DisplayRowKind.Process => build_process_port_actions(row.proc_port)
         DisplayRowKind.Emoji => build_emoji_actions()
-        DisplayRowKind.Command => if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else { build_command_actions(row.run_label) }
+        DisplayRowKind.Command => if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row_is_typed_url(row) { build_typed_url_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else if row.uri_key == WHATS_NEW_NOTICE_URI_KEY { build_whats_new_notice_actions(platform) } else { build_command_actions(row.run_label) }
         DisplayRowKind.Snippet => build_snippet_row_actions()
         DisplayRowKind.Script => build_script_row_actions(ScriptRowSpec { takes_arg: row.script_takes_arg, has_selection: row.script_has_sel })
-        DisplayRowKind.Extension => build_ext_row_actions(row.ext_arg_mode())
+        DisplayRowKind.Extension => if row.ext_is_menu { build_ext_menu_row_actions() } else { build_ext_row_actions(row.ext_arg_mode()) }
         DisplayRowKind.PluginInline => []
         DisplayRowKind.Pane => if row.setting_row is .Some { build_switchblade_setting_actions() } else { build_pane_actions() }
         DisplayRowKind.Clipboard => build_root_clip_actions()
@@ -721,9 +753,9 @@ priv fn build_actions_for_row(
         base.push(act_make(RowActionKind.ToggleFavorite, if is_pin { "Unpin Favorite" } else { "Pin to Favorites" }, if is_pin { "pin.slash" } else { "pin" }, "⌘P"))
         push_root_bindings(mut base, row, overrides)
         act_mark_group(mut base, g_org)
-        if row.kind is DisplayRowKind.App || row.kind is DisplayRowKind.Entry {
+        if row_can_hide(row) {
             let g_hide = base.len()
-            let hide_lbl = if row.kind is DisplayRowKind.App { "Hide Application" } else { "Exclude from Search" }
+            let hide_lbl = if row.kind is DisplayRowKind.App { "Hide Application" } else if row.kind is DisplayRowKind.Command { "Hide Command" } else if row.kind is DisplayRowKind.Pane { "Hide Setting" } else { "Exclude from Search" }
             base.push(act_make(RowActionKind.HideItem, hide_lbl, "eye.slash", "⌃⌫"))
             if platform.is_macos() && (row.kind is DisplayRowKind.App) && !app_path_is_protected_for_uninstall(row.copy_text, row.title) {
                 base.push(act_app_lifecycle_item(AppLifecycleVerb.Uninstall, false))
@@ -735,38 +767,7 @@ priv fn build_actions_for_row(
         push_root_bindings(mut base, row, overrides)
         act_mark_group(mut base, start)
     }
+    act_apply_platform_labels(mut base, platform)
     base
 }
 
-/// Applications, built-in commands, snippets and script commands can be bound to a global keyboard shortcut.
-@budget(max_heap_allocs: 0)
-priv fn row_takes_hotkey(row: DisplayRow) -> bool {
-    ((row.kind is DisplayRowKind.App && (row.app_lifecycle is .None)) || (row.kind is DisplayRowKind.Command && row.uri_key != DIRECT_PATH_URI_KEY) || row.kind is DisplayRowKind.Snippet || row.kind is DisplayRowKind.Script || row.kind is DisplayRowKind.Extension) && row.uri_key.len() > 0
-}
-
-priv fn row_primary_label(row: DisplayRow) -> str {
-    match row.kind {
-        DisplayRowKind.App => match row.app_lifecycle {
-            .Some(verb) => app_lifecycle_label(verb)
-            .None => "Open"
-        }
-        DisplayRowKind.Entry => "Open"
-        DisplayRowKind.Calc | DisplayRowKind.Convert | DisplayRowKind.Stock | DisplayRowKind.Color | DisplayRowKind.DateTime => "Copy"
-        DisplayRowKind.Dictionary => if row.answer_from.len() == 0 { "Define" } else { "Open" }
-        DisplayRowKind.Timer => "Start"
-        DisplayRowKind.BrowserTab | DisplayRowKind.Bookmark => "Open"
-        DisplayRowKind.Emoji => "Paste"
-        DisplayRowKind.Quicklink => if row.quicklink_takes_arg { "Focus" } else { "Open" }
-        DisplayRowKind.Process => "Quit"
-        DisplayRowKind.Command => if row.ask_prompt.len() > 0 { "Ask" } else if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
-        DisplayRowKind.Script => "Run"
-        DisplayRowKind.Extension => if row.ext_takes_arg && !row.ext_arg_optional { "Arguments" } else { "Run" }
-        DisplayRowKind.PluginInline => if row.run_label.len() > 0 { row.run_label.clone() } else { "Run" }
-        DisplayRowKind.Snippet | DisplayRowKind.Clipboard => "Paste"
-        DisplayRowKind.Transform => if row_transform_pastes(row) { "Paste" } else { "Copy" }
-        DisplayRowKind.Pane => "Open"
-        DisplayRowKind.Contact => "Open"
-        DisplayRowKind.OpenCodeSession => "Steer"
-        DisplayRowKind.CalendarCreate => "Review Event"
-    }
-}

@@ -180,6 +180,28 @@ test "Linux onboarding Deploy step shows summon choices, switches when supported
             assert ub.overrides.summon_hotkey == SummonHotkey.Auto
             assert ub.overlay.toast.contains("switchblade --toggle")
         }
+
+        // Hyprland Wayland (#917): portal accepts registration, but neither row is selected and
+        // onboarding tells the user to add a bind in their Hyprland config.
+        let hy = test_launcher(ViewMode.Onboarding, false)
+        hy.platform = Platform.Linux
+        hy.panel.active_summon_hotkey = SummonHotkey.OptSpace
+        hy.panel.active_hotkey_registered = false
+        hy.panel.summon_hyprland = true
+        let hvs = LauncherViewState.new()
+        hvs.linux_keys = true
+        let _ = render_onboarding_view(mut hvs, hy, FrameOptions { mode: ViewMode.Onboarding, headless: true }, full)
+        let hy_txt = bytes_into_str(hvs.text)
+        assert hy_txt.contains("No shortcut bound") && hy_txt.contains("Hyprland") && hy_txt.contains("switchblade --toggle")
+        assert !hy_txt.contains("Default on Linux") && !has_macos_leak(hy_txt)
+        let hels: Vec<UiElement> = []
+        ui_onboarding_elements(hy, mut hels)
+        assert hels.any(|e: UiElement| -> bool { e.ref_id == "onboarding:hotkey:opt" && !e.selected })
+        assert hels.any(|e: UiElement| -> bool { e.ref_id == "onboarding:hotkey:cmd" && !e.selected })
+        let (hx, hy_y) = onb_test_center(onb_hotkey_rect(0))
+        assert app_onboarding_click(mut hy, mut hvs, host, hx, hy_y, 300)
+        assert !hy.panel.active_hotkey_registered
+        assert hy.overlay.toast.contains("Hyprland") && hy.overlay.toast.contains("switchblade --toggle")
     }
 }
 
@@ -219,7 +241,7 @@ test "the walkthrough's controls hit-test on the rects they draw at, clear of th
     assert hit_test_onb_feel(wx, wy, false) is .Some(OnbFeelHit.Accent { ix: 2 })
     assert onb_finish_rect(APP_ICON_COUNT - 1).right() <= ONB_COL_R
     let (fx, fy) = onb_test_center(onb_finish_rect(APP_ICON_COUNT - 1))
-    assert hit_test_onb_feel(fx, fy, false) is .Some(OnbFeelHit.Finish { ix: 1 })
+    assert hit_test_onb_feel(fx, fy, false) is .Some(OnbFeelHit.Finish { ix: 5 })
     let (ix, iy) = onb_test_center(onb_import_rect())
     assert hit_test_onb_import(ix, iy) && onb_import_rect().bottom() < FOOTER_CAP_Y
     assert hit_test_onb_feel(fx, fy, true) is .None
@@ -422,24 +444,29 @@ pub layer OnbPanelSpy: Panel needs { OnbPanelSpyControl } {
     fn set_visible(host: HostHandle, visible: bool) { let _ = host; OnbPanelSpyControl.record_visible(visible) }
     fn set_window_level(host: HostHandle, level: ui.WindowLevel) -> bool { let _ = host; OnbPanelSpyControl.record_level(level); true }
     fn set_height(host: HostHandle, h_pt: u64, sync_tx: bool) { let _ = host; let _ = h_pt; let _ = sync_tx }
+    fn set_resizable(host: HostHandle, enabled: bool) { let _ = host; let _ = enabled }
     fn poll(host: HostHandle, wait_ms: u64, mut ev_buf: [ui.HostEvent]) -> u64 { let _ = host; let _ = wait_ms; let _ = ev_buf.len(); 0 }
     fn should_suppress_blur(host: HostHandle) -> bool { let _ = host; false }
     fn has_key_focus(host: HostHandle) -> bool { let _ = host; OnbPanelSpyControl.key_focus() }
     fn reassert_key(host: HostHandle) -> bool { let _ = host; true }
     fn start_drag(host: HostHandle) -> bool { let _ = host; OnbPanelSpyControl.record_drag(); true }
+    fn start_file_drag(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }
     fn reset_position(host: HostHandle) -> bool { let _ = host; OnbPanelSpyControl.record_reset(); true }
     fn present_icons(host: HostHandle, mut fb: ui.FrameBuffers, mut icons: Vec<ui.IconRun>, mut text: std.bytes.Bytes, flags: u64) {
         let _ = host; let _ = fb.quads.len(); let _ = icons.len(); let _ = text.len(); let _ = flags
     }
+    fn present_diag(host: HostHandle) -> str { let _ = host; "" }
     fn render_screenshot(host: HostHandle, mut fb: ui.FrameBuffers, mut icons: Vec<ui.IconRun>, mut text: std.bytes.Bytes, path: str) -> bool {
         let _ = host; let _ = fb.quads.len(); let _ = icons.len(); let _ = text.len(); let _ = path; false
     }
-    fn sync_glass(host: HostHandle, g: GlassConfig, slots: GlassSlots) { let _ = host; let _ = g; let _ = slots.saved.len() }
+    fn sync_glass(host: HostHandle, g: GlassConfig, slots: GlassSlots) -> bool { let _ = host; let _ = g; let _ = slots.presets.len(); true }
     fn read_glass(host: HostHandle, fallback: GlassConfig) -> GlassConfig { let _ = host; fallback }
+    fn read_glass_preset_name(host: HostHandle) -> str { let _ = host; "" }
     fn toggle_knobs(host: HostHandle, mode: u64) -> bool { let _ = host; let _ = mode; false }
     fn origin(host: HostHandle) -> Option<(f32, f32)> { let _ = host; .None }
     fn set_origin(host: HostHandle, x: f32, y: f32) -> bool { let _ = host; let _ = x; let _ = y; false }
     fn set_ui_scale(host: HostHandle, scale_milli: u64) -> bool { let _ = host; let _ = scale_milli; false }
+    fn set_ui_font(host: HostHandle, family: str) -> bool { let _ = host; let _ = family; false }
     fn reload_ui_shaders(host: HostHandle, msl_src: str) -> bool { let _ = host; let _ = msl_src; false }
     fn ui_shader_reload_status(host: HostHandle) -> ShaderReloadStatus { let _ = host; ShaderReloadStatus {} }
     fn measure_pt(host: HostHandle, text: str, size_milli: u64, weight: u64) -> f32 { let _ = host; let _ = text; let _ = size_milli; let _ = weight; 0.0 }
@@ -450,6 +477,8 @@ pub layer OnbPanelSpy: Panel needs { OnbPanelSpyControl } {
     fn confetti_fire(host: HostHandle, particles: [switchblade_host.ConfettiParticle], uniforms: [switchblade_host.ConfettiUniforms]) -> bool {
         let _ = host; let _ = particles.len(); let _ = uniforms.len(); false
     }
+    fn upload_image(host: HostHandle, id: u64, rgba: [u8], w: u64, h: u64) -> u64 { let _ = host; let _ = id; let _ = rgba.len(); let _ = w; let _ = h; 0 }
+    fn release_image(host: HostHandle, id: u64) { let _ = host; let _ = id }
     fn app_icon_path(slug: str) -> str { let _ = slug; "" }
 }
 
@@ -631,6 +660,128 @@ test "buried onboarding raises on summon hotkey and once on Accessibility grant,
             assert st.panel.ax_trusted && st.onb_step() is OnbStep.Personalize
             assert st.overlay.toast == "Accessibility enabled"
             assert OnbPanelSpyControl.visible_calls() == [true, true, false]
+        }
+    }
+}
+
+priv struct OnbIconSpyState {
+    applied: Vec<str> = []
+}
+
+/// Stateful control handle paired with `OnbIconSpy`.
+pub shareable service OnbIconSpyControl {
+    fn record(slug: str)
+    fn applied() -> Vec<str>
+}
+
+/// Fresh per-`provide` mutex-backed store for `OnbIconSpyControl`.
+pub layer OnbIconSpyStore(): OnbIconSpyControl {
+    let state: std.sync.Shared<std.sync.Mutex<OnbIconSpyState>> = std.sync.Shared.new_mutex<OnbIconSpyState>(OnbIconSpyState {})
+    fn record(slug: str) { let v = slug.clone(); std.sync.Shared.with_mutex<OnbIconSpyState, ()>(state, { mut s: OnbIconSpyState => s.applied.push(v.clone()) }) }
+    fn applied() -> Vec<str> { let out: Vec<str> = []; std.sync.Shared.with_mutex<OnbIconSpyState, ()>(state, { mut s: OnbIconSpyState => out = s.applied.clone() }); out }
+}
+
+/// Recording `System` layer for app-icon application tests.
+pub layer OnbIconSpy: System needs { OnbIconSpyControl } {
+    fn keep_awake_status() -> bool { false }
+    fn toggle_keep_awake() -> Option<bool> { .Some(true) }
+    fn hidden_files_status() -> Option<bool> { .Some(false) }
+    fn toggle_hidden_files() -> Option<bool> { .Some(true) }
+    fn toggle_mic_mute() -> Option<bool> { .Some(true) }
+    fn eject_all_disks() -> Option<u64> { .Some(0) }
+    fn dismiss_notifications() -> DismissNotifOutcome { DismissNotifOutcome.Dismissed { count: 0 } }
+    fn login_item_status() -> LoginItemStatus { LoginItemStatus.Off }
+    fn login_item_set(enable: bool) -> LoginItemStatus { if enable { LoginItemStatus.On } else { LoginItemStatus.Off } }
+    fn windows_session_action(action: SystemAction) -> bool { windows_session_op(action) is .Some }
+    fn is_dark() -> bool { true }
+    fn tz_offset_s() -> i64 { 0 }
+    fn weather_locale() -> str { "" }
+    fn should_reduce_motion() -> bool { false }
+    fn set_app_icon(slug: str) -> bool { OnbIconSpyControl.record(slug); true }
+    fn set_dock_icon_visible(host: HostHandle, visible: bool) { let _ = host; let _ = visible }
+    fn set_menu_bar_visible(host: HostHandle, visible: bool) { let _ = host; let _ = visible }
+    fn set_screen_share_private(host: HostHandle, hidden: bool) { let _ = host; let _ = hidden }
+    fn sysmon_read(host: HostHandle) -> str { let _ = host; "" }
+    fn list_processes_raw(host: HostHandle) -> str { let _ = host; "" }
+    fn kill_process(host: HostHandle, pid: u32, force: bool) -> bool { let _ = host; let _ = pid; let _ = force; true }
+    fn storage_scan(host: HostHandle, path: str, refresh: bool) -> u64 { let _ = host; let _ = path; let _ = refresh; 0 }
+    fn storage_read(host: HostHandle) -> str { let _ = host; "" }
+    fn storage_trash(host: HostHandle, records: str) -> u64 { let _ = host; let _ = records; 0 }
+    fn uninstall_scan(host: HostHandle, app_path: str) -> u64 { let _ = host; let _ = app_path; 0 }
+    fn uninstall_read(host: HostHandle) -> str { let _ = host; "" }
+    fn uninstall_exec(host: HostHandle, selection: str) -> u64 { let _ = host; let _ = selection; 0 }
+}
+
+test "app_settings_set_app_icon skips host apply when normalized icon is unchanged" {
+    provide { std.sys.Host, OnbIconSpyStore, AppTest } {
+        provide { OnbIconSpy } {
+            let host = HostHandle { raw: 0 }
+            let st = test_launcher(ViewMode.Onboarding, true)
+            st.overrides.app_icon = "vamp"
+            st.overrides.app_icon_blood = false
+
+            app_settings_set_app_icon(mut st, host, "vamp", 100)
+            app_settings_set_app_icon(mut st, host, " VAMP ", 200)
+            assert OnbIconSpyControl.applied().is_empty()
+            assert st.overlay.toast == "App Icon · Vamp"
+
+            app_settings_set_app_icon(mut st, host, "velvet", 300)
+            assert OnbIconSpyControl.applied() == ["velvet"]
+            assert st.overrides.app_icon == "velvet"
+            assert st.overlay.toast == "App Icon · Velvet"
+
+            app_settings_set_app_icon(mut st, host, "velvet", 400)
+            assert OnbIconSpyControl.applied() == ["velvet"]
+
+            app_toggle_app_icon_blood(mut st, host, 500)
+            assert OnbIconSpyControl.applied() == ["velvet", "velvet-blood"]
+        }
+    }
+}
+
+test "background first run opens onboarding on first summon and starts watcher on any exit (#1450)" {
+    let t0: u64 = 100_000_000_000
+    assert summon_resume_mode(ViewMode.Onboarding, false, 0, t0) is ViewMode.Onboarding
+    assert summon_resume_mode(ViewMode.Onboarding, true, 0, t0) is ViewMode.Root
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 + SUMMON_GRACE_ONBOARDING_NS) is ViewMode.Onboarding
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 + SUMMON_GRACE_ONBOARDING_NS + 1) is ViewMode.Root
+    assert summon_resume_mode(ViewMode.Onboarding, false, t0, t0 - 1) is ViewMode.Root
+
+    provide { std.sys.Host, AppTest } {
+        provide { OnbWatchApps, std.sim.SimClockStore, std.sim.SimClock } {
+            let host = HostHandle { raw: 0 }
+            std.sim.ClockCtrl.set_mono(t0)
+
+            // Started with --background: never hidden yet (last_hidden_ns == 0).
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Onboarding, false)
+            st.demo = false
+            st.headless = false
+            st.visible = false
+            st.rt.idx_stale = true
+            assert st.panel.last_hidden_ns == 0 && !st.rt.watching
+            app_summon(mut st, mut vs, host, std.sys.Clock.now())
+            assert st.visible && st.mode is ViewMode.Onboarding && !st.rt.watching && !app_file_scan_due(st)
+
+            // Leaving onboarding via an expired grace window still starts the deferred watcher.
+            app_hide(mut st, host)
+            std.sim.ClockCtrl.advance(SUMMON_GRACE_ONBOARDING_NS + 1)
+            app_summon(mut st, mut vs, host, std.sys.Clock.now())
+            assert st.mode is ViewMode.Root && st.rt.watching
+
+            // Leaving onboarding directly to another mode also starts the watcher (live only).
+            let skip_vs = LauncherViewState.new()
+            let skip = test_launcher(ViewMode.Onboarding, false)
+            skip.demo = false
+            skip.headless = false
+            app_enter_mode(mut skip, mut skip_vs, host, ViewMode.Settings)
+            assert skip.mode is ViewMode.Settings && skip.rt.watching
+
+            let demo_vs = LauncherViewState.new()
+            let demo = test_launcher(ViewMode.Onboarding, true)
+            demo.demo = true
+            app_enter_mode(mut demo, mut demo_vs, host, ViewMode.Root)
+            assert !demo.rt.watching
         }
     }
 }

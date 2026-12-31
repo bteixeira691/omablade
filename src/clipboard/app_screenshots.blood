@@ -1,4 +1,4 @@
-/// Lifecycle, debounced Spotlight dispatch, and row building for macOS Search Screenshots.
+/// Lifecycle, debounced host search dispatch, and row building for Search Screenshots (macOS Spotlight, Linux OCR).
 namespace switchblade
 
 @budget(max_heap_allocs: 0)
@@ -76,7 +76,7 @@ priv fn root_entry_path(idx: SearchIndex, row: DisplayRow) -> str {
 priv fn app_screenshots_dispatch(mut st: LauncherState, host: HostHandle, query: str) needs { Lookup } {
     st.screenshots.due_ns = 0
     st.screenshots.pending_query = ""
-    if !st.platform.is_macos() { return () }
+    if !screenshots_supported(st.platform) { return () }
     let next_seq = st.screenshots.req_seq + 1
     st.screenshots.req_seq = next_seq
     st.screenshots.remote = []
@@ -89,9 +89,9 @@ priv fn app_screenshots_dispatch(mut st: LauncherState, host: HostHandle, query:
     }
 }
 
-/// Cancel any pending Spotlight query and drop ephemeral screenshot results from memory.
+/// Cancel any pending host screenshot search and drop ephemeral screenshot results from memory.
 priv fn app_leave_screenshots(mut st: LauncherState, host: HostHandle) needs { Lookup } {
-    let had_active = st.platform.is_macos() && (st.screenshots.in_flight || st.screenshots.active)
+    let had_active = screenshots_supported(st.platform) && (st.screenshots.in_flight || st.screenshots.active)
     let keep_seq = st.screenshots.req_seq
     st.screenshots = ScreenshotsState { req_seq: keep_seq }
     if had_active { let _ = host_screenshots_search(host, 0, "") }
@@ -99,8 +99,8 @@ priv fn app_leave_screenshots(mut st: LauncherState, host: HostHandle) needs { L
 
 /// Enter the Search Screenshots scope from an explicit user command.
 priv fn app_enter_screenshots(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
-    if !st.platform.is_macos() {
-        app_set_toast(mut st, "Search Screenshots is macOS-only", now_ns)
+    if !screenshots_supported(st.platform) {
+        app_set_toast(mut st, st.platform.unavailable(), now_ns)
         return ()
     }
     app_enter_mode(mut st, mut vs, host, ViewMode.Root)
@@ -122,7 +122,7 @@ priv fn app_enter_screenshots(mut st: LauncherState, mut vs: LauncherViewState, 
     app_refresh_results(mut st, mut vs, host)
 }
 
-/// Explicitly re-query Spotlight for recent screenshots (⌘R).
+/// Explicitly re-query the host for recent screenshots (⌘R).
 priv fn app_refresh_screenshots(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
     if !st.is_live() {
         st.screenshots.recent = screenshots_demo_items(now_epoch_s())
@@ -152,18 +152,24 @@ priv fn screenshot_is_regular_file(path: str) -> bool needs { std.sys.Fs } {
     }
 }
 
-/// Move the selected screenshot to the macOS Trash via `/usr/bin/trash -s` (macOS 15.0+), never
-/// permanently unlinking. Keeps Search Screenshots open and clamps selection on success; keeps the
-/// row in place with an error toast on failure.
+/// Move the selected screenshot to the desktop Trash (`/usr/bin/trash -s` on macOS, `gio trash` or
+/// `trash-put` on Linux), never permanently unlinking. Keeps Search Screenshots open and clamps
+/// selection on success; keeps the row in place with an error toast on failure.
 priv fn app_trash_screenshot(mut st: LauncherState, host: HostHandle, row_idx: u64, now_ns: u64) needs { Shell, Notify, std.sys.Fs, std.sys.Clock } {
-    if !screenshots_is_active(st) || !st.platform.is_macos() || row_idx >= st.rows.len() { return () }
+    if !screenshots_is_active(st) || !screenshots_supported(st.platform) || row_idx >= st.rows.len() { return () }
     if st.rows[row_idx].entry_id.raw != SCREENSHOT_ENTRY_SENTINEL { return () }
     let title = st.rows[row_idx].title.clone()
     let path = root_entry_path(st.idx, st.rows[row_idx])
     let ok = if !screenshot_trash_path_ok(path) {
         false
     } else if st.is_live() {
-        screenshot_is_regular_file(path) && run_process_ok("/usr/bin/trash", ["-s", path.clone()])
+        if !screenshot_is_regular_file(path) {
+            false
+        } else if st.platform.is_linux() {
+            run_process_ok("gio", ["trash", "--", path.clone()]) || run_process_ok("trash-put", [path.clone()])
+        } else {
+            run_process_ok("/usr/bin/trash", ["-s", path.clone()])
+        }
     } else {
         true
     }
@@ -186,10 +192,10 @@ priv fn app_trash_screenshot(mut st: LauncherState, host: HostHandle, row_idx: u
     st.dirty = true
 }
 
-/// Rebuild `st.rows` immediately in memory on typing and schedule debounced Spotlight text search.
+/// Rebuild `st.rows` immediately in memory on typing and schedule debounced host text search.
 priv fn app_rebuild_screenshot_rows(mut st: LauncherState, host: HostHandle, now_s: i64, now_ns: u64) needs { Lookup } {
     let q_trim = std.text.trim(st.query)
-    if st.is_live() && st.platform.is_macos() {
+    if st.is_live() && screenshots_supported(st.platform) {
         if q_trim.len() >= SCREENSHOTS_MIN_REMOTE_LEN {
             let q_low = std.text.lower(q_trim)
             if q_low == std.text.lower(st.screenshots.remote_query) {
@@ -216,9 +222,9 @@ priv fn app_rebuild_screenshot_rows(mut st: LauncherState, host: HostHandle, now
     st.rows = screenshots_build_rows(st.screenshots, st.query, st_user_home(st), now_s, MAX_RESULTS, !st.is_live())
 }
 
-/// Fire a due debounced Spotlight query and consume any completed result payload.
+/// Fire a due debounced search and consume any completed result payload.
 priv fn app_screenshots_tick(mut st: LauncherState, host: HostHandle, now_s: i64, now_ns: u64) needs { Lookup } {
-    if !screenshots_is_active(st) || !st.platform.is_macos() {
+    if !screenshots_is_active(st) || !screenshots_supported(st.platform) {
         if st.screenshots.in_flight || st.screenshots.due_ns > 0 { app_leave_screenshots(mut st, host) }
         return ()
     }

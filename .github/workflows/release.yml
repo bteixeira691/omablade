@@ -42,6 +42,8 @@ name: Release
 # anomalyco/switchblade, this file, refs/heads/dev, environment release
 # (anomalyco/release registry/switchblade.json).
 on:
+  schedule:
+    - cron: "33 */6 * * *"
   workflow_dispatch:
     inputs:
       channel:
@@ -54,10 +56,6 @@ on:
         type: choice
         options: [patch, minor, major]
         default: patch
-  push:
-    branches: [dev]
-    paths-ignore: ["docs/**", "**/*.md"]
-
 permissions:
   contents: read
 
@@ -73,9 +71,40 @@ env:
   SWITCHBLADE_TEAM_ID: 5NZ4Q7NXJ4
 
 jobs:
+  dedup:
+    name: Check if HEAD was already run
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "schedule" ]; then
+            seen=$(gh api "repos/$REPO/actions/workflows/release.yml/runs?branch=dev&per_page=50" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .status == \"completed\" and .conclusion != \"cancelled\" and .conclusion != \"skipped\" and .head_sha == \"$SHA\")][0].head_sha // empty" || true)
+            if [ "$seen" = "$SHA" ]; then
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "dev is still at ${SHA:0:9}, already handled by a prior run." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+
   plan:
-    if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
+    needs: dedup
+    if: ${{ needs.dedup.outputs.run == 'true' && (github.ref == 'refs/heads/dev') }}
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     outputs:
       version: ${{ steps.plan.outputs.version }}
       channel: ${{ steps.plan.outputs.channel }}
@@ -149,7 +178,7 @@ jobs:
   # system Wayland/X11/FreeType/HarfBuzz/Cairo libraries are loaded dynamically.
   build-linux:
     needs: plan
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-8vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     env:
       SWITCHBLADE_VERSION: ${{ needs.plan.outputs.version }}
@@ -219,7 +248,7 @@ jobs:
   # LICENSE, unsigned; sign-windows signs only the two first-party executables.
   build-windows:
     needs: plan
-    runs-on: windows-2025
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-8vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 60
     env:
       SWITCHBLADE_VERSION: ${{ needs.plan.outputs.version }}
@@ -557,7 +586,7 @@ jobs:
   # environment, secrets or id-token.
   setup-engine:
     needs: [plan, sign-windows]
-    runs-on: windows-2025
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-8vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 20
     env:
       SWITCHBLADE_VERSION: ${{ needs.plan.outputs.version }}
@@ -574,12 +603,34 @@ jobs:
           pattern: sign-windows
           digests: sign-windows=${{ needs.sign-windows.outputs.digest }}
       - &install-inno
-        name: Install Inno Setup 6.7.1
+        name: Install Inno Setup 6.7.1 (SHA-256 verified)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          choco upgrade innosetup --version=6.7.1 --allow-downgrade -y --no-progress
-          if ($LASTEXITCODE -ne 0) { throw "choco failed to install Inno Setup 6.7.1 (exit $LASTEXITCODE)." }
+          $version = '6.7.1'
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_1/innosetup-$version.exe"
+          $expectedSha256 = '4d11e8050b6185e0d49bd9e8cc661a7a59f44959a621d31d11033124c4e8a7b0'
+          $installer = Join-Path $env:RUNNER_TEMP "innosetup-$version.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "inno-setup-$version"
+          try {
+            curl.exe -fsSL --retry 3 --retry-delay 2 -o $installer $url
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download Inno Setup $version (exit $LASTEXITCODE)." }
+            $actualSha256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actualSha256 -cne $expectedSha256) {
+              throw "Inno Setup $version SHA-256 mismatch: expected $expectedSha256, got $actualSha256."
+            }
+            $proc = Start-Process -FilePath $installer `
+              -ArgumentList @('/SP-', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', '/PORTABLE=1', "/DIR=`"$installDir`"") `
+              -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Inno Setup $version installer failed (exit $($proc.ExitCode))." }
+          } finally {
+            Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue
+          }
+          $iscc = Join-Path $installDir 'ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
+            throw "Expected ISCC.exe at $iscc after installing Inno Setup $version."
+          }
+          "ISCC_PATH=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Extract the unsigned setup engine
         shell: pwsh
         run: |
@@ -596,6 +647,7 @@ jobs:
             -SourceDir $src `
             -OutDir $out `
             -Version $env:SWITCHBLADE_VERSION `
+            -IsccPath $env:ISCC_PATH `
             -ExtractSignedEngine
           if ($LASTEXITCODE -ne 0) { throw "build-windows-installer.ps1 -ExtractSignedEngine failed (exit $LASTEXITCODE)." }
           Get-ChildItem -LiteralPath $out -Force | Where-Object { $_.Name -notlike 'uninst-*.e32' } | Remove-Item -Recurse -Force
@@ -697,7 +749,7 @@ jobs:
   # Repository code: no environment, secrets or id-token.
   package-windows:
     needs: [plan, sign-windows, sign-windows-engine]
-    runs-on: windows-2025
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-8vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     env:
       SWITCHBLADE_VERSION: ${{ needs.plan.outputs.version }}
@@ -742,6 +794,7 @@ jobs:
             -SourceDir $bundle `
             -OutDir $instOut `
             -Version $ver `
+            -IsccPath $env:ISCC_PATH `
             -SignedEngineDir $engineDir
           if ($LASTEXITCODE -ne 0) { throw "build-windows-installer.ps1 failed (exit $LASTEXITCODE)." }
 
@@ -920,7 +973,7 @@ jobs:
   # subsystems, the signed Inno Setup installer and a headless smoke run.
   verify-windows:
     needs: [plan, sign-windows-installers]
-    runs-on: windows-2025
+    runs-on: ${{ github.repository == 'anomalyco/switchblade' && 'blacksmith-8vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     env:
       SWITCHBLADE_VERSION: ${{ needs.plan.outputs.version }}
@@ -1272,8 +1325,8 @@ jobs:
       - *checkout-release-only
       - run: bash .github/release/release-service.sh distribution aur "$SWITCHBLADE_VERSION"
 
-  # Renders the cask from the published DMG and checks it with brew, without
-  # secrets.
+  # Renders the cask from the published DMG and Linux AppImage and checks it
+  # with brew, without secrets.
   homebrew-stage:
     name: Homebrew cask
     needs: [plan, publish]
@@ -1291,7 +1344,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Render the cask from the published DMG
+      - name: Render the cask from the published builds
         run: |
           curl -fsS "$RELEASE/switchblade/desktop/$RELEASE_CHANNEL.json" -o "$RUNNER_TEMP/manifest.json"
           version=$(jq -er .release.version "$RUNNER_TEMP/manifest.json")
@@ -1300,10 +1353,16 @@ jobs:
             echo "::error::Switchblade $version has no macos-arm64-dmg build."
             exit 1
           }
-          url="${RELEASE%/release}$(printf '%s' "$dmg" | jq -r .url)"
-          sha256=$(printf '%s' "$dmg" | jq -r .sha256)
+          dmg_url="${RELEASE%/release}$(printf '%s' "$dmg" | jq -r .url)"
+          dmg_sha256=$(printf '%s' "$dmg" | jq -r .sha256)
+          appimage=$(jq -ec '.release.targets["linux-x64-appimage"]' "$RUNNER_TEMP/manifest.json") || {
+            echo "::error::Switchblade $version has no linux-x64-appimage build."
+            exit 1
+          }
+          appimage_url="${RELEASE%/release}$(printf '%s' "$appimage" | jq -r .url)"
+          appimage_sha256=$(printf '%s' "$appimage" | jq -r .sha256)
           mkdir -p "$RUNNER_TEMP/cask"
-          scripts/release-homebrew.sh render "$version" "$url" "$sha256" "$RUNNER_TEMP/cask/switchblade.rb"
+          scripts/release-homebrew.sh render "$version" "$dmg_url" "$dmg_sha256" "$appimage_url" "$appimage_sha256" "$RUNNER_TEMP/cask/switchblade.rb"
           { echo '### Casks/switchblade.rb'; echo '```ruby'; cat "$RUNNER_TEMP/cask/switchblade.rb"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Check it with brew
         env:
@@ -1320,6 +1379,7 @@ jobs:
           brew style --cask anomalyco/tap/switchblade
           brew livecheck --cask anomalyco/tap/switchblade
           brew audit --cask --strict --online anomalyco/tap/switchblade
+          brew audit --cask --strict --online --os=linux --arch=intel anomalyco/tap/switchblade
       - id: upload
         uses: ./.github/release/upload
         with:

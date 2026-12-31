@@ -1,0 +1,88 @@
+/// Unit tests for Linux `corner_radius` normalization, Settings presets, and `CR` persistence.
+namespace switchblade
+
+test "corner_radius normalization and point values" {
+    assert normalize_corner_radius("default") == "default"
+    assert normalize_corner_radius(" OMARCHY ") == "omarchy"
+    assert normalize_corner_radius("0") == "0"
+    assert normalize_corner_radius("007") == "7"
+    assert normalize_corner_radius("22") == "22"
+    assert normalize_corner_radius("23") == "default"
+    assert normalize_corner_radius("-1") == "default"
+    assert normalize_corner_radius("bogus") == "default"
+
+    assert corner_radius_pt("omarchy") == CORNER_FOLLOW_WM
+    assert corner_radius_pt("0") == 0.0
+    assert corner_radius_pt("8") == 8.0
+    assert corner_radius_pt("default") == PANEL_RADIUS
+    assert corner_radius_pt("99") == PANEL_RADIUS
+
+    let vals = corner_radius_values()
+    assert vals.len() == 25
+    assert vals[0] == "default"
+    assert vals[1] == "omarchy"
+    assert vals[2] == "0"
+    assert vals[24] == "22"
+}
+
+test "corner_radius labels, stepping, and Settings metadata" {
+    assert corner_radius_label("default") == "Default (22 pt)"
+    assert corner_radius_label("omarchy") == "Omarchy"
+    assert corner_radius_label("0") == "Square (0 pt)"
+    assert corner_radius_label("8") == "8 pt"
+
+    assert corner_radius_step("default", 1) == "omarchy"
+    assert corner_radius_step("omarchy", 1) == "0"
+    assert corner_radius_step("default", -1) == "16"
+    assert corner_radius_step("16", 1) == "default"
+
+    assert SettingRow.CornerRadius.cycles()
+    assert settings_enter_label(SettingRow.CornerRadius) == "Next"
+    assert SettingRow.CornerRadius.meta().support == PlatformSupport.LinuxOnly
+}
+
+test "corner_radius CR row round-trips in overrides.tsv" {
+    let store = OverrideStore.new()
+    assert !std.text.contains(OverrideStore.encode_tsv(store), "\nCR\t")
+
+    store.corner_radius = "omarchy"
+    let encoded_om = OverrideStore.encode_tsv(store)
+    assert std.text.contains(encoded_om, "CR\tomarchy\n")
+    let decoded_om = OverrideStore.decode_tsv(encoded_om)
+    assert decoded_om.corner_radius == "omarchy"
+
+    store.corner_radius = "0"
+    let decoded_zero = OverrideStore.decode_tsv(OverrideStore.encode_tsv(store))
+    assert decoded_zero.corner_radius == "0"
+
+    let decoded_bad = OverrideStore.decode_tsv("CR\t999\n")
+    assert decoded_bad.corner_radius == "default"
+}
+
+test "corner_radius live config set, validation, reset, and app_sync_corner_radius" {
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let st = test_launcher(ViewMode.Root, true)
+        let vs = LauncherViewState.new()
+        let host = HostHandle { raw: 0 }
+        st.platform = Platform.Linux
+        st.dirty = false
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("corner_radius", "\"omarchy\""), 10))
+        assert st.overrides.corner_radius == "omarchy"
+        assert st.panel.glass_slots.corner_radius == CORNER_FOLLOW_WM
+        assert st.dirty
+
+        st.dirty = false
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("corner_radius", "\"6\""), 20))
+        assert st.overrides.corner_radius == "6"
+        assert st.panel.glass_slots.corner_radius == 6.0
+        assert st.dirty
+
+        assert !ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("corner_radius", "\"99\""), 30))
+        assert st.overrides.corner_radius == "6"
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("config.reset", CtlConfigResetArgs { key: "corner_radius" }), 40))
+        assert st.overrides.corner_radius == "default"
+        assert st.panel.glass_slots.corner_radius == PANEL_RADIUS
+    }
+}
