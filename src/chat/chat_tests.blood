@@ -63,6 +63,10 @@ test "chat root Tab target covers quicklink, dictionary keywords, ask prefix, su
     assert chat_root_tab_target("", RootTabOptions {}) == RootTabTarget.AskStage
     assert chat_root_tab_target("fire", RootTabOptions { has_rows: true, sel_browser_complete: true }) == RootTabTarget.BrowserComplete
     assert chat_root_tab_target("fire", RootTabOptions { has_rows: true, sel_browser_complete: true, keyword_ql_id: Option<u64>.Some(1) }) == RootTabTarget.QuicklinkEnterArg { id: 1 }
+    assert chat_root_tab_target("firefox: niri", RootTabOptions { has_rows: true, sel_browser_search: true }) == RootTabTarget.BrowserSearchSubmit
+    assert chat_root_tab_target("? firefox: niri", RootTabOptions { has_rows: true, sel_browser_search: true }) == RootTabTarget.AskSubmit
+    assert chat_root_tab_target("firefox: niri", RootTabOptions { has_rows: true, sel_browser_search: true, has_active_ql: true }) == RootTabTarget.QuicklinkSubmit
+    assert chat_root_tab_target("firefox: niri", RootTabOptions { sel_browser_search: true }) == RootTabTarget.AskSubmit
     assert chat_root_tab_target("~/Doc", RootTabOptions { in_files_scope: true, has_rows: true, sel_has_path_completion: true }) == RootTabTarget.PathComplete
     assert chat_root_tab_target("g", RootTabOptions { in_files_scope: true, keyword_ql_id: Option<u64>.Some(0) }) == RootTabTarget.None
     assert chat_root_tab_target("def", RootTabOptions { in_files_scope: true, sel_is_dict_cmd: true }) == RootTabTarget.None

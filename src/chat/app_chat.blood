@@ -88,6 +88,7 @@ pub enum RootTabTarget {
     QuicklinkSubmit,
     QuicklinkExit,
     QuicklinkEnterArg { id: u64 },
+    BrowserSearchSubmit,
     ScriptSubmit,
     ScriptExit,
     ScriptEnterArg { id: u64 },
@@ -119,6 +120,7 @@ pub struct RootTabOptions {
     pub keyword_ql_id: Option<u64> = Option<u64>.None
     pub sel_ql_takes_arg: bool = false
     pub sel_ql_id: u64 = 0
+    pub sel_browser_search: bool = false
     pub sel_script_takes_arg: bool = false
     pub sel_script_id: u64 = 0
     pub sel_ext_takes_arg: bool = false
@@ -169,6 +171,8 @@ priv fn chat_root_tab_target(query: str, options: RootTabOptions) -> RootTabTarg
         RootTabTarget.CreateEventEnter
     } else if options.sel_ql_takes_arg {
         RootTabTarget.QuicklinkEnterArg { id: options.sel_ql_id }
+    } else if options.sel_browser_search && trimmed_len > 0 && options.has_rows {
+        RootTabTarget.BrowserSearchSubmit
     } else if options.sel_script_takes_arg {
         RootTabTarget.ScriptEnterArg { id: options.sel_script_id }
     } else if options.sel_ext_takes_arg {
@@ -215,6 +219,7 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
     let has_sel: bool = st.live.strip_sel is .None && st.selected < root_visible_count(st)
     let sel_takes: bool = has_sel && st.rows[st.selected].quicklink_takes_arg
     let sel_ql_id: u64 = if sel_takes { st.rows[st.selected].quicklink_id.raw.to_u64() } else { 0 }
+    let sel_browser_search: bool = has_sel && (st.scope is SearchScope.Root) && row_is_browser_search(st.rows[st.selected])
     let sel_sc_takes: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.Script) && st.rows[st.selected].script_takes_arg
     let sel_sc_id: u64 = if sel_sc_takes { st.rows[st.selected].script_id.raw.to_u64() } else { 0 }
     let sel_ext_takes: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.Extension) && st.rows[st.selected].ext_takes_arg
@@ -240,6 +245,7 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
             keyword_ql_id: kw_id,
             sel_ql_takes_arg: sel_takes,
             sel_ql_id,
+            sel_browser_search,
             sel_script_takes_arg: sel_sc_takes,
             sel_script_id: sel_sc_id,
             sel_ext_takes_arg: sel_ext_takes,
