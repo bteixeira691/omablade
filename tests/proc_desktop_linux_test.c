@@ -54,6 +54,9 @@ bool os_lin_spawn_detached_exec(const char *p, char *const argv[], const char *w
     snprintf(g_spawn_argv1, sizeof(g_spawn_argv1), "%s", (argc > 1 && argv[1]) ? argv[1] : "");
     return true;
 }
+bool os_lin_spawn_detached_exec_scoped(const char *p, char *const argv[], const char *wd, bool term, size_t argc, const char *hint) {
+    (void)hint; return os_lin_spawn_detached_exec(p, argv, wd, term, argc);
+}
 size_t gui2_linux_run_child(char *const argv[], const Gui2LinuxChildOpts *opts,
                             char *out, size_t cap, int *out_exit_code) {
     (void)argv; (void)opts; (void)out; (void)cap;

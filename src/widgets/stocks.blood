@@ -478,8 +478,8 @@ priv fn stock_demo_quote(sym: str, range: StockRange, now_s: i64) -> StockQuote 
 }
 
 /// Contextual ⌘K actions for an inline `$TICKER` stock quote row.
-priv fn build_stock_root_actions(idle: bool) -> Vec<RowAction> {
-    let primary = if idle {
+priv fn build_stock_root_actions(no_price: bool) -> Vec<RowAction> {
+    let primary = if no_price {
         act_make(RowActionKind.RefreshQuote, "Fetch Quote", "arrow.clockwise", "↵")
     } else {
         act_make(RowActionKind.CopyResult, "Copy Price", "doc.on.doc", "↵")
@@ -518,7 +518,7 @@ priv fn stock_build_root_row_in(q: StockQuote, sym: str, fmt: LocaleFormat) -> D
             subtitle: "Fetching live quote…",
             answer_from: sym.clone(),
             kind_label: sym.clone(),
-            copy_text: sym.clone(),
+            copy_text: "",
             url,
             sf_symbol: "chart.line.uptrend.xyaxis",
         }
@@ -528,7 +528,7 @@ priv fn stock_build_root_row_in(q: StockQuote, sym: str, fmt: LocaleFormat) -> D
             subtitle: if q.error_msg.len() > 0 { q.error_msg.clone() } else { "Quote unavailable" },
             answer_from: sym.clone(),
             kind_label: sym.clone(),
-            copy_text: sym.clone(),
+            copy_text: "",
             url,
             sf_symbol: "chart.line.uptrend.xyaxis",
         }
@@ -634,7 +634,8 @@ priv fn app_stock_apply_record(mut st: LauncherState, mut vs: LauncherViewState,
         if same_sym && same_rng {
             st.live.stocks.quote = parsed
             if st.mode is ViewMode.Root {
-                app_refresh_results(mut st, mut vs, host)
+                let _ = vs
+                app_rebuild_root_keeping_selection(mut st, host)
                 st.dirty = true
             }
         }

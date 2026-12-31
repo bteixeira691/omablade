@@ -219,7 +219,7 @@ priv fn app_quicklinks_save_editor(mut st: LauncherState, mut vs: LauncherViewSt
             return ()
         }
     }
-    let (next_links, err) = quicklinks_upsert(st.catalog.quicklinks, st.overlay.ql_editor.orig_keyword, QuicklinkInput { keyword: st.overlay.ql_editor.keyword.clone(), name: st.overlay.ql_editor.name.clone(), url: st.overlay.ql_editor.url.clone(), symbol: st.overlay.ql_editor.symbol.clone(), app: st.overlay.ql_editor.app.clone() })
+    let (next_links, err) = quicklinks_upsert(st.catalog.quicklinks, st.overlay.ql_editor.orig_keyword, QuicklinkInput { keyword: st.overlay.ql_editor.keyword.clone(), name: st.overlay.ql_editor.name.clone(), url: st.overlay.ql_editor.url.clone(), symbol: st.overlay.ql_editor.symbol.clone(), app: st.overlay.ql_editor.app.clone(), label: st.overlay.ql_editor.label.clone() })
     if err.len() > 0 {
         st.overlay.ql_editor.error = err
         st.dirty = true

@@ -43,6 +43,10 @@ static bool probed_dark(const char *portal, const char *gsettings) {
 }
 
 int main(void) {
+    // Keep Omablade's Omarchy theme lookup away from the developer's live theme.
+    char home[] = "/tmp/sb-theme-test-XXXXXX";
+    CHECK(mkdtemp(home) != NULL);
+    CHECK(setenv("HOME", home, 1) == 0);
     CHECK(setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null", 1) == 0);
     // Launch on a light desktop: the answer is not in yet, so Dark stands and nothing waits for it.
     g_portal = "v v u 2\n";

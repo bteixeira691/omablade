@@ -149,7 +149,7 @@ test "a Dvorak chord reads and is reserved by the layout's key but binds the har
     assert hotkey_chord(MOD_CMD | MOD_SHIFT, '1', 18) is HotkeyChord.Bind { mac_keycode: 18, label: "⌘⇧1", .. }
     assert hotkey_chord(MOD_ALT, 8730, 9) is HotkeyChord.Bind { mac_keycode: 9, mods: 4, label: "⌥V" }
     assert hotkey_chord(MOD_CMD, '\r', 36) is HotkeyChord.Bind { mac_keycode: 36, mods: 1, label: "⌘↵" }
-    assert hotkey_chord(MOD_CMD, KEY_TAB, 48) is HotkeyChord.Unsupported
+    assert hotkey_chord_for(Platform.MacOS, MOD_CMD, KEY_TAB, 48) is HotkeyChord.Reserved { label: "⌘⇥" }
     assert hotkey_chord(MOD_CMD, KEY_ESCAPE, 53) is HotkeyChord.Unsupported
     assert hotkey_chord(MOD_SHIFT, 'v', 47) is HotkeyChord.NeedsModifier
 }
@@ -367,12 +367,12 @@ test "SettingRow metadata table and Calendar vs Camera permission snapshots stay
         let r = SettingRow.from_ix(i)
         assert r.slug().len() > 0 && r.title().len() > 0 && r.symbol().len() > 0 && r.section().title().len() > 0
     }
-    assert SettingRow.from_ix(999) == SettingRow.GlassKnobs
+    assert SettingRow.from_ix(999) == SettingRow.OpenCodeCliHint
 
     let st = LauncherState {
         headless: true, demo: true, idx: SearchIndex.from_entries([]), mode: ViewMode.Settings,
         catalog: CatalogRuntimeState { cmds: builtin_commands() },
-        panel: PanelSessionState { perm_bits: 1 | (2 << 2) | (0 << 4), settings: SettingsNavState { tab: SettingsSection.Permissions } },
+        panel: PanelSessionState { perm_bits: 1 | (2 << 2) | (0 << 4), settings: SettingsNavState { tab: SettingsSection.General, page: SettingsPage.Group { group: SettingsGroup.Permissions, sel: 0, scroll: 0.0 } } },
     }
     let vs = LauncherViewState.new()
     let els_a: Vec<UiElement> = []

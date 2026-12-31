@@ -20,6 +20,8 @@
 #include <string.h>
 #include <wchar.h>
 #include "switchblade_abi.h"
+#include "clip_blob_mem.h"
+#include "clip_win_core.h"
 
 // ============================================================================
 // Limits (mirroring os_linux_clip.c / desktop_clip_mac.m)
@@ -286,29 +288,59 @@ static bool clip_can_include_history_allows(void) {
 }
 
 // Requires an open clipboard.
-static bool clip_clipboard_blocked_locked(void) {
-    UINT monitor = RegisterClipboardFormatW(L"ExcludeClipboardContentFromMonitorProcessing");
-    if (monitor && IsClipboardFormatAvailable(monitor)) return true;
-    UINT viewer = RegisterClipboardFormatW(L"Clipboard Viewer Ignore");
-    if (viewer && IsClipboardFormatAvailable(viewer)) return true;
-    UINT concealed = RegisterClipboardFormatW(L"org.nspasteboard.ConcealedType");
-    if (concealed && IsClipboardFormatAvailable(concealed)) return true;
-    UINT transient = RegisterClipboardFormatW(L"org.nspasteboard.TransientType");
-    if (transient && IsClipboardFormatAvailable(transient)) return true;
+static bool clip_clipboard_blocked_for_locked(bool for_paste) {
+    SbWinClipSignals sig = {
+        .has_paste_block_format = false,
+        .has_monitor_exclude_format = false,
+        .history_allows = true,
+        .owner_is_self = false,
+        .owner_is_password_manager = false,
+    };
+    UINT fmt = 0u;
+    while ((fmt = EnumClipboardFormats(fmt)) != 0u) {
+        if (fmt < 0xC000u) continue;
+        wchar_t wname[128];
+        int n = GetClipboardFormatNameW(fmt, wname, (int)(sizeof(wname) / sizeof(wname[0])));
+        if (n <= 0 || (size_t)n >= sizeof(wname) / sizeof(wname[0])) continue;
+        char name[128];
+        int i = 0;
+        for (; i < n && wname[i] != 0; i++) {
+            name[i] = (unsigned int)wname[i] <= 0x7Fu ? (char)wname[i] : '?';
+        }
+        name[i] = 0;
+        if (sb_win_clip_format_blocks_paste(name)) {
+            sig.has_paste_block_format = true;
+            break;
+        }
+        if (!for_paste && sb_win_clip_format_excludes_monitor(name)) {
+            sig.has_monitor_exclude_format = true;
+            break;
+        }
+    }
     // CanUploadToCloudClipboard == 0 alone is intentionally not blocked here: per Microsoft's
     // clipboard-format contract it opts out of cloud sync while still permitting local history,
     // and Switchblade's clipboard history stays strictly local.
-    if (!clip_can_include_history_allows()) return true;
+    if (!for_paste && !sig.has_paste_block_format && !sig.has_monitor_exclude_format) {
+        sig.history_allows = clip_can_include_history_allows();
+    }
+    if (sb_win_clip_should_block(sig, for_paste)) return true;
 
     HWND owner = GetClipboardOwner();
     if (!owner) owner = GetForegroundWindow();
     char exe[256];
     DWORD pid = 0u;
     if (clip_exe_for_window(owner, exe, sizeof(exe), &pid)) {
-        if (pid == GetCurrentProcessId()) return false;
-        if (clip_exe_is_password_manager(exe)) return true;
+        sig.owner_is_self = (pid == GetCurrentProcessId());
+        if (!sig.owner_is_self) {
+            sig.owner_is_password_manager = clip_exe_is_password_manager(exe);
+        }
     }
-    return false;
+    return sb_win_clip_should_block(sig, for_paste);
+}
+
+// Requires an open clipboard.
+static bool clip_clipboard_blocked_locked(void) {
+    return clip_clipboard_blocked_for_locked(false);
 }
 
 static void clip_note_source_from_owner(void) {
@@ -662,7 +694,8 @@ typedef enum {
     CLIP_TEXT_BUSY = 3,
 } ClipTextResult;
 
-static uint64_t clip_read_text(uint8_t *buf, uint64_t cap, ClipTextResult *status, bool *has_image) {
+static uint64_t clip_read_text(uint8_t *buf, uint64_t cap, ClipTextResult *status, bool *has_image,
+                               bool for_paste) {
     if (status) *status = CLIP_TEXT_EMPTY;
     if (has_image) *has_image = false;
     if (!buf || cap < 2u) return 0u;
@@ -670,7 +703,7 @@ static uint64_t clip_read_text(uint8_t *buf, uint64_t cap, ClipTextResult *statu
         if (status) *status = CLIP_TEXT_BUSY;
         return 0u;
     }
-    if (clip_clipboard_blocked_locked()) {
+    if (clip_clipboard_blocked_for_locked(for_paste)) {
         if (status) *status = CLIP_TEXT_BLOCKED;
         CloseClipboard();
         return 0u;
@@ -699,11 +732,13 @@ static uint64_t clip_read_text(uint8_t *buf, uint64_t cap, ClipTextResult *statu
 uint64_t switchblade_mac_read_clipboard(uint64_t host, uint8_t *buf, uint64_t cap) {
     (void)host;
     if (!buf || cap < 2u) return 0u;
-    return clip_read_text(buf, cap, NULL, NULL);
+    return clip_read_text(buf, cap, NULL, NULL, false);
 }
 
 uint64_t switchblade_mac_read_clipboard_for_paste(uint64_t host, uint8_t *buf, uint64_t cap) {
-    return switchblade_mac_read_clipboard(host, buf, cap);
+    (void)host;
+    if (!buf || cap < 2u) return 0u;
+    return clip_read_text(buf, cap, NULL, NULL, true);
 }
 
 static HGLOBAL clip_hglobal(const void *data, size_t len) {
@@ -919,7 +954,7 @@ uint64_t switchblade_mac_clipboard_sync(uint64_t host) {
     // boot cannot slip between the initial sync and AddClipboardFormatListener registration.
     clip_listener_ensure(host);
     uint8_t tmp[4096];
-    uint64_t n = clip_read_text(tmp, sizeof(tmp), NULL, NULL);
+    uint64_t n = clip_read_text(tmp, sizeof(tmp), NULL, NULL, false);
     uint64_t hash = n > 0u ? clip_fnv1a_bytes(tmp, (size_t)n) : 0u;
     uint64_t seq = GetClipboardSequenceNumber();
     AcquireSRWLockExclusive(&g_clip_lock);
@@ -938,7 +973,7 @@ uint64_t switchblade_mac_clipboard_poll(uint64_t host, uint8_t *buf, uint64_t ca
 
     ClipTextResult status = CLIP_TEXT_EMPTY;
     bool has_image = false;
-    uint64_t n = clip_read_text(buf, cap, &status, &has_image);
+    uint64_t n = clip_read_text(buf, cap, &status, &has_image, false);
     // Leave seq unseen when another process holds the clipboard and schedule a short retry.
     if (status == CLIP_TEXT_BUSY) {
         clip_set_defer_img_seq(seq);
@@ -1672,8 +1707,10 @@ uint64_t switchblade_mac_clipboard_poll_image(uint64_t host, const uint8_t *dir,
         free(png);
         return 0u;
     }
-    bool wrote = switchblade_mac_write_private_file((const uint8_t *)path, (uint64_t)pwrote,
-                                                   png, (uint64_t)png_len) != 0u;
+    bool wrote = (sb_clip_blob_capture_enabled() && sb_clip_blob_is_clip_image_path(path, (size_t)pwrote))
+        ? sb_clip_blob_put(path, (size_t)pwrote, png, png_len)
+        : (switchblade_mac_write_private_file((const uint8_t *)path, (uint64_t)pwrote,
+                                              png, (uint64_t)png_len) != 0u);
     uint64_t result = 0u;
     if (wrote) {
         int out_wrote = snprintf((char *)out_buf, (size_t)out_cap, "%s\t%u\t%u\t%zu", path, pw, ph, png_len);
@@ -1689,12 +1726,15 @@ uint64_t switchblade_mac_write_clipboard_image(uint64_t host, const uint8_t *p, 
     if (!p || pl == 0u || pl >= CLIP_PATH_CAP) return 0u;
     char path[CLIP_PATH_CAP];
     if (!clip_slice_to_cstr(path, sizeof(path), p, pl)) return 0u;
-    wchar_t *wpath = clip_wide_from_utf8((const uint8_t *)path, strlen(path));
-    if (!wpath) return 0u;
     size_t file_len = 0u;
-    uint8_t *file = clip_read_file_bytes(wpath, CLIP_IMAGE_CAP, &file_len);
-    free(wpath);
-    if (!file) return 0u;
+    uint8_t *file = sb_clip_blob_copy(path, strlen(path), &file_len);
+    if (!file) {
+        wchar_t *wpath = clip_wide_from_utf8((const uint8_t *)path, strlen(path));
+        if (!wpath) return 0u;
+        file = clip_read_file_bytes(wpath, CLIP_IMAGE_CAP, &file_len);
+        free(wpath);
+        if (!file) return 0u;
+    }
 
     ClipDecoded img;
     bool decoded = clip_decode_image(file, file_len, &img);

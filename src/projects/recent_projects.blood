@@ -523,7 +523,7 @@ priv fn build_recent_project_actions(open_label: str) -> Vec<RowAction> {
     [
         act_make(RowActionKind.Open, lbl, "arrow.up.forward.app", "↵"),
         act_make(RowActionKind.OpenInTerminal, "Open in Terminal", "terminal", "⌘T"),
-        act_make(RowActionKind.RevealInFinder, act_reveal_label(), "folder", "⌘↵"),
+        act_reveal_item("folder", "⌘↵"),
         act_with_divider(act_make(RowActionKind.CopyPath, "Copy Path", "doc.on.doc", "⌘⇧C")),
     ]
 }

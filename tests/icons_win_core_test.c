@@ -306,6 +306,35 @@ static void test_failed_set_single_path_evict_multi_size(void) {
     assert(!sbw_icon_failed_contains(&fs, 21u));
 }
 
+static void test_lnk_icon_action_policy(void) {
+    // Non-local .lnk files are always blocked before and after shell.
+    assert(sbw_lnk_icon_action(false, true, true, true, true, true) == SBW_LNK_ICON_SKIP_UNSAFE);
+    assert(sbw_lnk_icon_action(false, false, false, false, false, false) == SBW_LNK_ICON_SKIP_UNSAFE);
+
+    // Explicit non-local (UNC/device/ADS/mapped remote) icon locations are always blocked.
+    assert(sbw_lnk_icon_action(true, true, false, true, true, true) == SBW_LNK_ICON_SKIP_UNSAFE);
+    assert(sbw_lnk_icon_action(true, true, false, true, true, false) == SBW_LNK_ICON_SKIP_UNSAFE);
+    assert(sbw_lnk_icon_action(true, true, false, false, false, true) == SBW_LNK_ICON_SKIP_UNSAFE);
+
+    // Explicit local icon location runs before shell (even if target is remote or empty).
+    assert(sbw_lnk_icon_action(true, true, true, true, true, true) == SBW_LNK_ICON_USE_EXPLICIT);
+    assert(sbw_lnk_icon_action(true, true, true, true, false, true) == SBW_LNK_ICON_USE_EXPLICIT);
+    assert(sbw_lnk_icon_action(true, true, true, false, false, true) == SBW_LNK_ICON_USE_EXPLICIT);
+
+    // Shortcuts without an explicit icon location defer to shell first (Store/UWP/advertised/plain).
+    assert(sbw_lnk_icon_action(true, false, false, false, false, true) == SBW_LNK_ICON_USE_SHELL);
+    assert(sbw_lnk_icon_action(true, false, false, true, true, true) == SBW_LNK_ICON_USE_SHELL);
+
+    // No explicit icon (or failed explicit icon re-check) with a remote target blocks shell.
+    assert(sbw_lnk_icon_action(true, false, false, true, false, true) == SBW_LNK_ICON_SKIP_UNSAFE);
+
+    // Post-shell fallback extracts from a safe local target only.
+    assert(sbw_lnk_icon_action(true, false, false, true, true, false) == SBW_LNK_ICON_USE_TARGET);
+    assert(sbw_lnk_icon_action(true, true, true, true, true, false) == SBW_LNK_ICON_USE_TARGET);
+    assert(sbw_lnk_icon_action(true, false, false, true, false, false) == SBW_LNK_ICON_SKIP_UNSAFE);
+    assert(sbw_lnk_icon_action(true, false, false, false, false, false) == SBW_LNK_ICON_USE_SHELL);
+}
+
 int main(void) {
     test_dirty_rect_basic_and_union();
     test_queue_lifo_dedup_and_promote();
@@ -313,6 +342,7 @@ int main(void) {
     test_queue_evict_hash_and_failed_set();
     test_failed_set_single_path_evict_multi_size();
     test_row_image_thumb_policy();
+    test_lnk_icon_action_policy();
     test_embedded_app_icons();
     printf("icons_win_core_test: ok\n");
     return 0;

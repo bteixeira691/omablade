@@ -351,7 +351,8 @@ priv fn app_chat_retry(mut st: LauncherState, host: HostHandle, now_ns: u64) nee
     if ChatState.retry_last_turn(mut st.chat, now_ns) is .Some(prompt) {
         ChatState.follow_at(mut st.chat, chat_viewport_h(st.chat), now_ns, !st.headless && !st.panel.reduced_motion)
         let sid = ChatState.session_id(st.chat)
-        if AiRunState.retry_prompt(st.live.ai, sid, st.chat.turns.len()) is .Some(full) {
+        let retry_key = if st.chat.run_sid.len() > 0 { st.chat.run_sid.clone() } else { sid.clone() }
+        if AiRunState.retry_prompt(st.live.ai, retry_key, st.chat.turns.len()) is .Some(full) {
             app_ai_retry(mut st, host, sid, full)
         } else {
             let files = ChatState.last_turn_attachments(st.chat)
@@ -402,7 +403,8 @@ priv fn app_chat_copy_or_attach(mut st: LauncherState, host: HostHandle, now_ns:
 priv fn app_chat_finish_graduate(mut st: LauncherState, host: HostHandle, sid: str, title: str, dir_base: str) needs { AppServices, std.sys.Clock } {
     let upd_ms = chat_next_graduated_ms(st.live.oc_sessions)
     let _ = oc_sessions_upsert_graduated(mut st.live.oc_sessions, sid, title, dir_base, upd_ms)
-    if ChatState.session_id(st.chat) == sid {
+    let cur_sid = ChatState.session_id(st.chat)
+    if cur_sid == sid || occ_resolve_sid(st.live.http.oc, cur_sid) == sid {
         let next_gen: u64 = st.chat.gen + 1
         app_save_chat_gen(st, next_gen)
         st.chat = app_chat_reset_state(st, next_gen)

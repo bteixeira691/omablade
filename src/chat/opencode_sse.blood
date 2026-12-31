@@ -22,7 +22,7 @@ pub enum OcGenerateOutcome {
 /// Typed OpenCode event emitted by the SSE decoder and REST client state machine.
 @derive(Eq)
 pub enum OcEvent {
-    SessionLifecycle { sid: str, created: bool },
+    SessionLifecycle { sid: str, created: bool, local_sid: str = "" },
     SessionSnapshot { rows: Vec<OpenCodeSession>, reset: bool },
     LiveStatus { live: OcLiveStatus },
     TextDelta { msg_id: str, ordinal: u32, text: str },
@@ -71,12 +71,22 @@ pub struct OcSseDecoder {
     pub tools: Vec<OcToolSlot> = []
     pub tool_cursor: u64 = 0
     pub graduated_sids: Vec<str> = []
+    pub quick_sids: Vec<str> = []
+    pub single_use_sids: Vec<str> = []
 }
 
 /// True for single-use Quick AI command or AI Translate sessions (turn-scoped cancellation and
 /// interrupt-as-error semantics).
 priv fn oc_sse_is_single_use_prompt(sid: str) -> bool {
     sid.starts_with("ses_switchblade_quick_ai") || sid.starts_with("ses_switchblade_quick_tr")
+}
+
+priv fn oc_sse_is_single_use(dec: OcSseDecoder, sid: str) -> bool {
+    oc_sse_is_single_use_prompt(sid) || ocs_grad_contains(dec.single_use_sids, sid)
+}
+
+priv fn oc_sse_is_quick(dec: OcSseDecoder, sid: str) -> bool {
+    sid.starts_with("ses_switchblade_quick_") || ocs_grad_contains(dec.quick_sids, sid)
 }
 
 /// Clear any buffered partial SSE line and discard-mode flag.
@@ -316,9 +326,9 @@ priv fn oc_decode_sse_json(mut dec: OcSseDecoder, payload: str) -> Vec<OcEvent> 
     let is_active = if dec.active_sid.len() > 0 {
         ev_sid == dec.active_sid
     } else {
-        ev_sid.starts_with("ses_switchblade_") && !is_grad
+        (ev_sid.starts_with("ses_switchblade_") || ocs_grad_contains(dec.quick_sids, ev_sid)) && !is_grad
     }
-    let is_ephemeral_quick = ev_sid.starts_with("ses_switchblade_quick_") && !is_grad
+    let is_ephemeral_quick = oc_sse_is_quick(dec, ev_sid) && !is_grad
     let clean_sid = oc_tsv_sanitize(ev_sid, 127)
     if clean_sid.len() > 0 {
         if ev_type == "permission.asked" && (!is_ephemeral_quick || is_active) {
@@ -364,7 +374,7 @@ priv fn oc_decode_sse_json(mut dec: OcSseDecoder, payload: str) -> Vec<OcEvent> 
         return out
     }
 
-    if !is_active || dec.prompt_pending || (!dec.streaming && oc_sse_is_single_use_prompt(ev_sid)) {
+    if !is_active || dec.prompt_pending || (!dec.streaming && oc_sse_is_single_use(dec, ev_sid)) {
         return out
     }
 
@@ -434,7 +444,7 @@ priv fn oc_decode_sse_json(mut dec: OcSseDecoder, payload: str) -> Vec<OcEvent> 
             }
         }
         "session.execution.interrupted" => {
-            if oc_sse_is_single_use_prompt(ev_sid) {
+            if oc_sse_is_single_use(dec, ev_sid) {
                 if dec.streaming && !dec.await_fresh_turn {
                     dec.streaming = false
                     out.push(OcEvent.Error { code: 0, msg: "OpenCode request interrupted" })
@@ -549,11 +559,13 @@ priv fn ocs_grad_contains(items: Vec<str>, sid: str) -> bool {
 }
 
 /// Parse `/api/session` + optional `/api/session/active` JSON payloads into up to 24 filtered rows
-/// (skipping sub-sessions, archived entries, and un-graduated `ses_switchblade_quick_*` slots).
-/// Newly discovered titled quick sessions are appended to `graduated` (capped at 32).
+/// (skipping sub-sessions, archived entries, and un-graduated quick sessions, including legacy
+/// `ses_switchblade_quick_*` slots). Newly discovered titled quick sessions are appended to
+/// `graduated` (capped at 32).
 priv fn oc_parse_session_list(
     sessions_raw: str,
     active_raw: str,
+    quick_sids: Vec<str>,
     mut graduated: Vec<str>,
 ) -> Option<Vec<OcListRow>> {
     let items = oc_parse_json_items(sessions_raw) ?? return .None
@@ -576,7 +588,7 @@ priv fn oc_parse_session_list(
         let sid = json_str(it, "id")
         if sid.len() == 0 || json_str(it, "parentID").len() > 0 { continue }
         let trimmed_title = std.text.trim(json_str(it, "title"))
-        if sid.starts_with("ses_switchblade_quick_") {
+        if sid.starts_with("ses_switchblade_quick_") || ocs_grad_contains(quick_sids, sid) {
             let grad = if trimmed_title.len() > 0 && trimmed_title != "Switchblade Chat" {
                 if !ocs_grad_contains(graduated, sid) {
                     graduated.push(sid.clone())

@@ -13,14 +13,8 @@ priv fn ssn_history(now_s: i64, n: u64, age_days: i64) -> ClipboardHistory {
     h
 }
 
-priv fn ssn_select_clip_row(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, row: SettingRow) needs { AppServices, std.sys.Fs, std.sys.Clock, std.sys.Random } {
-    app_enter_mode(mut st, mut vs, host, ViewMode.Settings)
-    app_settings_set_tab(mut st, mut vs, host, SettingsSection.Clipboard)
-    let i: u64 = 0
-    while i < 30 && settings_selected_row(st) != Option<SettingRow>.Some(row) {
-        app_handle_key(mut st, mut vs, host, KEY_DOWN, 0, 1)
-        i = i + 1
-    }
+priv fn ssn_select_clip_row(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, row: SettingRow) needs { AppServices, std.sys.Clock } {
+    app_return_to_settings(mut st, mut vs, host, row)
     assert settings_selected_row(st) == Option<SettingRow>.Some(row)
 }
 
@@ -35,9 +29,17 @@ test "retention cycling past 7 Days keeps old clips until leaving Settings (#135
         st.overrides.clip_retention = ClipRetention.Year
         ssn_select_clip_row(mut st, mut vs, host, SettingRow.ClipRetention)
 
-        // 1 Year -> Forever -> 7 Days -> 30 Days -> 3 Months -> 1 Year -> Forever
+        // 1 Year -> Forever -> 1 Hour -> 1 Day -> 7 Days -> 30 Days -> 3 Months -> 1 Year -> Forever
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 10)
         assert st.overrides.clip_retention == ClipRetention.Forever && st.clipboard.items.len() == 300
+
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 14)
+        assert st.overrides.clip_retention == ClipRetention.Hour && st.clipboard.items.len() == 300
+        assert st.overlay.toast == "Will remove 300 older clips when leaving Settings"
+
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 17)
+        assert st.overrides.clip_retention == ClipRetention.Day && st.clipboard.items.len() == 300
+        assert st.overlay.toast == "Will remove 300 older clips when leaving Settings"
 
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 20)
         assert st.overrides.clip_retention == ClipRetention.Week && st.clipboard.items.len() == 300
@@ -63,6 +65,8 @@ test "retention cycling past 7 Days keeps old clips until leaving Settings (#135
         // Settling on 7 Days and leaving Settings prunes unpinned old clips and keeps pinned ones.
         st.clipboard.items[0].pinned = true
         ssn_select_clip_row(mut st, mut vs, host, SettingRow.ClipRetention)
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 64)
+        app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 67)
         app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 70)
         assert st.overrides.clip_retention == ClipRetention.Week && st.clipboard.items.len() == 300
         assert st.overlay.toast == "Will remove 299 older clips when leaving Settings"

@@ -766,6 +766,7 @@ static void test_x11_per_monitor_struts(void) {
 }
 
 #include "wm_linux_extents_test_cases.h"
+#include "wm_linux_cosmic_test_cases.h"
 
 int main(void) {
     test_reply_validation_unit();
@@ -775,6 +776,7 @@ int main(void) {
     test_x11_apply_syncs_before_disconnect();
     test_x11_per_monitor_struts();
     test_x11_frame_extents();
+    test_cosmic_active_app();
     printf("wm_linux_test: ok\n");
     return 0;
 }

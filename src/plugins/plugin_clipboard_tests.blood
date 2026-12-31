@@ -1,0 +1,240 @@
+/// Regression tests for plugin clipboard write failures (#1606).
+namespace switchblade
+
+/// Interactive plugin that emits `calls` on every update event and renders a single-row list.
+priv fn pct_update_calls_wasm(calls: Vec<plugin.HostCall>) -> Vec<u8> {
+    let data: Vec<u8> = []
+    let update: Vec<u8> = []
+    for call in calls {
+        ptt_push_call(mut update, mut data, call)
+    }
+    ptt_push_i32(mut update, 0)
+    let view: Vec<u8> = []
+    let (p, l) = ptt_append_data(mut data, plugin.encode_view(plugin.list(items: [plugin.item("a", "Row")])))
+    ptt_push_write(mut view, p, l)
+    ptt_push_i32(mut view, 0)
+    ptt_build_wasm([0x42, 0x01], update, view, data)
+}
+
+test "no-view plugin surfaces rejected clipboard write and suppresses queued success toast" {
+    provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        let grants = plugin.Grants { clipboard: .Write, notify: true }
+
+        // Rejected text write followed by NotifyToast (with and without ClosePanel).
+        for with_close in [false, true] {
+            ClipboardSimControl.set_reject_writes(false)
+            assert host_write_clipboard(host, "before")
+            ClipboardSimControl.set_reject_writes(true)
+            let st = test_launcher(ViewMode.Root, false)
+            st.visible = true
+            let meta = pur_meta()
+            meta.no_view = true
+            meta.grants = grants.clone()
+            let calls: Vec<plugin.HostCall> = [
+                .ClipWrite { clip: plugin.Clip { text: "result" }, ttl_ms: 0 },
+                .NotifyToast { message: "Copied" },
+            ]
+            if with_close { calls.push(.ShellClosePanel) }
+            let wasm = pst_init_calls_wasm(calls)
+            app_plugin_spawn_bytes(mut st, mut vs, host, meta, wasm.view_of(), 1_000_000)
+            assert ClipboardSimControl.read_text() == "before"
+            assert st.overlay.toast == "Demo: Couldn’t copy to clipboard"
+            assert st.overlay.feedback.phase is ToastPhase.Failure
+            assert st.visible
+            assert st.live.plugin.inst is .None
+        }
+
+        // NotifyToast queued before a rejected ClipWrite is replaced by the failure toast.
+        let st_pre = test_launcher(ViewMode.Root, false)
+        st_pre.visible = true
+        let meta_pre = pur_meta()
+        meta_pre.no_view = true
+        meta_pre.grants = grants.clone()
+        let pre_wasm = pst_init_calls_wasm([
+            .NotifyToast { message: "Copied" },
+            .ClipWrite { clip: plugin.Clip { text: "result" }, ttl_ms: 0 },
+        ])
+        app_plugin_spawn_bytes(mut st_pre, mut vs, host, meta_pre, pre_wasm.view_of(), 2_000_000)
+        assert ClipboardSimControl.read_text() == "before"
+        assert st_pre.overlay.toast == "Demo: Couldn’t copy to clipboard"
+        assert st_pre.overlay.feedback.phase is ToastPhase.Failure
+        assert st_pre.visible
+
+        // A hidden panel stays hidden when a no-view plugin's write is rejected.
+        let st_hidden = test_launcher(ViewMode.Root, false)
+        st_hidden.visible = false
+        let meta_hidden = pur_meta()
+        meta_hidden.no_view = true
+        meta_hidden.grants = grants.clone()
+        app_plugin_spawn_bytes(mut st_hidden, mut vs, host, meta_hidden, pre_wasm.view_of(), 3_000_000)
+        assert !st_hidden.visible
+        assert ClipboardSimControl.read_text() == "before"
+
+        // Accepted ClipWrite still copies and shows the plugin's toast.
+        ClipboardSimControl.set_reject_writes(false)
+        let st_ok = test_launcher(ViewMode.Root, false)
+        st_ok.visible = true
+        let meta_ok = pur_meta()
+        meta_ok.no_view = true
+        meta_ok.grants = grants
+        let ok_wasm = pst_init_calls_wasm([
+            .ClipWrite { clip: plugin.Clip { text: "result" }, ttl_ms: 0 },
+            .NotifyToast { message: "Copied" },
+        ])
+        app_plugin_spawn_bytes(mut st_ok, mut vs, host, meta_ok, ok_wasm.view_of(), 4_000_000)
+        assert ClipboardSimControl.read_text() == "result"
+        assert st_ok.overlay.toast == "Demo: Copied"
+        assert st_ok.overlay.feedback.phase is ToastPhase.Plain
+    } }
+}
+
+test "interactive plugin view stays open on rejected clipboard write and succeeds on retry" {
+    provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        let grants = plugin.Grants { clipboard: .Write, notify: true }
+
+        for close_first in [false, true] {
+            ClipboardSimControl.set_reject_writes(false)
+            assert host_write_clipboard(host, "before")
+            ClipboardSimControl.set_reject_writes(true)
+            let calls: Vec<plugin.HostCall> = if close_first {
+                [
+                    .ShellClosePanel,
+                    .ClipWrite { clip: plugin.Clip { text: "fresh" }, ttl_ms: 0 },
+                    .NotifyToast { message: "Copied" },
+                ]
+            } else {
+                [
+                    .ClipWrite { clip: plugin.Clip { text: "fresh" }, ttl_ms: 0 },
+                    .NotifyToast { message: "Copied" },
+                    .ShellClosePanel,
+                ]
+            }
+            let st = test_launcher(ViewMode.Root, false)
+            st.visible = true
+            let meta = pur_meta()
+            meta.grants = grants.clone()
+            app_plugin_spawn_bytes(mut st, mut vs, host, meta, pct_update_calls_wasm(calls).view_of(), 1_000_000)
+            app_plugin_send_event(mut st, host, .Action { id: "copy", item_id: "a" }, 2_000_000)
+            assert ClipboardSimControl.read_text() == "before"
+            assert st.visible && st.mode is ViewMode.Plugin
+            assert st.overlay.toast == "Demo: Couldn’t copy to clipboard"
+            assert st.overlay.feedback.phase is ToastPhase.Failure
+            assert st.live.plugin.last_trap is .None
+
+            // Retry once the clipboard accepts writes again.
+            ClipboardSimControl.set_reject_writes(false)
+            app_plugin_send_event(mut st, host, .Action { id: "copy", item_id: "a" }, 3_000_000)
+            assert ClipboardSimControl.read_text() == "fresh"
+            assert st.overlay.toast == "Demo: Copied"
+            assert st.overlay.feedback.phase is ToastPhase.Plain
+            assert !st.visible
+            app_plugin_close(mut st, host)
+        }
+
+        // Failure during an interactive plugin's init survives entering ViewMode.Plugin.
+        ClipboardSimControl.set_reject_writes(false)
+        assert host_write_clipboard(host, "before")
+        ClipboardSimControl.set_reject_writes(true)
+        let st_init = test_launcher(ViewMode.Root, false)
+        st_init.visible = true
+        let meta_init = pur_meta()
+        meta_init.grants = grants
+        let init_wasm = pst_init_calls_wasm([
+            .ClipWrite { clip: plugin.Clip { text: "init-val" }, ttl_ms: 0 },
+            .NotifyToast { message: "Copied" },
+            .ShellClosePanel,
+        ])
+        app_plugin_spawn_bytes(mut st_init, mut vs, host, meta_init, init_wasm.view_of(), 4_000_000)
+        assert ClipboardSimControl.read_text() == "before"
+        assert st_init.visible && st_init.mode is ViewMode.Plugin
+        assert st_init.overlay.toast == "Demo: Couldn’t copy to clipboard"
+        assert st_init.overlay.feedback.phase is ToastPhase.Failure
+        app_plugin_close(mut st_init, host)
+    } }
+}
+
+test "rejected secret, rich, concealed paste, cached image, and inline root writes report failure" {
+    provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim } {
+        let host = HostHandle { raw: 1 }
+        let vs = LauncherViewState.new()
+        let grants = plugin.Grants { http: ["cdn.example.com"], clipboard: .Write, notify: true }
+        assert host_write_clipboard(host, "before")
+        ClipboardSimControl.set_reject_writes(true)
+
+        // Concealed/TTL write, rich HTML write, and concealed paste.
+        let cases: Vec<plugin.HostCall> = [
+            .ClipWrite { clip: plugin.Clip { text: "s3cr3t", concealed: true }, ttl_ms: 30_000 },
+            .ClipWrite { clip: plugin.Clip { text: "bold", html: "<b>bold</b>" }, ttl_ms: 0 },
+            .ClipPaste { clip: plugin.Clip { text: "s3cr3t", concealed: true }, hide: true },
+        ]
+        for call in cases {
+            let st = test_launcher(ViewMode.Root, false)
+            st.visible = true
+            let meta = pur_meta()
+            meta.no_view = true
+            meta.grants = grants.clone()
+            let wasm = pst_init_calls_wasm([call.clone(), .NotifyToast { message: "Copied" }, .ShellClosePanel])
+            app_plugin_spawn_bytes(mut st, mut vs, host, meta, wasm.view_of(), 1_000_000)
+            assert ClipboardSimControl.read_text() == "before"
+            assert st.overlay.toast == "Demo: Couldn’t copy to clipboard"
+            assert st.overlay.feedback.phase is ToastPhase.Failure
+            assert st.live.plugin.next_timer_ms is .None
+            assert st.visible
+        }
+
+        // Cached image ClipWrite rejected: keeps "Couldn’t copy image" and stays open.
+        let img_url = "https://cdn.example.com/pic.png"
+        let st_img = test_launcher(ViewMode.Root, false)
+        st_img.visible = true
+        let meta_img = pur_meta()
+        meta_img.grants = grants.clone()
+        let img_wasm = pct_update_calls_wasm([
+            .ClipWrite { clip: plugin.Clip { image_url: img_url.clone() }, ttl_ms: 0 },
+            .NotifyToast { message: "Copied" },
+            .ShellClosePanel,
+        ])
+        app_plugin_spawn_bytes(mut st_img, mut vs, host, meta_img, img_wasm.view_of(), 2_000_000)
+        plugin_image_record(mut st_img.live.plugin.images, img_url, "/tmp/sim/pic-full.png", false, true, false)
+        let writes_before = ClipboardSimControl.writes().len()
+        app_plugin_send_event(mut st_img, host, .Action { id: "copy", item_id: "a" }, 3_000_000)
+        assert ClipboardSimControl.writes().len() == writes_before
+        assert st_img.overlay.toast == "Demo: Couldn’t copy image"
+        assert st_img.overlay.feedback.phase is ToastPhase.Failure
+        assert st_img.visible && st_img.mode is ViewMode.Plugin
+        app_plugin_close(mut st_img, host)
+
+        // Inline/widget Root plugin drain suppresses queued toast and hide on failure.
+        let st_root = test_launcher(ViewMode.Root, false)
+        st_root.visible = true
+        let turn = plugin_root_make_turn(st_root, host, grants, 4_000_000)
+        let init_ctx = plugin.InitContext {
+            trigger: .Command { name: "inline", arg: "" },
+            plugin: plugin.Info { slug: "clip", version: "0.1.0" },
+            env: plugin_abi_env(st_root),
+            now_ms: turn.now_ms,
+            mono_ms: turn.mono_ms,
+        }
+        let root_wasm = pct_update_calls_wasm([
+            .ClipWrite { clip: plugin.Clip { text: "inline-val" }, ttl_ms: 0 },
+            .NotifyToast { message: "Copied" },
+            .ShellClosePanel,
+        ])
+        let .Ok((inst, _)) = plugin.host.PluginInstance.spawn(
+            root_wasm.view_of(), grants, plugin.host.Config {},
+            plugin.host.PluginKv.new(), plugin.host.PluginKv.new(), init_ctx, turn,
+        ) else { assert false; return () }
+        let .Ok(out) = inst.send_event(.Action { id: "copy", item_id: "a" }, plugin_root_make_turn(st_root, host, grants, 5_000_000)) else { assert false; return () }
+        let req_map: Vec<(u64, u64)> = []
+        let ctx = PluginRootEffectContext { slug: "clip", title: "Clip", instance_id: 77, grants: grants.clone() }
+        let (ok, want_hide, _) = plugin_root_drain_outcome(mut st_root, host, ctx, mut inst, mut req_map, out, 5_000_000, 0)
+        assert ok && !want_hide
+        assert ClipboardSimControl.read_text() == "before"
+        assert st_root.overlay.toast == "Clip: Couldn’t copy to clipboard"
+        assert st_root.overlay.feedback.phase is ToastPhase.Failure
+        inst.close()
+    } }
+}

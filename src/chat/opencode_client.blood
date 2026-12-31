@@ -130,6 +130,10 @@ pub struct OcNetState {
     pub inflight: Vec<OcInflight> = []
     pub created_sids: Vec<str> = []
     pub graduated_sids: Vec<str> = []
+    pub quick_sessions: Vec<OcQuickSession> = []
+    pub quick_sids_dirty: bool = false
+    /// True when an existing `chat-quick-sids.txt` could not be read (blocks overwriting it).
+    pub quick_sids_read_failed: bool = false
     pub list_pending: OcListGather = OcListGather {}
     pub pending_records: Vec<OcEvent> = []
     pub pending_turns: Vec<u64> = []
@@ -257,9 +261,19 @@ priv fn occ_flush_deferred(mut s: OcNetState, target: str, env: OcEnv, mut out: 
     }
     for i in 0..run.len() {
         match run[i] {
-            OcDeferredOp.Delete { sid } => if !occ_has_str(s.graduated_sids, sid) { let _ = occ_send(mut s, env, false, "DELETE", "/api/session/$sid", "", 2500, 0, "application/json", OcOpKind.Delete { sid: sid.clone() }, mut out) }
-            OcDeferredOp.Unrestrict { sid } => { let _ = occ_send(mut s, env, false, "PATCH", "/api/session/$sid", "{\"permissions\":$OC_READ_ONLY_PERMS_JSON}", 2500, 0, "application/json", OcOpKind.Unrestrict, mut out) }
-            OcDeferredOp.Graduate { sid, title, dir } => occ_send_graduate(mut s, sid, title, dir, true, env, mut out)
+            OcDeferredOp.Delete { sid } => if !occ_has_str(s.graduated_sids, sid) && !occ_is_uncreated_local(s, sid) {
+                let _ = occ_send(mut s, env, false, "DELETE", "/api/session/$sid", "", 2500, 0, "application/json", OcOpKind.Delete { sid: sid.clone() }, mut out)
+            }
+            OcDeferredOp.Unrestrict { sid } => if !occ_is_uncreated_local(s, sid) {
+                let _ = occ_send(mut s, env, false, "PATCH", "/api/session/$sid", "{\"permissions\":$OC_READ_ONLY_PERMS_JSON}", 2500, 0, "application/json", OcOpKind.Unrestrict, mut out)
+            }
+            OcDeferredOp.Graduate { sid, title, dir } => if occ_is_uncreated_local(s, sid) {
+                occ_drop_str(mut s.graduated_sids, sid)
+                oc_sse_unmark_graduated(mut s.sse_dec, sid)
+                occ_emit(mut s, mut out, 0, OcEvent.GraduateFailed { sid: sid.clone(), msg: "Session create failed" })
+            } else {
+                occ_send_graduate(mut s, sid, title, dir, true, env, mut out)
+            }
         }
     }
 }
@@ -515,7 +529,7 @@ priv fn occ_send_create(mut s: OcNetState, ask: OcAskSpec, is_retry_404: bool, e
     // uses its own working directory instead of rejecting prompts with LocationNotFoundError.
     let is_local = oc_resolve_endpoint_cached(s.auth, env).trust_local
     let loc = if is_local && ask.dir.len() > 0 { ",\"location\":{\"directory\":${jstr(ask.dir)}}" } else { "" }
-    let body = "{\"id\":${jstr(ask.sid)},\"title\":\"Switchblade Chat\"$loc${ask.create_extra}}"
+    let body = "{\"title\":\"Switchblade Chat\"$loc${ask.create_extra}}"
     let _ = occ_send(mut s, env, false, "POST", "/api/session", body, 2500, 0, "application/json", OcOpKind.CreateSession { ask: ask.clone(), is_retry_404 }, mut out)
 }
 
@@ -541,7 +555,7 @@ priv fn occ_try_resume_waiting(mut s: OcNetState, env: OcEnv, now_ns: u64, mut o
         s.waiting_for_interrupt = false
         return ()
     }
-    if occ_interrupt_inflight(s, wa.sid) {
+    if occ_interrupt_inflight(s, wa.sid) || occ_create_inflight(s, wa.sid) {
         s.waiting_ask = .Some(wa)
         s.waiting_for_interrupt = true
         return ()

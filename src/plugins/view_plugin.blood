@@ -428,6 +428,7 @@ priv fn render_plugin_view(
     options: FrameOptions,
     actions: ActionsMenuState,
     toast: str,
+    toast_phase: ToastPhase,
     full_clip: ui.Rect,
 ) needs { TextMeasure } {
     let title = if ps.title.len() > 0 { ps.title.clone() } else if ps.slug.len() > 0 { ps.slug.clone() } else { "Plugin" }
@@ -491,7 +492,7 @@ priv fn render_plugin_view(
             }
         }
     }
-    view_emit_footer(mut vs, FooterLeft { symbol: sym, label: title }, toast, hints, full_clip)
+    view_emit_footer(mut vs, FooterLeft { symbol: sym, phase: toast_phase, label: title }, toast, hints, full_clip)
 }
 
 /// Each link drawn in the detail pane, one element per wrapped line.

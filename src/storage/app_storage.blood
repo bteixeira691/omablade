@@ -331,7 +331,7 @@ priv fn storage_actions(st: LauncherState) -> Vec<RowAction> {
     if storage_selected(st.storage.page, st.selected) is .Some(t) {
         let folder = st.storage.page.rows[t.row].item.folder
         if folder { out.push(act_make(.Open, "Explore Folder", "folder", "↵")) }
-        out.push(act_make(.RevealInFinder, "Reveal in Finder", "magnifyingglass", if folder { "⌘↵" } else { "↵" }))
+        out.push(act_make_kw(.RevealInFinder, ActionSpec { title: "Reveal in Finder", symbol: "magnifyingglass", shortcut: if folder { "⌘↵" } else { "↵" }, keywords: ACT_REVEAL_KEYWORDS }))
         let marked = storage_is_marked(st.storage, st.storage.page.rows[t.row].item)
         if marked || (st.storage.page.status == StorageStatus.Ready && (!st.is_live() || st.storage.page.rows[t.row].item.inode != 0)) {
             out.push(act_make(.StorageMark, if marked { "Unmark" } else { "Mark for Trash" }, "checkmark.circle", "⌘D"))

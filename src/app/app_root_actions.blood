@@ -324,6 +324,9 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
         RowActionKind.CopyHsl => { let v = st.rows[row_idx].color_hsl.clone(); root_copy_haptic(mut st, host, v, "Copied $v", now_ns) }
         RowActionKind.CopyOklch => { let v = st.rows[row_idx].color_oklch.clone(); root_copy_haptic(mut st, host, v, "Copied $v", now_ns) }
         RowActionKind.RefreshQuote => if rkind is DisplayRowKind.Stock {
+            if st.live.stocks.quote.status is StockStatus.Error {
+                st.live.stocks.quote.status = StockStatus.Idle
+            }
             app_rebuild_rows(mut st, host)
         } else if st.rows[row_idx].is_crypto_quote() {
             if !live_io {
@@ -336,7 +339,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 }
             }
         }
-        RowActionKind.CopyResult => if !st.rows[row_idx].is_quote_status() && !(rkind is DisplayRowKind.Dictionary && st.rows[row_idx].copy_text.len() == 0) {
+        RowActionKind.CopyResult => if !st.rows[row_idx].is_quote_status() && !((rkind is DisplayRowKind.Stock | DisplayRowKind.Dictionary) && st.rows[row_idx].copy_text.len() == 0) {
             app_record_calc_history_row(mut st, st.rows[row_idx].clone(), now_epoch_s())
             let rcopy = st.rows[row_idx].copy_text.clone()
             if rkind is DisplayRowKind.Emoji {

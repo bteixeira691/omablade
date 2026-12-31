@@ -33,6 +33,7 @@ priv fn root_chord_action(key: u32, mods: KeyMods, mode: ViewMode, row_kind: Opt
     else if mods.ctrl && !mods.cmd && !mods.alt && key == 'x' { .Some(RowActionKind.ResetItemRanking) }
     else if mods.only_cmd() && key == 'p' { .Some(RowActionKind.ToggleFavorite) }
     else if mods.cmd && mods.shift && !mods.alt && !mods.ctrl && key == 'h' { .Some(RowActionKind.ConfigureHotkey) }
+    else if mods.cmd && mods.shift && !mods.alt && !mods.ctrl && key == 'v' && (row_kind is .Some(DisplayRowKind.Entry)) { .Some(RowActionKind.PasteFile) }
     else { .None }
 }
 
@@ -261,6 +262,10 @@ priv fn app_dispatch_picked_action(mut st: LauncherState, mut vs: LauncherViewSt
     }
     if act_kind is RowActionKind.EditPrice {
         app_edit_price(mut st, mut vs, host)
+        return ()
+    }
+    if act_kind is RowActionKind.AllowNowPlaying {
+        app_request_now_playing_perm(mut st, host, now_ns)
         return ()
     }
     if act_kind is RowActionKind.ToggleScreenshotsView {

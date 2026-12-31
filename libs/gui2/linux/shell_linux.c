@@ -138,11 +138,8 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
 
     // Single-instance instant summon: if Switchblade daemon is already running, toggle it in <1ms and exit!
     if (s->single_instance && !s->headless) {
-        if (sb_sh_resolve_daemon_sock_path(s->sock_path, sizeof(s->sock_path), true)) {
-            if (sb_sh_send_daemon_cmd(s->sock_path, s->start_hidden ? "ping\n" : "toggle\n")) {
-                _exit(0);
-            }
-            s->daemon_fd = sb_sh_bind_daemon_socket(s->sock_path);
+        if (!sb_sh_claim_daemon_socket(s)) {
+            _exit(0);
         }
     }
 
@@ -650,6 +647,7 @@ uint64_t switchblade_mac_detach_panel(uint64_t host) {
 }
 uint64_t switchblade_mac_should_suppress_blur(uint64_t host) { (void)host; return 0; }
 uint64_t switchblade_mac_start_drag(uint64_t host) { (void)host; return 0; }
+uint64_t switchblade_mac_start_file_drag(uint64_t host, const uint8_t *path, uint64_t path_len) { (void)host; (void)path; (void)path_len; return 0; }
 uint64_t switchblade_mac_reset_panel_position(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s) return 0;
@@ -686,8 +684,9 @@ static void on_portal_hotkey(void *ctx, uint32_t id) {
 }
 static void on_portal_hotkey_status(void *ctx, uint32_t id, bool bound) {
     LinuxShell *s = (LinuxShell *)ctx;
-    if (!s || id != 1u) return;
-    push_ev(s, (HostEvent){ .kind = GUI2_EV_MENU, .a = SWITCHBLADE_MENU_HOTKEY_STATUS, .b = bound ? 1 : 0, .t_ns = sb_sh_mono_ns() });
+    if (!s || id == 0u || id > (uint32_t)INT32_MAX) return;
+    int32_t b = id == 1u ? (bound ? 1 : 0) : (bound ? (int32_t)id : -(int32_t)id);
+    push_ev(s, (HostEvent){ .kind = GUI2_EV_MENU, .a = SWITCHBLADE_MENU_HOTKEY_STATUS, .b = b, .t_ns = sb_sh_mono_ns() });
     sb_sh_wake(s);
 }
 
@@ -763,11 +762,12 @@ uint64_t switchblade_mac_set_hotkey_recorder(uint64_t host, uint64_t enabled) {
     return 1uLL;
 }
 
-uint64_t switchblade_mac_read_summon_hotkey(uint64_t host, uint8_t *buf, uint64_t cap) {
+uint64_t switchblade_mac_read_hotkey_trigger(uint64_t host, uint64_t id, uint8_t *buf, uint64_t cap) {
     BORROW_SHELL(s, host);
-    if (!s || s->headless || s->kind != GUI2_LINUX_SURFACE_WAYLAND || !s->hk) return 0uLL;
-    return sb_hk_portal_read_summon_trigger(s->hk, buf, cap);
+    if (!s || s->headless || s->kind != GUI2_LINUX_SURFACE_WAYLAND || !s->hk || id > UINT32_MAX) return 0uLL;
+    return sb_hk_portal_read_trigger(s->hk, (uint32_t)id, buf, cap);
 }
+uint64_t switchblade_mac_read_summon_hotkey(uint64_t host, uint8_t *buf, uint64_t cap) { return switchblade_mac_read_hotkey_trigger(host, 1uLL, buf, cap); }
 
 static void destroy_shell(LinuxShell *s) {
     // Join the portal thread and release X11 grabs before closing wake_w, display, or inbox_mu.

@@ -35,6 +35,7 @@ static CGImageSourceRef fake_img_src_with_url(CFURLRef url, CFDictionaryRef opts
 #define CGImageSourceCreateWithURL fake_img_src_with_url
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wnullability-completeness"
+#include "clip_blob_mem.c"
 #include "thumb_mac.m"
 #pragma clang diagnostic pop
 #undef CGImageSourceCreateWithURL

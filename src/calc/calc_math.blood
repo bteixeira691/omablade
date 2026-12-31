@@ -283,17 +283,11 @@ priv fn calc_scan_indian_grouped(s: str, start: u64, allow_under: bool) -> Optio
     .Some(CalcNumSpan { end: i, dec_at: i, needs_norm: true, has_under: false })
 }
 
-/// Scan an unsigned decimal literal at `start` (digits or leading `.`) using the default `CommaDot`
-/// style. When `allow_comma` is true, accepts English `,` thousands grouping (`1,000`, `1,234.56`),
-/// dot-grouped comma decimals (`1.234,56`), and unambiguous comma decimals (`1,5`, `0,125`, `1234,567`).
-@budget(max_heap_allocs: 0)
-priv fn calc_scan_decimal(s: str, start: u64, allow_under: bool, allow_comma: bool) -> Option<CalcNumSpan> {
-    calc_scan_decimal_in(s, start, allow_under, allow_comma, NumberStyle.CommaDot)
-}
-
-/// Locale-aware form of `calc_scan_decimal`: also reads `style`'s own thousands grouping (including
-/// whole-number dot, space, and apostrophe groups) and treats a lone `1,234` as a decimal in
-/// decimal-comma styles unless another `,` or `.` follows.
+/// Scan an unsigned decimal literal at `start` (digits or leading `.`) in `style`. When
+/// `allow_comma` is true, accepts English `,` thousands grouping (`1,000`, `1,234.56`),
+/// dot-grouped comma decimals (`1.234,56`), unambiguous comma decimals (`1,5`, `0,125`, `1234,567`),
+/// and `style`'s own thousands grouping (including whole-number dot, space, and apostrophe groups),
+/// treating a lone `1,234` as a decimal in decimal-comma styles unless another `,` or `.` follows.
 @budget(max_heap_allocs: 0)
 priv fn calc_scan_decimal_in(s: str, start: u64, allow_under: bool, allow_comma: bool, style: NumberStyle) -> Option<CalcNumSpan> {
     let n = s.len()
@@ -650,10 +644,6 @@ priv fn calc_scan_word_tok(input: str, i: u64) -> Option<(CalcTok, u64, bool)> {
         if calc_fn_from_word(w) is .Some(fk) { return .Some((CalcTok.Func { kind: fk }, end, false)) }
     }
     .None
-}
-
-priv fn tokenize(input: str) -> Option<Vec<CalcTok>> {
-    tokenize_in(input, NumberStyle.CommaDot)
 }
 
 priv fn tokenize_in(input: str, style: NumberStyle) -> Option<Vec<CalcTok>> {

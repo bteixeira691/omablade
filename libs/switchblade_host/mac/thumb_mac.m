@@ -14,6 +14,7 @@
 #include "switchblade_mac_util.h"
 
 #include "thumb_cache.h"
+#include "clip_blob_mem_mac.h"
 
 // Converts premultiplied RGBA8 (from CGBitmapContext kCGImageAlphaPremultipliedLast) to straight-alpha RGBA8.
 static void unpremultiply_rgba8(uint8_t *rgba, uint32_t w, uint32_t h) {
@@ -316,7 +317,7 @@ static uint8_t *decode_thumb_straight_rgba(
     CGImageSourceRef src;
     if (kind == SWITCHBLADE_THUMB_CONTACT) {
         src = contact_thumb_source(bytes, len);
-    } else {
+    } else if ((src = sb_clip_blob_image_source(bytes, len)) == NULL) {
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, bytes, (CFIndex)len, false);
         if (!url) { g2_dataless_leave(dl); return NULL; }
         src = CGImageSourceCreateWithURL(url, (__bridge CFDictionaryRef)@{ (__bridge NSString *)kCGImageSourceShouldCache: @NO });
