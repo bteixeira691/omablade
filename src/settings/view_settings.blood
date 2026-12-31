@@ -284,6 +284,7 @@ priv fn view_emit_settings_row(mut vs: LauncherViewState, s: SettingsSnapshot, r
         SettingRow.AppIcon => view_emit_app_icon_drill(mut vs, ry, s.app_icon_summary, s.app_icon_thumb, is_sel, clip)
         SettingRow.UiScale => view_emit_settings_value(mut vs, cy, s.ui_scale_label, is_sel, clip)
         SettingRow.CornerRadius => view_emit_settings_value(mut vs, cy, s.corner_radius_label, is_sel, clip)
+        SettingRow.FontFamily => view_emit_settings_value(mut vs, cy, s.font_family_label, is_sel, clip)
         SettingRow.LabsFocusedSearch => view_emit_settings_value(mut vs, cy, if s.labs_focused_search { "Compact" } else { "Expanded" }, is_sel, clip)
         SettingRow.Glass => view_emit_glass_chips(mut vs, ry, s, is_sel, clip)
         SettingRow.GlassKnobs => if s.glass_backdrop.len() > 0 { view_emit_settings_value(mut vs, cy, s.glass_backdrop, is_sel, clip) } else { view_emit_widget_switch(mut vs, cy, s.knobs_open, clip) }
@@ -367,7 +368,7 @@ priv fn view_emit_settings_row(mut vs: LauncherViewState, s: SettingsSnapshot, r
 @budget(max_heap_allocs: 0)
 priv fn settings_enter_label(row: SettingRow) -> str {
     match row {
-        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.CornerRadius | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.ClipRetention | SettingRow.ClipMaxItems | SettingRow.ClipMaxBytes | SettingRow.ClipEnterAction | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => "Next"
+        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.CornerRadius | SettingRow.FontFamily | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.ClipRetention | SettingRow.ClipMaxItems | SettingRow.ClipMaxBytes | SettingRow.ClipEnterAction | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => "Next"
         SettingRow.ClipIgnoredApps | SettingRow.ClipIgnoredPatterns | SettingRow.FileIncludeFolders | SettingRow.FileIgnorePatterns => "Edit"
         SettingRow.OpenCodeUrl => "Edit"
         SettingRow.WebSearch => "Edit"

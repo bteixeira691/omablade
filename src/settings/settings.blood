@@ -4,9 +4,9 @@
 namespace switchblade
 
 @derive(Eq, Copy)
-pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ScriptsScanPath, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, WebSearch, Appearance, Glass, Accent, UiScale, CornerRadius, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ClipEncrypt, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, NowPlaying, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, GroupWindowManagement, GroupPermissions, GroupUpdates, GroupMore, GroupIndexing, GroupLimits, GroupGlassMotion }
+pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ScriptsScanPath, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, WebSearch, Appearance, Glass, Accent, UiScale, CornerRadius, FontFamily, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ClipEncrypt, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, NowPlaying, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, GroupWindowManagement, GroupPermissions, GroupUpdates, GroupMore, GroupIndexing, GroupLimits, GroupGlassMotion }
 
-priv const SETTING_ROW_COUNT: u64 = 67
+priv const SETTING_ROW_COUNT: u64 = 68
 
 pub struct SettingMeta {
     pub row: SettingRow
@@ -27,6 +27,7 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
         .AppIcon => SettingMeta { row: SettingRow.AppIcon, support: PlatformSupport.MacAndWindows, slug: "app_icon", title: "App Icon", symbol: "app.badge", section: SettingsSection.Appearance, keywords: "edition badge squircle vamp velvet comb spork bubble wand tulip flower scoop thread icon studio finish appearance", linux_keywords: "", cycles: false }
         .UiScale => SettingMeta { row: SettingRow.UiScale, support: PlatformSupport.All, slug: "ui_scale", title: "Interface Size", symbol: "textformat.size", section: SettingsSection.Appearance, keywords: "appearance interface size scale zoom font text bigger larger compact small medium large xl", linux_keywords: "", cycles: true }
         .CornerRadius => SettingMeta { row: SettingRow.CornerRadius, support: PlatformSupport.LinuxOnly, slug: "corner_radius", title: "Corner Radius", symbol: "square", section: SettingsSection.Appearance, keywords: "appearance corner radius rounding square hyprland omarchy border", linux_keywords: "", cycles: true }
+        .FontFamily => SettingMeta { row: SettingRow.FontFamily, support: PlatformSupport.LinuxOnly, slug: "font_family", title: "Font Family", symbol: "textformat", section: SettingsSection.Appearance, keywords: "appearance font family typeface text inter omarchy monospace fontconfig", linux_keywords: "", cycles: true }
         .LabsFocusedSearch => SettingMeta { row: SettingRow.LabsFocusedSearch, support: PlatformSupport.All, slug: "default_panel", title: "Default Panel", symbol: "rectangle.expand.vertical", section: SettingsSection.Appearance, keywords: "appearance default panel expand expanded open startup focused search compact capsule spotlight", linux_keywords: "appearance default panel expand expanded open startup focused search compact capsule bar", cycles: true }
         .Glass => SettingMeta { row: SettingRow.Glass, support: PlatformSupport.MacAndWindows, slug: "glass", title: "Glass", symbol: "circle.lefthalf.filled", section: SettingsSection.Appearance, keywords: "theme preset mist dusk obsidian carbon solid custom appearance", linux_keywords: "", cycles: true }
         .GlassKnobs => SettingMeta { row: SettingRow.GlassKnobs, support: PlatformSupport.MacAndWindows, slug: "glass_knobs", title: "Glass Knobs", symbol: "slider.horizontal.3", section: SettingsSection.Appearance, keywords: "tune blur opacity frost rim appearance labs", linux_keywords: "", cycles: false }
@@ -93,7 +94,7 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
 }
 
 /// Every row in list order: grouped by tab, and within a tab the everyday choices first.
-priv const SETTING_ROWS: [SettingRow; 67] = [
+priv const SETTING_ROWS: [SettingRow; 68] = [
     SettingRow.LoginItem, SettingRow.MenuBarIcon, SettingRow.MeetingNotifications, SettingRow.SnippetsAutoExpand,
     SettingRow.ScreenShare, SettingRow.GroupWindowManagement, SettingRow.GroupPermissions, SettingRow.GroupUpdates,
     SettingRow.GroupMore, SettingRow.WindowGaps, SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling,
@@ -103,7 +104,7 @@ priv const SETTING_ROWS: [SettingRow; 67] = [
     SettingRow.FilesInSearch, SettingRow.ClipInSearch, SettingRow.Applications, SettingRow.Aliases,
     SettingRow.FallbackCommands, SettingRow.WebSearch, SettingRow.GroupIndexing, SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns,
     SettingRow.ScriptsScanPath, SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost,
-    SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent, SettingRow.UiScale, SettingRow.CornerRadius,
+    SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent, SettingRow.UiScale, SettingRow.CornerRadius, SettingRow.FontFamily,
     SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.AppIcon, SettingRow.GroupGlassMotion,
     SettingRow.LabsExpandMotion, SettingRow.GlassKnobs,
     SettingRow.SummonHotkey, SettingRow.CmdTabSwitcher, SettingRow.Hyperkey, SettingRow.HotkeyToggleVisibility,
@@ -333,6 +334,7 @@ pub struct SettingsSnapshot {
     pub ui_scale_label: str = "Default (100%)"
     pub ui_scale_factor: f32 = 1.0
     pub corner_radius_label: str = "Default (22 pt)"
+    pub font_family_label: str = "Default (Inter)"
     pub glass: str
     pub glass_chips: Vec<GlassChip> = []
     pub glass_id: u64 = 1
@@ -435,6 +437,7 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         ui_scale_label: ui_scale_label(scale_slug),
         ui_scale_factor: ui_scale_factor(scale_slug),
         corner_radius_label: corner_radius_label(st.overrides.corner_radius),
+        font_family_label: font_family_label(st.overrides.font_family),
         glass_chips: GlassSlots.chips(st.panel.glass_slots),
         glass_id: glass_preset_id(st.panel.glass.preset),
         glass: glass_preset_name(st.panel.glass.preset),
@@ -667,6 +670,13 @@ priv fn app_step_corner_radius(mut st: LauncherState, host: HostHandle, forward:
     app_sync_corner_radius(mut st, host)
     host_haptic(host, HapticKind.Alignment)
     app_save_overrides_toast(mut st, "Corner radius: ${corner_radius_label(st.overrides.corner_radius)}", now_ns)
+}
+
+priv fn app_step_font_family(mut st: LauncherState, host: HostHandle, forward: bool, now_ns: u64) needs { AppServices } {
+    st.overrides.font_family = font_family_step(st.overrides.font_family, if forward { 1 } else { -1 })
+    app_sync_font_family(mut st, host)
+    host_haptic(host, HapticKind.Alignment)
+    app_save_overrides_toast(mut st, "Font family: ${font_family_label(st.overrides.font_family)}", now_ns)
 }
 
 priv fn app_toggle_labs_focused_search(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices } {

@@ -1,0 +1,65 @@
+/// Interface font family setting (`font_family`): accepted values, `overrides.tsv` `FN` row,
+/// and live synchronization with the Linux host text renderer.
+namespace switchblade
+
+pub const FONT_FAMILY_MAX: u64 = 128
+
+/// A family name fits one TSV row and holds no control bytes.
+priv fn font_family_valid(raw: str) -> bool {
+    let s = std.text.trim(raw)
+    if s.len() == 0 || s.len() > FONT_FAMILY_MAX { return false }
+    for i: u64 in 0..s.len() {
+        if s.byte(i) < 32u8 || s.byte(i) == 127u8 { return false }
+    }
+    true
+}
+
+priv fn normalize_font_family(raw: str) -> str {
+    if !font_family_valid(raw) { return "default" }
+    let s = std.text.trim(raw)
+    let low = std.text.lower(s)
+    if low == "default" || low == "omarchy" { low } else { s }
+}
+
+/// The family Fontconfig resolves for the setting, or empty for the bundled Inter. Omarchy sets its
+/// font as Fontconfig's `monospace`.
+priv fn font_family_request(raw: str) -> str {
+    let s = normalize_font_family(raw)
+    if s == "default" { "" } else if s == "omarchy" { "monospace" } else { s }
+}
+
+priv fn font_family_label(raw: str) -> str {
+    let s = normalize_font_family(raw)
+    if s == "default" {
+        "Default (Inter)"
+    } else if s == "omarchy" {
+        "Omarchy"
+    } else {
+        s
+    }
+}
+
+priv fn font_family_step(raw: str, delta: i64) -> str {
+    let s = normalize_font_family(raw)
+    if s == "default" {
+        "omarchy"
+    } else if s == "omarchy" {
+        "default"
+    } else if delta < 0 {
+        "omarchy"
+    } else {
+        "default"
+    }
+}
+
+/// Hand the interface font to the window and measure the text that is already typed in it.
+priv fn app_sync_font_family(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    let _ = host_set_ui_font(host, font_family_request(st.overrides.font_family))
+    app_remeasure_text(mut st, host)
+}
+
+priv fn app_remeasure_text(mut st: LauncherState, host: HostHandle) needs { Panel } {
+    app_sync_query_metrics(mut st, host)
+    if st.overlay.actions.open { st.overlay.actions.query_w = host_measure_pt(host, st.overlay.actions.query, 200) }
+    st.dirty = true
+}

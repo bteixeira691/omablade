@@ -1,0 +1,79 @@
+/// Unit tests for Linux `font_family` normalization, Settings presets, and `FN` persistence.
+namespace switchblade
+
+test "font_family normalization and Fontconfig request" {
+    assert normalize_font_family("default") == "default"
+    assert normalize_font_family(" DEFAULT ") == "default"
+    assert normalize_font_family(" OMARCHY ") == "omarchy"
+    assert normalize_font_family("  JetBrains Mono  ") == "JetBrains Mono"
+    assert normalize_font_family("") == "default"
+    assert normalize_font_family("   ") == "default"
+    assert normalize_font_family("Bad\nFont") == "default"
+    assert normalize_font_family("Bad\tFont") == "default"
+
+    assert font_family_request("default") == ""
+    assert font_family_request("omarchy") == "monospace"
+    assert font_family_request("JetBrains Mono") == "JetBrains Mono"
+    assert font_family_request("") == ""
+}
+
+test "font_family labels, stepping, and Settings metadata" {
+    assert font_family_label("default") == "Default (Inter)"
+    assert font_family_label("omarchy") == "Omarchy"
+    assert font_family_label("JetBrains Mono") == "JetBrains Mono"
+
+    assert font_family_step("default", 1) == "omarchy"
+    assert font_family_step("omarchy", 1) == "default"
+    assert font_family_step("default", -1) == "omarchy"
+    assert font_family_step("omarchy", -1) == "default"
+    assert font_family_step("JetBrains Mono", 1) == "default"
+    assert font_family_step("JetBrains Mono", -1) == "omarchy"
+
+    assert SettingRow.FontFamily.cycles()
+    assert settings_enter_label(SettingRow.FontFamily) == "Next"
+    assert SettingRow.FontFamily.meta().support == PlatformSupport.LinuxOnly
+    assert SettingRow.FontFamily.section() == SettingsSection.Appearance
+}
+
+test "font_family FN row round-trips in overrides.tsv" {
+    let store = OverrideStore.new()
+    assert !std.text.contains(OverrideStore.encode_tsv(store), "\nFN\t")
+
+    store.font_family = "omarchy"
+    let encoded_om = OverrideStore.encode_tsv(store)
+    assert std.text.contains(encoded_om, "FN\tomarchy\n")
+    let decoded_om = OverrideStore.decode_tsv(encoded_om)
+    assert decoded_om.font_family == "omarchy"
+
+    store.font_family = "JetBrains Mono"
+    let decoded_custom = OverrideStore.decode_tsv(OverrideStore.encode_tsv(store))
+    assert decoded_custom.font_family == "JetBrains Mono"
+
+    let decoded_bad = OverrideStore.decode_tsv("FN\t   \n")
+    assert decoded_bad.font_family == "default"
+}
+
+test "font_family live config set, validation, and reset" {
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let st = test_launcher(ViewMode.Root, true)
+        let vs = LauncherViewState.new()
+        let host = HostHandle { raw: 0 }
+        st.platform = Platform.Linux
+        st.dirty = false
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("font_family", "\"omarchy\""), 10))
+        assert st.overrides.font_family == "omarchy"
+        assert st.dirty
+
+        st.dirty = false
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("font_family", "\"JetBrains Mono\""), 20))
+        assert st.overrides.font_family == "JetBrains Mono"
+        assert st.dirty
+
+        assert !ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, cfg_test_set_req("font_family", "\"\""), 30))
+        assert st.overrides.font_family == "JetBrains Mono"
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("config.reset", CtlConfigResetArgs { key: "font_family" }), 40))
+        assert st.overrides.font_family == "default"
+    }
+}

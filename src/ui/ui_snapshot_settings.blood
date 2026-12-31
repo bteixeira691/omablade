@@ -8,6 +8,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.AppIcon => (UiRole.Row, snap.app_icon_summary.clone(), Option<bool>.None),
         SettingRow.UiScale => (UiRole.Row, snap.ui_scale_label.clone(), Option<bool>.None),
         SettingRow.CornerRadius => (UiRole.Row, snap.corner_radius_label.clone(), Option<bool>.None),
+        SettingRow.FontFamily => (UiRole.Row, snap.font_family_label.clone(), Option<bool>.None),
         SettingRow.LabsFocusedSearch => (UiRole.Row, if snap.labs_focused_search { "Compact" } else { "Expanded" }, Option<bool>.None),
         SettingRow.Glass => (UiRole.Row, snap.glass.clone(), Option<bool>.None),
         SettingRow.GlassKnobs => if snap.glass_backdrop.len() > 0 {

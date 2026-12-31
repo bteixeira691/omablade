@@ -6301,6 +6301,11 @@ uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64
     return ui_gpu_register_face(s->gpu, (uint32_t)face, spec, spec_len, (uint32_t)(weight > 4uLL ? 4u : weight)) ? 1uLL : 0uLL;
 }
 
+uint64_t blood_ui_set_font_family(uint64_t host, const uint8_t *spec, uint64_t spec_len) {
+    (void)host; (void)spec; (void)spec_len;
+    return 0uLL;
+}
+
 // 14. blood_ui_measure_text
 float blood_ui_measure_text(
     uint64_t host, const uint8_t *text, uint64_t text_len, float size_pt, uint64_t weight,

@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "shell_linux_internal.h"
 #include "shell_linux_hotkeys_portal.h"
+#include "shell_linux_font.h"
 #include "../../ui/ui_host_table.h"
 #include <fcntl.h>
 #include <math.h>
@@ -430,6 +431,7 @@ uint64_t blood_ui_present_frame(
     s->animating = (flags & 1u) != 0u;
     if (!s->headless && !s->visible && (flags & UI_PRESENT_OFFSCREEN) == 0u) return 0;
     sb_sh_look_apply(s);
+    sb_sh_font_sync(s);
     uint64_t us = gui2_linux_gpu_render(
         s->gpu, quads, (uint32_t)quad_count,
         icons, (uint32_t)icon_count,
@@ -466,9 +468,8 @@ uint64_t blood_ui_screenshot(uint64_t host, const uint8_t *path, uint64_t path_l
 }
 
 uint64_t blood_ui_toggle_fullscreen(uint64_t host) { (void)host; return 0; }
-uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
-    (void)host; (void)face; (void)spec; (void)spec_len; (void)weight; return 0;
-}
+uint64_t blood_ui_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) { (void)host; (void)face; (void)spec; (void)spec_len; (void)weight; return 0; }
+uint64_t blood_ui_set_font_family(uint64_t host, const uint8_t *spec, uint64_t spec_len) { BORROW_SHELL(s, host); return s && sb_text_family_set(spec, spec_len) ? 1 : 0; }
 uint64_t blood_ui_image(uint64_t host, uint64_t image, const uint8_t *rgba, uint64_t rgba_len, uint64_t w, uint64_t h) {
     BORROW_SHELL(s, host);
     if (!s || !s->gpu || image > UINT32_MAX || w > UINT32_MAX || h > UINT32_MAX) return 0;
@@ -638,7 +639,7 @@ uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_mill
     (void)host; (void)corner_radius_milli; (void)start_hidden; return 1;
 }
 uint64_t switchblade_mac_on_set_visible(uint64_t host, uint64_t visible) {
-    if (visible) { BORROW_SHELL(s, host); sb_sh_look_visible(s, host); }
+    if (visible) { BORROW_SHELL(s, host); sb_sh_look_visible(s, host); sb_sh_font_refresh(s, host); }
     return 1;
 }
 uint64_t switchblade_mac_detach_panel(uint64_t host) {

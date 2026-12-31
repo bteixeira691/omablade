@@ -512,12 +512,12 @@ test "the Widgets row opens the Widgets view and Esc or the back chevron returns
             let lst = tabs_state(Platform.Linux)
             lst.panel.settings.tab = SettingsSection.Appearance
             let lrows = settings_state_rows(lst)
-            assert lrows.len() == 7 && lrows[5] == SettingRow.Widgets
-            lst.selected = 5
+            assert lrows.len() == 8 && lrows[6] == SettingRow.Widgets
+            lst.selected = 6
             app_handle_key(mut lst, mut vs, host, KEY_RETURN, 0, 500)
             assert lst.mode is ViewMode.Widgets
             app_handle_key(mut lst, mut vs, host, KEY_ESCAPE, 0, 510)
-            assert lst.mode is ViewMode.Settings && lst.selected == 5
+            assert lst.mode is ViewMode.Settings && lst.selected == 6
         }
     }
 }
