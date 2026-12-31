@@ -253,7 +253,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                     app_record_and_hide(mut st, host, ruri, false)
                 }
             } else if rkind is DisplayRowKind.Quicklink && row_is_browser_search(st.rows[row_idx]) {
-                let bql = browser_search_row_quicklink(st.rows[row_idx])
+                let bql = browser_search_row_quicklink(st.rows[row_idx], st.catalog.quicklinks.clone())
                 st.panel.reset_to_root_on_show = true
                 app_hide(mut st, host)
                 if live_io { app_open_quicklink_url(mut st, mut vs, host, rurl, bql, now_ns) }

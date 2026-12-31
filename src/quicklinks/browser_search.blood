@@ -4,8 +4,17 @@
 /// needed and every browser-typed query just needs one URL launch.
 namespace switchblade
 
-/// Search engine used for browser-prefixed queries. Mirrors the built-in `g` quicklink.
+/// Fallback search engine used when the `g` quicklink is hidden or has no web query URL.
 pub const BROWSER_SEARCH_URL: str = "https://www.google.com/search?q={query}"
+
+/// Template for browser-prefixed searches: the `g` quicklink's URL when it is an HTTP(S) query
+/// link, so editing the Google quicklink (Settings or `quicklinks.tsv`) changes the engine for
+/// `firefox: query` too.
+pub fn browser_search_url(links: Vec<Quicklink>) -> str {
+    let idx = quicklink_find_idx(links, "g") ?? return BROWSER_SEARCH_URL
+    let ql = links[idx]
+    if quicklink_takes_query(ql) && quicklink_is_http_url(ql.url) { ql.url.clone() } else { BROWSER_SEARCH_URL }
+}
 
 pub struct BrowserSearchHit {
     pub keyword: str = ""
@@ -266,14 +275,14 @@ pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<Browser
 }
 
 /// Root row for a browser search: an inline Quicklink-styled row pinned above Results.
-pub fn row_from_browser_search(hit: BrowserSearchHit) -> DisplayRow {
+pub fn row_from_browser_search(hit: BrowserSearchHit, links: Vec<Quicklink>) -> DisplayRow {
     let link = Quicklink {
         id: QuicklinkId { raw: 0 },
         keyword: hit.keyword.clone(),
         keyword_lower: std.text.lower(hit.keyword),
         name: hit.name.clone(),
         name_lower: std.text.lower(hit.name),
-        url: BROWSER_SEARCH_URL,
+        url: browser_search_url(links),
         symbol: "globe",
         app: hit.app.clone(),
     }
@@ -347,7 +356,7 @@ pub fn browser_completion_ghost(query: str, completion: str) -> str {
 
 /// Ephemeral quicklink carrying the browser search template and target app, for validation and
 /// `gio launch`/`gtk-launch`/`open -a` execution without touching `quicklinks.tsv`.
-pub fn browser_search_row_quicklink(row: DisplayRow) -> Quicklink {
+pub fn browser_search_row_quicklink(row: DisplayRow, links: Vec<Quicklink>) -> Quicklink {
     let kw = if row.quicklink_key.starts_with("ql:") {
         row.quicklink_key[3..row.quicklink_key.len()].clone()
     } else {
@@ -359,7 +368,7 @@ pub fn browser_search_row_quicklink(row: DisplayRow) -> Quicklink {
         keyword_lower: std.text.lower(kw),
         name: row.subtitle.clone(),
         name_lower: std.text.lower(row.subtitle),
-        url: BROWSER_SEARCH_URL,
+        url: browser_search_url(links),
         symbol: row.sf_symbol.clone(),
         app: row.quicklink_browser.clone(),
     }

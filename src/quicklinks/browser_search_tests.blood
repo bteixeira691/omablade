@@ -116,7 +116,7 @@ test "browser search emits a pinned inline Root row and launches the chosen brow
     assert acts[1].kind is RowActionKind.CopyUrl
     assert !acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.EditQuicklink || a.kind is RowActionKind.DeleteQuicklink })
 
-    let link = browser_search_row_quicklink(row)
+    let link = browser_search_row_quicklink(row, builtin_quicklinks())
     assert link.url == BROWSER_SEARCH_URL && link.app == row.quicklink_browser && link.name == "Firefox" && link.keyword == "firefox"
     if quicklink_launch_cmd(row.url, row.quicklink_browser, Platform.Linux, cat, "/home/demo") is .Some(cmd) {
         assert cmd.prog == "gio" && cmd.args.len() == 3
@@ -207,4 +207,26 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
             assert app_root_tab_target(st) != RootTabTarget.BrowserComplete
         }
     }
+}
+
+test "browser search follows the editable g quicklink URL and falls back safely" {
+    let cat = bs_real_catalog()
+    let ctx = RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux }
+    let links = builtin_quicklinks()
+    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    links[0].url = "https://duckduckgo.com/?q={query}"
+    assert browser_search_url(links.clone()) == "https://duckduckgo.com/?q={query}"
+    let rows = build_root_rows(cat.clone(), SearchIndex.from_entries([]), [], [], links.clone(), [], [], [], UsageStore.new(), OverrideStore.new(), "firefox: niri config", SearchScope.Root, ctx)
+    assert rows.len() >= 1 && row_is_browser_search(rows[0])
+    assert rows[0].url == "https://duckduckgo.com/?q=niri%20config"
+    let link = browser_search_row_quicklink(rows[0], links.clone())
+    assert link.url == "https://duckduckgo.com/?q={query}" && link.app == rows[0].quicklink_browser
+    assert quicklink_expanded_allowed(link.url, rows[0].url)
+
+    links[0].url = "https://example.com/static"
+    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    links[0].url = "ftp://example.com/?q={query}"
+    assert browser_search_url(links.clone()) == BROWSER_SEARCH_URL
+    let empty: Vec<Quicklink> = []
+    assert browser_search_url(empty) == BROWSER_SEARCH_URL
 }
