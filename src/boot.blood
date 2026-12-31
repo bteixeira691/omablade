@@ -252,6 +252,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         c
     }
     let glass_slots = load_glass_slots(home, offscreen)
+    glass_slots.corner_radius = corner_radius_pt(overrides.corner_radius)
     let omarchy = if offscreen { OmarchyTheme.none() } else { omarchy_theme_from_dir("$user_home/.local/state/omarchy/current/theme") }
     let system_dark = if omarchy.active { omarchy.dark } else { offscreen || host_system_is_dark() }
     glass_slots.theme = overrides.appearance.theme(system_dark)

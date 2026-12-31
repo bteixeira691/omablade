@@ -4,9 +4,9 @@
 namespace switchblade
 
 @derive(Eq, Copy)
-pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, WebSearch }
+pub enum SettingRow { LoginItem, MenuBarIcon, DockIcon, MeetingNotifications, SnippetsAutoExpand, DefaultCurrency, EmojiSkinTone, WindowGaps, AlmostMaximizeSize, WindowCycling, ScreenShare, ImportLauncher, FilesInSearch, FileIncludeFolders, FileIgnorePatterns, ClipInSearch, LabsHideRowTypes, LabsInlineGhost, Applications, Aliases, FallbackCommands, Appearance, Glass, Accent, UiScale, CornerRadius, LabsFocusedSearch, Widgets, AppIcon, SummonHotkey, CmdTabSwitcher, Hyperkey, HotkeyToggleVisibility, ClipboardHistory, ClipEnterAction, LinkPreviews, ClipRetention, ClipMaxItems, ClipMaxBytes, ClipIgnoredApps, ClipIgnoredPatterns, ClipIgnoreSecrets, ExtensionsFolder, AiCommandsModel, OpenCodeUrl, OpenCodePassword, OpenCodeCliHint, Accessibility, Camera, Calendar, Contacts, AutoUpdates, CheckUpdates, SendFeedback, LabsExpandMotion, GlassKnobs, WebSearch }
 
-priv const SETTING_ROW_COUNT: u64 = 56
+priv const SETTING_ROW_COUNT: u64 = 57
 
 pub struct SettingMeta {
     pub row: SettingRow
@@ -26,6 +26,7 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
         .Accent => SettingMeta { row: SettingRow.Accent, support: PlatformSupport.All, slug: "accent", title: "Accent", symbol: "paintpalette.fill", section: SettingsSection.Appearance, keywords: "color colour theme tint sapphire monochrome copper teal appearance", linux_keywords: "", cycles: true }
         .AppIcon => SettingMeta { row: SettingRow.AppIcon, support: PlatformSupport.MacAndWindows, slug: "app_icon", title: "App Icon", symbol: "app.badge", section: SettingsSection.Appearance, keywords: "edition badge squircle vamp velvet comb spork bubble wand tulip flower scoop thread icon studio finish appearance", linux_keywords: "", cycles: false }
         .UiScale => SettingMeta { row: SettingRow.UiScale, support: PlatformSupport.All, slug: "ui_scale", title: "Interface Size", symbol: "textformat.size", section: SettingsSection.Appearance, keywords: "appearance interface size scale zoom font text bigger larger compact small medium large xl", linux_keywords: "", cycles: true }
+        .CornerRadius => SettingMeta { row: SettingRow.CornerRadius, support: PlatformSupport.LinuxOnly, slug: "corner_radius", title: "Corner Radius", symbol: "square", section: SettingsSection.Appearance, keywords: "appearance corner radius rounding square hyprland omarchy border", linux_keywords: "", cycles: true }
         .LabsFocusedSearch => SettingMeta { row: SettingRow.LabsFocusedSearch, support: PlatformSupport.All, slug: "default_panel", title: "Default Panel", symbol: "rectangle.expand.vertical", section: SettingsSection.Appearance, keywords: "appearance default panel expand expanded open startup focused search compact capsule spotlight", linux_keywords: "appearance default panel expand expanded open startup focused search compact capsule bar", cycles: true }
         .Glass => SettingMeta { row: SettingRow.Glass, support: PlatformSupport.MacAndWindows, slug: "glass", title: "Glass", symbol: "circle.lefthalf.filled", section: SettingsSection.Appearance, keywords: "theme preset mist dusk obsidian carbon solid custom appearance", linux_keywords: "", cycles: true }
         .GlassKnobs => SettingMeta { row: SettingRow.GlassKnobs, support: PlatformSupport.MacAndWindows, slug: "glass_knobs", title: "Glass Knobs", symbol: "slider.horizontal.3", section: SettingsSection.Labs, keywords: "tune blur opacity frost rim appearance labs", linux_keywords: "", cycles: false }
@@ -82,14 +83,14 @@ pub fn SettingRow.meta(r: SettingRow) -> SettingMeta {
 }
 
 /// Every row in list order: grouped by tab, and within a tab the everyday choices first.
-priv const SETTING_ROWS: [SettingRow; 56] = [
+priv const SETTING_ROWS: [SettingRow; 57] = [
     SettingRow.LoginItem, SettingRow.MenuBarIcon, SettingRow.DockIcon, SettingRow.MeetingNotifications,
     SettingRow.SnippetsAutoExpand, SettingRow.DefaultCurrency, SettingRow.EmojiSkinTone, SettingRow.WindowGaps,
     SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.ScreenShare, SettingRow.ImportLauncher,
     SettingRow.FilesInSearch, SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns, SettingRow.ClipInSearch,
     SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost, SettingRow.Applications, SettingRow.Aliases,
     SettingRow.FallbackCommands, SettingRow.WebSearch, SettingRow.Appearance, SettingRow.Glass, SettingRow.Accent,
-    SettingRow.UiScale, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.AppIcon,
+    SettingRow.UiScale, SettingRow.CornerRadius, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.AppIcon,
     SettingRow.SummonHotkey, SettingRow.CmdTabSwitcher, SettingRow.Hyperkey, SettingRow.HotkeyToggleVisibility,
     SettingRow.ClipboardHistory, SettingRow.ClipEnterAction, SettingRow.LinkPreviews, SettingRow.ClipRetention,
     SettingRow.ClipMaxItems, SettingRow.ClipMaxBytes, SettingRow.ClipIgnoredApps, SettingRow.ClipIgnoredPatterns,
@@ -311,6 +312,7 @@ pub struct SettingsSnapshot {
     pub ui_scale: str = "default"
     pub ui_scale_label: str = "Default (100%)"
     pub ui_scale_factor: f32 = 1.0
+    pub corner_radius_label: str = "Default (22 pt)"
     pub glass: str
     pub glass_chips: Vec<GlassChip> = []
     pub glass_id: u64 = 1
@@ -409,6 +411,7 @@ priv fn settings_snapshot(st: LauncherState) -> SettingsSnapshot {
         ui_scale: scale_slug.clone(),
         ui_scale_label: ui_scale_label(scale_slug),
         ui_scale_factor: ui_scale_factor(scale_slug),
+        corner_radius_label: corner_radius_label(st.overrides.corner_radius),
         glass_chips: GlassSlots.chips(st.panel.glass_slots),
         glass_id: glass_preset_id(st.panel.glass.preset),
         glass: glass_preset_name(st.panel.glass.preset),
@@ -604,6 +607,13 @@ priv fn app_step_ui_scale(mut st: LauncherState, host: HostHandle, forward: bool
     st.dirty = true
 }
 
+priv fn app_step_corner_radius(mut st: LauncherState, host: HostHandle, forward: bool, now_ns: u64) needs { AppServices } {
+    st.overrides.corner_radius = corner_radius_step(st.overrides.corner_radius, if forward { 1 } else { -1 })
+    app_sync_corner_radius(mut st, host)
+    host_haptic(host, HapticKind.Alignment)
+    app_save_overrides_toast(mut st, "Corner radius: ${corner_radius_label(st.overrides.corner_radius)}", now_ns)
+}
+
 priv fn app_toggle_labs_focused_search(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices } {
     st.overrides.labs_focused_search = !st.overrides.labs_focused_search
     st.overrides.labs_focused_search_set = true
@@ -688,6 +698,8 @@ priv fn app_settings_step(mut st: LauncherState, host: HostHandle, forward: bool
         app_settings_set_accent(mut st, host, accent_step(st.overrides.accent, forward), now_ns)
     } else if row == SettingRow.UiScale {
         app_step_ui_scale(mut st, host, forward, now_ns)
+    } else if row == SettingRow.CornerRadius {
+        app_step_corner_radius(mut st, host, forward, now_ns)
     } else if row == SettingRow.LabsFocusedSearch {
         app_toggle_labs_focused_search(mut st, host, now_ns)
     } else if row == SettingRow.Glass {
@@ -714,7 +726,7 @@ priv fn app_settings_step(mut st: LauncherState, host: HostHandle, forward: bool
 priv fn app_settings_activate(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
     if app_settings_hotkey_activate(mut st, host) || app_settings_ext_activate(mut st, host, now_ns) { return () }
     match settings_selected_row(st) ?? return () {
-        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => app_settings_step(mut st, host, true, now_ns)
+        SettingRow.Appearance | SettingRow.Accent | SettingRow.UiScale | SettingRow.CornerRadius | SettingRow.LabsFocusedSearch | SettingRow.Glass | SettingRow.LabsExpandMotion | SettingRow.EmojiSkinTone | SettingRow.WindowGaps | SettingRow.AlmostMaximizeSize | SettingRow.WindowCycling => app_settings_step(mut st, host, true, now_ns)
         SettingRow.AppIcon => app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.AppIcon, SettingRow.AppIcon)
         SettingRow.Widgets => app_enter_mode_from_settings(mut st, mut vs, host, ViewMode.Widgets, SettingRow.Widgets)
         SettingRow.GlassKnobs => if st.platform.is_windows() { app_settings_step_backdrop(mut st, host, true, now_ns) } else { st.panel.knobs_open = host_toggle_knobs(host, 2); st.dirty = true }

@@ -154,6 +154,8 @@ const uint8_t *gui2_linux_icon_atlas_pixels(const Gui2LinuxIcon *ic);
 
 // GPU (wgpu-native v29 Vulkan: 2-layer quads + icons + glyphs + 6-pass Gaussian QUAD_FROST blur!)
 Gui2LinuxGpu *gui2_linux_gpu_create(const Gui2LinuxSurfaceDesc *surf, uint32_t width_pt, uint32_t height_pt, float scale, bool light_bg);
+// The largest radius any corner keeps in points (22 or more: all of it).
+void          gui2_linux_gpu_set_corner_limit(Gui2LinuxGpu *g, float corner_limit);
 void          gui2_linux_gpu_resize(Gui2LinuxGpu *g, uint32_t width_pt, uint32_t height_pt, float scale);
 void          gui2_linux_gpu_set_light_bg(Gui2LinuxGpu *g, bool light_bg);
 void          gui2_linux_gpu_set_panel_backing(Gui2LinuxGpu *g, bool enabled);
@@ -294,6 +296,8 @@ typedef struct {
 } Gui2LinuxChildOpts;
 
 void   gui2_linux_theme_refresh(uint64_t host);
+// One request over Hyprland's socket; the bytes read, or 0 anywhere else. Blocks up to a second.
+size_t gui2_linux_hypr_request(const char *req, char *out, size_t cap);
 bool   gui2_linux_has_cmd(const char *cmd);
 int    gui2_linux_fork_detached(void);
 bool   gui2_linux_spawn_detached(char *const argv[]);

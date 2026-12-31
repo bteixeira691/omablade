@@ -110,7 +110,8 @@ pub layer Panel.Live: Panel needs { ui.WindowHost, switchblade_host.DesktopHost 
         let knobs: Vec<switchblade_host.SwitchbladeGlassKnobs> = [GlassConfig.to_knobs_for(g, slots)]
         // UI first: on Windows the host then applies the explicit DWM backdrop last, after the shell's
         // own Mica/Acrylic default; macOS only mirrors the knobs into its native HUD here.
-        let ui_knobs: Vec<ui.GlassKnobs> = [to_ui_glass_knobs(knobs[0], PANEL_RADIUS, false)]
+        let radius = if std.os.linux() { slots.corner_radius } else { PANEL_RADIUS }
+        let ui_knobs: Vec<ui.GlassKnobs> = [to_ui_glass_knobs(knobs[0], radius, false)]
         let _ = ui.WindowHost.set_glass(host.raw, ui_knobs.view_of())
         let _ = switchblade_host.DesktopHost.set_glass_knobs(host.raw, knobs.view_of())
     }

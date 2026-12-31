@@ -126,6 +126,8 @@ pub struct OverrideStore {
     pub app_icon: str = DEFAULT_APP_ICON
     pub app_icon_blood: bool = false
     pub ui_scale: str = "default"
+    /// Largest corner radius: `default`, `omarchy` (Hyprland's rounding), or `0`..`22` points (Linux).
+    pub corner_radius: str = "default"
     pub opencode_url: str = ""
     /// Settings › OpenCode › Default AI Command Model (`provider/model[#variant]`); "" uses each command's default.
     pub ai_model: str = ""

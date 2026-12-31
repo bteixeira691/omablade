@@ -99,6 +99,7 @@ struct Gui2LinuxGpu {
     bool                 headless;
     bool                 panel_backing;
     bool                 light_bg;
+    float                corner_limit; // points; SB_STYLE_RADIUS_STOCK leaves every radius alone
     bool                 surface_configured;
 
     Gui2LinuxText       *text;
