@@ -96,6 +96,7 @@ pub enum RootTabTarget {
     ExtEnterArg { id: u64 },
     PluginComplete,
     PathComplete,
+    BrowserComplete,
     CreateEventEdit,
     CreateEventExit,
     CreateEventEnter,
@@ -123,6 +124,7 @@ pub struct RootTabOptions {
     pub sel_ext_takes_arg: bool = false
     pub sel_ext_id: u64 = 0
     pub sel_plugin_has_completion: bool = false
+    pub sel_browser_complete: bool = false
     pub has_active_create_event: bool = false
     pub sel_is_create_event_cmd: bool = false
     pub sel_is_dict_cmd: bool = false
@@ -175,6 +177,8 @@ priv fn chat_root_tab_target(query: str, options: RootTabOptions) -> RootTabTarg
         RootTabTarget.PluginComplete
     } else if options.sel_has_path_completion {
         RootTabTarget.PathComplete
+    } else if options.sel_browser_complete {
+        RootTabTarget.BrowserComplete
     } else if options.is_path_query {
         RootTabTarget.None
     } else if trimmed_len > 0 {
@@ -216,6 +220,8 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
     let sel_ext_takes: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.Extension) && st.rows[st.selected].ext_takes_arg
     let sel_ext_id: u64 = if sel_ext_takes { st.rows[st.selected].ext_id.raw.to_u64() } else { 0 }
     let sel_plugin_has_completion: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.PluginInline) && st.rows[st.selected].plugin_completion.len() > 0
+    let sel_browser_complete: bool = has_sel && (st.scope is SearchScope.Root)
+        && (browser_app_completion(st.catalog.cat, st.rows[st.selected], st.query) is .Some)
     let sel_is_dict_cmd: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.Command) && st.rows[st.selected].uri_key == "cmd:dictionary"
     let sel_is_create_event_cmd: bool = has_sel && (st.rows[st.selected].kind is DisplayRowKind.CalendarCreate || st.rows[st.selected].uri_key == "cmd:create_event")
     let sel_is_ans: bool = has_sel && (st.live.strip_sel is .None) && (st.scope is SearchScope.Root) && row_is_answer(st.rows[st.selected])
@@ -239,6 +245,7 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
             sel_ext_takes_arg: sel_ext_takes,
             sel_ext_id,
             sel_plugin_has_completion,
+            sel_browser_complete,
             sel_is_create_event_cmd,
             sel_is_dict_cmd,
             sel_is_inspectable,

@@ -205,6 +205,8 @@ pub struct OverrideStore {
     /// Last-used Search Screenshots layout (`SG\t1` for grid, omitted for list).
     pub screenshots_grid: bool = false
     pub ext_off: Vec<str> = []
+    /// Settings › Search › Web Search URL template (`BSU` row when customized; empty uses `g`/Google).
+    pub browser_search_url: str = ""
     /// Settings › Search › Fallback Commands, in order (`FB` rows once changed from the default).
     pub fallbacks: Vec<str> = []
     pub fallbacks_set: bool = false

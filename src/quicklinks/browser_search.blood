@@ -4,8 +4,49 @@
 /// needed and every browser-typed query just needs one URL launch.
 namespace switchblade
 
-/// Search engine used for browser-prefixed queries. Mirrors the built-in `g` quicklink.
+/// Fallback search engine used when neither the Web Search setting nor the `g` quicklink supplies one.
 pub const BROWSER_SEARCH_URL: str = "https://www.google.com/search?q={query}"
+
+/// True for an HTTP(S) search URL template that contains `{query}`.
+pub fn browser_search_template_valid(raw: str) -> bool {
+    let t = std.text.trim(raw)
+    if t.len() == 0 || !std.text.contains(t, "{query}") { return false }
+    let low = std.text.lower(t)
+    low.starts_with("http://") || low.starts_with("https://")
+}
+
+/// Template for browser-prefixed searches: the explicit Settings › Search › Web Search URL when
+/// set, else the editable `g` quicklink's URL, else Google.
+pub fn browser_search_url(links: Vec<Quicklink>, custom_url: str) -> str {
+    let custom = std.text.trim(custom_url)
+    if browser_search_template_valid(custom) { return custom.clone() }
+    let idx = quicklink_find_idx(links, "g") ?? return BROWSER_SEARCH_URL
+    let ql = links[idx]
+    if quicklink_takes_query(ql) && quicklink_is_http_url(ql.url) { ql.url.clone() } else { BROWSER_SEARCH_URL }
+}
+
+/// Human label for a search URL template: `duckduckgo.com`, `google.com`, etc.
+pub fn browser_search_template_host(raw: str) -> str {
+    let t = std.text.trim(raw)
+    let low = std.text.lower(t)
+    let start: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { 0 }
+    let end: u64 = loop (i: u64 = start) {
+        if i >= t.len() { break t.len() }
+        let b = t.byte(i)
+        if b == '/' || b == '?' || b == '#' { break i }
+        continue(i + 1)
+    }
+    let host = t[start..end].clone()
+    if host.len() == 0 { return "Custom" }
+    let lower_host = std.text.lower(host)
+    if lower_host.starts_with("www.") { host[4..host.len()].clone() } else { host }
+}
+
+/// Settings row/summary label for the effective browser search engine.
+pub fn browser_search_label(links: Vec<Quicklink>, custom_url: str) -> str {
+    let host = browser_search_template_host(browser_search_url(links, custom_url.clone()))
+    if host.len() == 0 { "Custom".clone() } else { host }
+}
 
 pub struct BrowserSearchHit {
     pub keyword: str = ""
@@ -159,7 +200,7 @@ priv fn browser_is_primary_slot(raw: Vec<BrowserEntry>, i: u64) -> bool {
     for j: u64 in 0..raw.len() {
         if raw[j].family != fam { continue }
         if first == raw.len() { first = j }
-        if browser_is_primary(fam.clone(), raw[j].title_l.clone(), raw[j].bundle_l.clone()) { return i == j }
+        if browser_is_primary(fam, raw[j].title_l, raw[j].bundle_l) { return i == j }
     }
     i == first
 }
@@ -185,8 +226,8 @@ priv fn browser_family_alias(family: str, prefix: str) -> bool {
 priv fn browser_entry_matches_prefix(e: BrowserEntry, prefix: str) -> bool {
     if prefix.len() == 0 { return false }
     if prefix == e.keyword || prefix == e.bundle_l { return true }
-    if prefix == browser_slug(e.title_l.clone()) { return true }
-    if e.keyword == e.family && browser_family_alias(e.family.clone(), prefix.clone()) { return true }
+    if prefix == browser_slug(e.title_l) { return true }
+    if e.keyword == e.family && browser_family_alias(e.family, prefix) { return true }
     false
 }
 
@@ -196,7 +237,7 @@ pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
     for a in cat.apps {
         let title_l = a.title_lower.clone()
         let bundle_l = std.text.lower(a.bundle_id)
-        let fam = browser_family(title_l.clone(), bundle_l.clone())
+        let fam = browser_family(title_l, bundle_l)
         if fam.len() == 0 || a.path.len() == 0 { continue }
         let i: u64 = 0
         let dup = false
@@ -226,12 +267,12 @@ pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
         let kw = if browser_is_primary_slot(raw, i) {
             e.family.clone()
         } else {
-            let s = browser_slug(e.title_l.clone())
-            if s.len() > 0 && !browser_keyword_taken(out, s.clone()) {
+            let s = browser_slug(e.title_l)
+            if s.len() > 0 && !browser_keyword_taken(out, s) {
                 s
             } else {
-                let b = browser_slug(e.bundle_l.clone())
-                if b.len() > 0 && !browser_keyword_taken(out, b.clone()) { b } else { "" }
+                let b = browser_slug(e.bundle_l)
+                if b.len() > 0 && !browser_keyword_taken(out, b) { b } else { "" }
             }
         }
         if kw.len() == 0 { continue }
@@ -258,7 +299,7 @@ pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<Browser
     if arg.len() == 0 { return .None }
     let prefix = std.text.lower(q[0..colon])
     for e in browser_entries(cat) {
-        if browser_entry_matches_prefix(e, prefix.clone()) {
+        if browser_entry_matches_prefix(e, prefix) {
             return .Some(BrowserSearchHit { keyword: e.keyword.clone(), name: e.name.clone(), app: e.app.clone(), query: arg.clone() })
         }
     }
@@ -266,18 +307,18 @@ pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<Browser
 }
 
 /// Root row for a browser search: an inline Quicklink-styled row pinned above Results.
-pub fn row_from_browser_search(hit: BrowserSearchHit) -> DisplayRow {
+pub fn row_from_browser_search(hit: BrowserSearchHit, links: Vec<Quicklink>, custom_url: str) -> DisplayRow {
     let link = Quicklink {
         id: QuicklinkId { raw: 0 },
         keyword: hit.keyword.clone(),
-        keyword_lower: std.text.lower(hit.keyword.clone()),
+        keyword_lower: std.text.lower(hit.keyword),
         name: hit.name.clone(),
-        name_lower: std.text.lower(hit.name.clone()),
-        url: BROWSER_SEARCH_URL,
+        name_lower: std.text.lower(hit.name),
+        url: browser_search_url(links, custom_url),
         symbol: "globe",
         app: hit.app.clone(),
     }
-    let m = quicklink_match_query(link, hit.query.clone(), false)
+    let m = quicklink_match_query(link, hit.query, false)
     let row = row_from_quicklink_match(m, 7)
     DisplayRow {
         quicklink_browser: hit.app.clone(),
@@ -292,9 +333,62 @@ pub fn row_is_browser_search(row: DisplayRow) -> bool {
     row.kind is DisplayRowKind.Quicklink && row.quicklink_browser.len() > 0
 }
 
+/// Prefix test for Tab completion: ASCII case-insensitive `low_q` at the start of `target`.
+priv fn browser_completion_prefix(low_q: str, target: str) -> bool {
+    if low_q.len() == 0 || low_q.len() > target.len() { return false }
+    for i: u64 in 0..low_q.len() {
+        if low_q.byte(i) != std.text.ascii_lower(target.byte(i)) { return false }
+    }
+    true
+}
+
+/// `browser: ` completion for a selected browser App row when the query is still a prefix of the
+/// browser's keyword, title, or desktop id. Empty for every other row or query.
+pub fn browser_app_completion(cat: CatalogIndex, row: DisplayRow, raw_query: str) -> Option<str> {
+    if !(row.kind is DisplayRowKind.App) || row.app_lifecycle is .Some { return .None }
+    let q = std.text.trim(raw_query)
+    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
+    let app_idx = row.app_idx.to_u64()
+    let app: Option<AppRecord> = if app_idx < cat.apps.len()
+        && (cat.apps[app_idx].uri_key == row.uri_key || cat.apps[app_idx].path == row.copy_text) {
+        .Some(cat.apps[app_idx].clone())
+    } else {
+        for a in cat.apps {
+            if (row.uri_key.len() > 0 && a.uri_key == row.uri_key)
+                || (row.copy_text.len() > 0 && a.path == row.copy_text) {
+                break .Some(a.clone())
+            }
+        } else { .None }
+    }
+    let a = app ?? return .None
+    let fam = browser_family(a.title_lower, std.text.lower(a.bundle_id))
+    if fam.len() == 0 { return .None }
+    let entries = browser_entries(cat)
+    let keyword: str = for e in entries {
+        if e.family == fam { break e.keyword.clone() }
+    } else { "" }
+    if keyword.len() == 0 { return .None }
+    let q_low = std.text.lower(q)
+    let bundle_l = std.text.lower(a.bundle_id)
+    let matches = browser_completion_prefix(q_low, keyword)
+        || browser_completion_prefix(q_low, a.title_lower)
+        || browser_completion_prefix(q_low, bundle_l)
+    if !matches { return .None }
+    .Some("${keyword}: ")
+}
+
+/// Ghost suffix shown after `query` when Tab will complete `completion` (e.g. `fox: ` for `fire`).
+pub fn browser_completion_ghost(query: str, completion: str) -> str {
+    if query.len() == 0 || completion.len() == 0 { return "" }
+    if completion.len() <= query.len() || !browser_completion_prefix(std.text.lower(query), completion) {
+        return ""
+    }
+    completion[query.len()..completion.len()].clone()
+}
+
 /// Ephemeral quicklink carrying the browser search template and target app, for validation and
 /// `gio launch`/`gtk-launch`/`open -a` execution without touching `quicklinks.tsv`.
-pub fn browser_search_row_quicklink(row: DisplayRow) -> Quicklink {
+pub fn browser_search_row_quicklink(row: DisplayRow, links: Vec<Quicklink>, custom_url: str) -> Quicklink {
     let kw = if row.quicklink_key.starts_with("ql:") {
         row.quicklink_key[3..row.quicklink_key.len()].clone()
     } else {
@@ -305,8 +399,8 @@ pub fn browser_search_row_quicklink(row: DisplayRow) -> Quicklink {
         keyword: kw.clone(),
         keyword_lower: std.text.lower(kw),
         name: row.subtitle.clone(),
-        name_lower: std.text.lower(row.subtitle.clone()),
-        url: BROWSER_SEARCH_URL,
+        name_lower: std.text.lower(row.subtitle),
+        url: browser_search_url(links, custom_url),
         symbol: row.sf_symbol.clone(),
         app: row.quicklink_browser.clone(),
     }

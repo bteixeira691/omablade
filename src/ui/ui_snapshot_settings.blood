@@ -25,6 +25,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.Applications => (UiRole.Row, apps_hidden_label(snap.hidden_apps_n), Option<bool>.None),
         SettingRow.Aliases => (UiRole.Row, aliases_count_label(snap.aliases_n), Option<bool>.None),
         SettingRow.FallbackCommands => (UiRole.Row, snap.fallbacks_label.clone(), Option<bool>.None),
+        SettingRow.WebSearch => (UiRole.Row, snap.web_search_label.clone(), Option<bool>.None),
         SettingRow.ImportLauncher => (UiRole.Row, "", Option<bool>.None),
         SettingRow.LoginItem => (UiRole.Switch, "", Option<bool>.Some(snap.login_item)),
         SettingRow.DockIcon => (UiRole.Switch, "", Option<bool>.Some(snap.dock_icon)),
@@ -84,6 +85,9 @@ priv fn ui_emit_settings_page(page: SettingsPage, mod_p: str, redact_clip: bool,
         }
         SettingsPage.OpenCodeUrl { editor } => {
             els.push(UiElement { ref_id: "settings:opencode-url:input", role: UiRole.SearchBox, label: "Server URL", subtitle: editor.note.clone(), value: editor.draft.clone(), rect: settings_page_input_rect() })
+        }
+        SettingsPage.WebSearchUrl { editor } => {
+            els.push(UiElement { ref_id: "settings:web-search:input", role: UiRole.SearchBox, label: "Web Search", subtitle: editor.note.clone(), value: editor.draft.clone(), rect: settings_page_input_rect() })
         }
         SettingsPage.AiModel { editor } => {
             els.push(UiElement { ref_id: "settings:ai-model:input", role: UiRole.SearchBox, label: SettingRow.AiCommandsModel.title(), subtitle: editor.note.clone(), value: editor.draft.clone(), rect: settings_page_input_rect() })
