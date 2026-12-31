@@ -524,8 +524,10 @@ priv fn app_open_actions(mut st: LauncherState, host: HostHandle) needs { AppSer
                     })
                 }
                 if st.platform.is_linux() {
+                    let previewable = row.kind is DisplayRowKind.Entry
                     out.retain(|a: RowAction| -> bool {
-                        !(a.kind is RowActionKind.OpenWith | RowActionKind.QuickLook | RowActionKind.UninstallApp)
+                        !(a.kind is RowActionKind.OpenWith | RowActionKind.UninstallApp)
+                            && !(a.kind is RowActionKind.QuickLook && !previewable)
                     })
                 }
                 act_apply_platform_labels(mut out, st.platform)

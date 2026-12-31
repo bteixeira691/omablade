@@ -1,0 +1,239 @@
+/// In-launcher file preview card (`Ctrl+K` → Preview on a file row): loads a bounded text preview
+/// or an image thumbnail, scrolls, opens the file on Return, and closes back to the search on Esc.
+namespace switchblade
+
+/// Largest text file read for the inline preview.
+priv const FILE_PREVIEW_MAX_BYTES: u64 = 96 * 1024
+/// Most lines kept in memory for a text preview.
+priv const FILE_PREVIEW_MAX_LINES: u64 = 600
+/// Longest rendered line in bytes (UTF-8 safe truncation at render time).
+priv const FILE_PREVIEW_LINE_MAX: u64 = 180
+/// Rendered line height in the preview well.
+priv const FILE_PREVIEW_LINE_H: f32 = 17.0
+/// Visible text lines in the preview well.
+priv const FILE_PREVIEW_VISIBLE_LINES: u64 = 14
+
+pub struct FilePreviewState {
+    pub path: str = ""
+    pub title: str = ""
+    pub kind: FilePreviewKind = FilePreviewKind.Other
+    pub is_dir: bool = false
+    pub size_bytes: u64 = 0
+    pub lines: Vec<str> = []
+    pub truncated: bool = false
+    pub note: str = ""
+    pub scroll: u64 = 0
+    pub scroll_accum: f32 = 0.0
+}
+
+priv fn file_preview_utf8_floor(s: str, max_bytes: u64) -> u64 {
+    if s.len() <= max_bytes { return s.len() }
+    let i = max_bytes
+    while i > 0 && (s.byte(i) & 0xc0) == 0x80 { i = i - 1 }
+    i
+}
+
+priv fn file_preview_clean_line(raw: str) -> str {
+    let end = if raw.len() > 0 && raw.byte(raw.len() - 1) == '\r' { raw.len() - 1 } else { raw.len() }
+    let cut = if end > FILE_PREVIEW_LINE_MAX { file_preview_utf8_floor(raw, FILE_PREVIEW_LINE_MAX) } else { end }
+    let buf = std.bytes.Bytes.with_capacity(cut + 8)
+    for i: u64 in 0..cut {
+        let b = raw.byte(i)
+        if b == '\t' { buf.push_str("    ") } else { buf.push_byte(b) }
+    }
+    std.bytes.to_str(buf.view_of()) ?? ""
+}
+
+/// Split bounded text into display lines; returns `(lines, truncated)`.
+priv fn file_preview_lines_from_text(text: str) -> (Vec<str>, bool) {
+    let raw = std.text.split(text, "\n")
+    let total = if raw.len() > 0 && std.text.ends_with(text, "\n") { raw.len() - 1 } else { raw.len() }
+    let lines: Vec<str> = []
+    let cap = std.num.min(total, FILE_PREVIEW_MAX_LINES)
+    for i: u64 in 0..cap {
+        lines.push(file_preview_clean_line(raw[i]))
+    }
+    (lines, total > FILE_PREVIEW_MAX_LINES)
+}
+
+priv fn file_preview_size_label(bytes: u64) -> str {
+    if bytes < 1024 { return "${bytes} B" }
+    if bytes < 1024 * 1024 { return "${bytes / 1024} KB" }
+    if bytes < 1024 * 1024 * 1024 { return "${bytes / (1024 * 1024)} MB" }
+    "${bytes / (1024 * 1024 * 1024)} GB"
+}
+
+priv fn file_preview_meta_label(p: FilePreviewState) -> str {
+    if p.is_dir { return "Folder" }
+    let kind = file_preview_kind_label(p.kind)
+    if p.kind is FilePreviewKind.Text {
+        let size = file_preview_size_label(p.size_bytes)
+        if p.lines.len() > 0 {
+            let suffix = if p.truncated { " · truncated" } else { "" }
+            return "${kind} · ${size} · ${p.lines.len()} lines${suffix}"
+        }
+        "${kind} · ${size}"
+    } else if p.size_bytes > 0 {
+        "${kind} · ${file_preview_size_label(p.size_bytes)}"
+    } else {
+        kind
+    }
+}
+
+/// Build preview state for `path` from disk. Reads text only for classified text files up to the
+/// bounded size; image previews are decoded by the host renderer from `path`.
+priv fn file_preview_build(path: str, title: str) -> FilePreviewState needs { std.sys.Fs } {
+    let out = FilePreviewState { path: path.clone(), title: title.clone(), kind: file_preview_kind(path) }
+    let meta = match (try std.sys.Fs.stat(path)).ok() {
+        .Some(m) => m,
+        .None => {
+            out.note = "File is unavailable"
+            return out
+        }
+    }
+    if meta.kind is std.sys.FileKind.Dir {
+        out.is_dir = true
+        out.note = "Folder"
+        return out
+    }
+    out.size_bytes = meta.len
+    if out.kind is FilePreviewKind.Image {
+        return out
+    }
+    if !(out.kind is FilePreviewKind.Text) {
+        out.note = "No inline preview for ${file_preview_kind_label(out.kind)}"
+        return out
+    }
+    if meta.len > FILE_PREVIEW_MAX_BYTES {
+        out.truncated = true
+        out.note = "Text file too large to preview inline"
+        return out
+    }
+    let read = (try std.sys.Fs.read_text(path)).ok()
+    let text = match read {
+        .Some(t) => t,
+        .None => {
+            out.note = "Can't preview this text file"
+            return out
+        }
+    }
+    let (lines, more) = file_preview_lines_from_text(text)
+    out.lines = lines
+    out.truncated = out.truncated || more
+    out
+}
+
+priv fn file_preview_demo_state(path: str, title: str) -> FilePreviewState {
+    let out = FilePreviewState { path: path.clone(), title: title.clone(), kind: file_preview_kind(path) }
+    if out.kind is FilePreviewKind.Image {
+        return out
+    }
+    out.kind = FilePreviewKind.Text
+    out.size_bytes = 92
+    out.lines = [
+        "// ${title}",
+        "// Demo preview — Ctrl+K on a real file row previews its contents.",
+        "",
+        "fn main() {",
+        "    let message = \"Press Enter to open · Esc to go back · ↑↓ to scroll\"",
+        "    std.io.print(message)",
+        "}",
+    ]
+    out
+}
+
+/// Open the inline preview card for `path` on the selected file row.
+priv fn app_file_preview_open(mut st: LauncherState, path: str, title: str, now_ns: u64) needs { std.sys.Fs } {
+    if path.len() == 0 {
+        app_set_toast(mut st, "Nothing to preview", now_ns)
+        return
+    }
+    let state = if st.demo { file_preview_demo_state(path, title) } else { file_preview_build(path, title) }
+    st.overlay.file_preview = state
+    st.overlay.card = PanelCard.FilePreview
+    st.dirty = true
+}
+
+priv fn file_preview_max_scroll(p: FilePreviewState) -> u64 {
+    if p.lines.len() <= FILE_PREVIEW_VISIBLE_LINES { return 0 }
+    p.lines.len() - FILE_PREVIEW_VISIBLE_LINES
+}
+
+priv fn app_file_preview_scroll_lines(mut st: LauncherState, delta: i64) {
+    let p = st.overlay.file_preview
+    let max_s = file_preview_max_scroll(p)
+    let cur = p.scroll.to_i64()
+    let next = std.num.clamp(cur + delta, 0, max_s.to_i64())
+    st.overlay.file_preview.scroll = next.to_u64()
+    st.overlay.file_preview.scroll_accum = 0.0
+    st.dirty = true
+}
+
+/// Wheel/trackpad scrolling in the preview card; returns true when the card consumed the event.
+priv fn app_file_preview_handle_scroll(mut st: LauncherState, dy: f32) -> bool {
+    if !(st.overlay.card is PanelCard.FilePreview) { return false }
+    let max_s = file_preview_max_scroll(st.overlay.file_preview)
+    if max_s > 0 && dy != 0.0 {
+        st.overlay.file_preview.scroll_accum = st.overlay.file_preview.scroll_accum - dy
+        while st.overlay.file_preview.scroll_accum >= FILE_PREVIEW_LINE_H {
+            st.overlay.file_preview.scroll_accum = st.overlay.file_preview.scroll_accum - FILE_PREVIEW_LINE_H
+            if st.overlay.file_preview.scroll < max_s {
+                st.overlay.file_preview.scroll = st.overlay.file_preview.scroll + 1
+                st.dirty = true
+            }
+        }
+        while st.overlay.file_preview.scroll_accum <= -FILE_PREVIEW_LINE_H {
+            st.overlay.file_preview.scroll_accum = st.overlay.file_preview.scroll_accum + FILE_PREVIEW_LINE_H
+            if st.overlay.file_preview.scroll > 0 {
+                st.overlay.file_preview.scroll = st.overlay.file_preview.scroll - 1
+                st.dirty = true
+            }
+        }
+    }
+    true
+}
+
+/// Return in the preview card: open the file in its default app and dismiss the panel.
+priv fn app_file_preview_launch(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let path = st.overlay.file_preview.path.clone()
+    let title = st.overlay.file_preview.title.clone()
+    if path.len() == 0 {
+        app_close_card(mut st)
+        return
+    }
+    if st.demo {
+        app_set_toast(mut st, "Opening files is disabled in demo", now_ns)
+        return
+    }
+    if !open_path_ok(path, false) {
+        app_set_toast(mut st, "Couldn't open $title", now_ns)
+        return
+    }
+    app_close_card(mut st)
+    st.panel.reset_to_root_on_show = true
+    app_hide(mut st, host)
+}
+
+/// Keys while the file preview card shows: Return opens, Esc returns to search, arrows/Page keys scroll.
+priv fn app_file_preview_key(mut st: LauncherState, host: HostHandle, key: u32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let ctrl = (mods & MOD_CTRL) != 0
+    if KeyMods.from_bits(mods).only_cmd() && key == 'q' {
+        st.should_quit = true
+    } else if key == KEY_ESCAPE {
+        app_close_card(mut st)
+    } else if key == KEY_RETURN {
+        app_file_preview_launch(mut st, host, now_ns)
+    } else if key == KEY_DOWN || (ctrl && key == 'n') {
+        app_file_preview_scroll_lines(mut st, 1)
+    } else if key == KEY_UP || (ctrl && key == 'p') {
+        app_file_preview_scroll_lines(mut st, -1)
+    } else if key == KEY_PAGEDOWN {
+        app_file_preview_scroll_lines(mut st, FILE_PREVIEW_VISIBLE_LINES.to_i64())
+    } else if key == KEY_PAGEUP {
+        app_file_preview_scroll_lines(mut st, -(FILE_PREVIEW_VISIBLE_LINES.to_i64()))
+    } else if key == KEY_HOME {
+        app_file_preview_scroll_lines(mut st, -(FILE_PREVIEW_MAX_LINES.to_i64()))
+    } else if key == KEY_END {
+        app_file_preview_scroll_lines(mut st, FILE_PREVIEW_MAX_LINES.to_i64())
+    }
+}

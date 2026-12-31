@@ -615,6 +615,7 @@ priv fn app_text_fields(st: LauncherState, vs: LauncherViewState) -> Vec<TextFie
     if !st.visible { return out }
     match st.overlay.card {
         PanelCard.AxPrimer { .. } => return out
+        PanelCard.FilePreview => return out
         PanelCard.OpenWith { shown } => {
             push_text_field(mut out, open_with_input_rect(shown), "Filter apps")
             return out

@@ -129,7 +129,7 @@ proofs (synthetic data only):
   --headless-ticks N           render N 120 Hz frames before the capture (default 36)
   --headless-actions           open the Cmd-K actions menu
   --headless-actions-query T   open it and type T
-  --headless-card NAME         open a card over the first frame: ax, ax-windows, open-with,
+  --headless-card NAME         open a card over the first frame: ax, ax-windows, open-with, file-preview,
                                uninstall, uninstall-running, uninstall-cask, uninstall-zap, uninstall-empty, the Cmd-K hotkey recorder: hotkey, hotkey-hyper,
                                hotkey-error, the Set Alias editor: alias, alias-new,
                                alias-hover, alias-error, alias-deleted (demo), the
@@ -395,6 +395,7 @@ priv fn proof_card(name: str) -> PanelCard {
     match name {
         "ax" => PanelCard.AxPrimer { copied: "😅", emoji: true, window_mgmt: false },
         "ax-windows" => PanelCard.AxPrimer { copied: "", emoji: false, window_mgmt: true },
+        "file-preview" => PanelCard.FilePreview,
         _ => PanelCard.None,
     }
 }

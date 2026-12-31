@@ -111,7 +111,7 @@ priv fn act_reveal_item(symbol: str, shortcut: str) -> RowAction {
 }
 
 priv fn act_preview_item() -> RowAction {
-    let title = if std.os.windows() { "Preview" } else { "Quick Look" }
+    let title = if std.os.windows() || std.os.linux() { "Preview" } else { "Quick Look" }
     act_make_kw(RowActionKind.QuickLook, ActionSpec { title, symbol: "eye", shortcut: "⌘Y", keywords: "preview quick look" })
 }
 
@@ -123,7 +123,7 @@ priv fn act_apply_platform_labels(mut out: Vec<RowAction>, platform: Platform) {
         Platform.Linux => ("Show in Folder", "show in folder")
         Platform.MacOS => ("Reveal in Finder", "reveal in finder")
     }
-    let (preview, preview_low) = if platform.is_windows() {
+    let (preview, preview_low) = if platform.is_windows() || platform.is_linux() {
         ("Preview", "preview")
     } else {
         ("Quick Look", "quick look")
