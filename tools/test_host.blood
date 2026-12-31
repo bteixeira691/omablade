@@ -391,6 +391,7 @@ priv fn run_linux_in(cc_prog: str, work: str) needs { std.sys.Env, std.sys.Fs, s
     ])?
     run_suite(cc, mut counts, "scripts_trunc_linux_test",
         ["tests/scripts_trunc_linux_test.c", "libs/gui2/linux/os_linux.c", "libs/gui2/linux/os_linux_scripts.c", "-lpthread"])?
+    run_suite(cc, mut counts, "snippets_linux_test", ["tests/snippets_linux_test.c"])?
     run_suite_parts(cc, mut counts, "selection_linux_test",
         ["tests/selection_linux_test.c", "libs/gui2/linux/os_linux.c", "libs/gui2/linux/os_linux_clip.c", "libs/switchblade_host/mac/clip_blob_mem.c"], fl.wl_xcb, ["-lpthread"])?
     run_suite_parts(cc, mut counts, "sys_linux_test", [
