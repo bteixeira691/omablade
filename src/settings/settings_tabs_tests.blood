@@ -194,7 +194,7 @@ test "every setting row sits under exactly one tab on each platform and is found
                 assert homes == 0
             }
         }
-        assert reachable == (if p.is_linux() { 39 } else { 56 })
+        assert reachable == (if p.is_linux() { 40 } else { 56 })
         assert reachable == settings_visible_rows_for("", p).len()
     }
 }
@@ -504,12 +504,12 @@ test "the Widgets row opens the Widgets view and Esc or the back chevron returns
             let lst = tabs_state(Platform.Linux)
             lst.panel.settings.tab = SettingsSection.Appearance
             let lrows = settings_state_rows(lst)
-            assert lrows.len() == 5 && lrows[4] == SettingRow.Widgets
-            lst.selected = 4
+            assert lrows.len() == 6 && lrows[5] == SettingRow.Widgets
+            lst.selected = 5
             app_handle_key(mut lst, mut vs, host, KEY_RETURN, 0, 500)
             assert lst.mode is ViewMode.Widgets
             app_handle_key(mut lst, mut vs, host, KEY_ESCAPE, 0, 510)
-            assert lst.mode is ViewMode.Settings && lst.selected == 4
+            assert lst.mode is ViewMode.Settings && lst.selected == 5
         }
     }
 }
