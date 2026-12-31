@@ -1,9 +1,9 @@
-/// Generate `src/updater/changelog_data.blood` from the newest `changelog/*.md` files.
+/// Generate `src/updater/changelog_data.blood` from the newest `changelog-omablade/*.md` files.
 /// Keeps the binary small while letting What's New work offline on every platform.
 namespace sb_gen_changelog
 
 priv const MAX_RELEASES: u64 = 8
-priv const CHANGELOG_DIR: str = "changelog"
+priv const CHANGELOG_DIR: str = "changelog-omablade"
 priv const OUT_PATH: str = "src/updater/changelog_data.blood"
 
 priv struct ReleaseNote {
@@ -125,7 +125,7 @@ priv fn push_blood_str(mut out: std.bytes.Bytes, s: str) {
 
 priv fn render_output(notes: Vec<ReleaseNote>) -> str {
     let out = std.bytes.Bytes.with_capacity(65536)
-    out.push_str("/// Generated from changelog/*.md by tools/gen_changelog.blood — do not hand-edit.\n")
+    out.push_str("/// Generated from changelog-omablade/*.md by tools/gen_changelog.blood — do not hand-edit.\n")
     out.push_str("namespace switchblade\n\n")
     out.push_str("priv fn embedded_changelog_entries() -> Vec<ChangelogEntry> {\n")
     out.push_str("    [\n")

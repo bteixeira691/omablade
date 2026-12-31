@@ -105,9 +105,9 @@ priv fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         }
     }
 
-    // Keep the embedded offline release notes in sync with changelog/*.md across all platform builds.
+    // Keep the embedded offline release notes in sync with changelog-omablade/*.md across all platform builds.
     let gen_script = join_root(root, "tools/gen_changelog.blood")
-    let changelog_dir = join_root(root, "changelog")
+    let changelog_dir = join_root(root, "changelog-omablade")
     if has_kind(gen_script, false) && has_kind(changelog_dir, true) {
         let blood = std.sys.Env.var_non_empty("SB_BLOOD")
             ?? (std.sys.Env.var_non_empty("SWITCHBLADE_BLOOD") ?? "blood")
