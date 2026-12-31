@@ -42,6 +42,11 @@ static void *refresh_thread(void *arg) {
     return NULL;
 }
 
+void sb_sh_look_visible(LinuxShell *s, uint64_t host) {
+    gui2_linux_theme_refresh(host);
+    sb_sh_look_refresh(s, host);
+}
+
 // Off the frame thread, and nothing to do unless following the compositor.
 void sb_sh_look_refresh(LinuxShell *s, uint64_t host) {
     if (!s || (s->headless && !s->headless_daemon)) return;

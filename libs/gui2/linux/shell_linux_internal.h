@@ -225,6 +225,7 @@ void     sb_sh_xcb_xkb_handle_event(LinuxShell *s, const xcb_generic_event_t *ev
 void sb_sh_look_set(LinuxShell *s, uint64_t host, const GlassKnobs *k);
 void sb_sh_look_apply(LinuxShell *s);
 void sb_sh_look_refresh(LinuxShell *s, uint64_t host);
+void sb_sh_look_visible(LinuxShell *s, uint64_t host);
 
 // Single-instance daemon socket + CLI parsing (shell_linux_daemon.c)
 bool sb_sh_resolve_daemon_sock_path(char *out, size_t out_sz, bool create_dir);

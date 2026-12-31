@@ -38,7 +38,7 @@ priv fn st_snapshot(query: str, accent: AccentPreset, ax: bool) -> SettingsSnaps
 
 test "settings list General, Search, Appearance, Hotkeys, Clipboard, Extensions, OpenCode, Permissions, Updates and Labs as tabs at rest and search every tab while a query filters them" {
     let rows = st_rows("")
-    assert rows.len() == SETTING_ROW_COUNT && SETTING_ROW_COUNT == 56
+    assert rows.len() == 56 && SETTING_ROW_COUNT == 57
     assert SettingRow.ClipRetention.title() == "Retention"
     assert rows == [
         SettingRow.LoginItem, SettingRow.MenuBarIcon, SettingRow.DockIcon, SettingRow.MeetingNotifications, SettingRow.SnippetsAutoExpand, SettingRow.DefaultCurrency, SettingRow.EmojiSkinTone, SettingRow.WindowGaps, SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.ScreenShare, SettingRow.ImportLauncher,
@@ -63,7 +63,7 @@ test "settings list General, Search, Appearance, Hotkeys, Clipboard, Extensions,
         assert tab_rows[0] == rows[first_row] && tab_rows[0].section() == secs[si]
         first_row = first_row + tab_rows.len()
     }
-    assert first_row == SETTING_ROW_COUNT
+    assert first_row == rows.len()
     let privacy = st_rows("privacy")
     assert privacy.len() == 5 && privacy[0] == SettingRow.ScreenShare && privacy[3] == SettingRow.Calendar && privacy[4] == SettingRow.Contacts
     let privacy_from_labs = settings_active_rows(SettingsSection.Labs, "privacy", Platform.MacOS)
@@ -521,7 +521,7 @@ test "Linux Settings keyboard navigation and clicks stay within the active tab's
             st.platform = Platform.Linux
             st.catalog.cmds = builtin_commands_for(Platform.Linux)
             let rows = settings_visible_rows_for("", Platform.Linux)
-            assert rows.len() == 39 && settings_state_rows(st).len() == 5
+            assert rows.len() == 40 && settings_state_rows(st).len() == 5
             assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.DefaultCurrency)
 
             for _: u64 in 0..rows.len() {
