@@ -15,6 +15,7 @@ pub enum PlatformSupport {
     MacOnly,
     LinuxOnly,
     MacAndWindows,
+    MacAndLinux,
 }
 
 @budget(max_heap_allocs: 0)
@@ -24,6 +25,7 @@ pub fn PlatformSupport.supports(sup: PlatformSupport, p: Platform) -> bool {
         PlatformSupport.MacOnly => p is Platform.MacOS
         PlatformSupport.LinuxOnly => p is Platform.Linux
         PlatformSupport.MacAndWindows => p is Platform.MacOS || p is Platform.Windows
+        PlatformSupport.MacAndLinux => p is Platform.MacOS || p is Platform.Linux
     }
 }
 

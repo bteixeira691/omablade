@@ -77,6 +77,8 @@ test "Platform and PlatformSupport helpers resolve capabilities and modifier sym
     assert !PlatformSupport.LinuxOnly.supports(Platform.MacOS) && PlatformSupport.LinuxOnly.supports(Platform.Linux)
     assert PlatformSupport.MacAndWindows.supports(Platform.MacOS) && PlatformSupport.MacAndWindows.supports(Platform.Windows)
     assert !PlatformSupport.MacAndWindows.supports(Platform.Linux)
+    assert PlatformSupport.MacAndLinux.supports(Platform.MacOS) && PlatformSupport.MacAndLinux.supports(Platform.Linux)
+    assert !PlatformSupport.MacAndLinux.supports(Platform.Windows)
     assert Platform.MacOS.supports_bluetooth() && Platform.Windows.supports_bluetooth() && !Platform.Linux.supports_bluetooth()
     assert Platform.MacOS.supports_bluetooth_control() && !Platform.Windows.supports_bluetooth_control() && !Platform.Linux.supports_bluetooth_control()
 }
@@ -101,7 +103,7 @@ test "anti-macOS-leak detector catches substrings and standalone Mac/Dock words 
 
 test "Linux builtin commands, programs, and fallback toasts have zero macOS leaks while keeping working Linux actions" {
     let cmds = builtin_commands_for(Platform.Linux)
-    assert cmds.len() == 92
+    assert cmds.len() == 93
     assert !has_cmd_action(cmds, SystemAction.OpenBluetooth)
     for c in cmds {
         assert c.support.supports(Platform.Linux)
@@ -135,7 +137,7 @@ test "Linux builtin commands, programs, and fallback toasts have zero macOS leak
 
     for kept in [
         SystemAction.OpenClipboard, SystemAction.OpenPasteDeck, SystemAction.OpenEmoji, SystemAction.OpenGif,
-        SystemAction.OpenProcesses, SystemAction.OpenWeather, SystemAction.SearchFiles,
+        SystemAction.OpenProcesses, SystemAction.OpenWeather, SystemAction.SearchFiles, SystemAction.SearchScreenshots,
         SystemAction.OpenChat, SystemAction.PickColor, SystemAction.OpenWidgets,
         SystemAction.LockScreen, SystemAction.ReindexFiles, SystemAction.ReloadApps,
         SystemAction.ResetAllRanking, SystemAction.UnhideItems, SystemAction.OpenAudio,
@@ -208,7 +210,7 @@ test "Linux builtin commands, programs, and fallback toasts have zero macOS leak
 
 test "Linux Settings rows, sections, snapshot labels, and rendered text runs have zero macOS leaks" {
     let rows = settings_visible_rows_for("", Platform.Linux)
-    assert rows.len() == 48
+    assert rows.len() == 49
     for kept in [
         SettingRow.WindowGaps, SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.Accent, SettingRow.UiScale, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.Applications, SettingRow.Aliases, SettingRow.FallbackCommands,
         SettingRow.ClipboardHistory, SettingRow.ClipRetention,
@@ -222,7 +224,7 @@ test "Linux Settings rows, sections, snapshot labels, and rendered text runs hav
     }
     for hidden in [
         SettingRow.AppIcon, SettingRow.Glass, SettingRow.GlassKnobs, SettingRow.HotkeyToggleVisibility,
-        SettingRow.LoginItem, SettingRow.DockIcon, SettingRow.MenuBarIcon, SettingRow.SnippetsAutoExpand, SettingRow.ImportLauncher,
+        SettingRow.LoginItem, SettingRow.DockIcon, SettingRow.MenuBarIcon, SettingRow.ImportLauncher,
         SettingRow.ScreenShare, SettingRow.Accessibility, SettingRow.Camera, SettingRow.Calendar, SettingRow.Contacts, SettingRow.NowPlaying,
     ] {
         assert !has_setting_row(rows, hidden)
@@ -239,7 +241,7 @@ test "Linux Settings rows, sections, snapshot labels, and rendered text runs hav
     st.platform = Platform.Linux
     st.catalog.cmds = builtin_commands_for(Platform.Linux)
     let snap = settings_snapshot(st)
-    assert snap.rows.len() == 3 && snap.tabs.len() == 7
+    assert snap.rows.len() == 4 && snap.tabs.len() == 7
     assert !has_macos_leak(snap.summon_hotkey)
 
     for r in rows {
@@ -277,7 +279,7 @@ test "Linux Settings rows, sections, snapshot labels, and rendered text runs hav
             vs.icons.clear()
             vs.text.clear()
         }
-        assert tab_rows == 29
+        assert tab_rows == 30
         render_settings_page_view(mut vs, proof_settings_page("ignored-apps"), "", full, GlassConfig {})
         render_settings_page_view(mut vs, SettingsPage.Aliases { items: [AliasListItem { alias: "gt", key: "app:/opt/ghostty", title: "Ghostty", symbol: "terminal" }], sel: 0, scroll: 0.0 }, "", full, GlassConfig {})
         let alias_pop = ActionsMenuState { open: true, alias_ed: AliasEditorState { active: true, key: "app:/opt/ghostty", title: "Ghostty", symbol: "terminal", current: "gt", draft: "gt", cursor: 2 } }
@@ -474,7 +476,7 @@ test "Windows calendar commands and local contact settings" {
     assert has_setting_row(rows, SettingRow.Contacts)
     assert !has_setting_row(rows, SettingRow.NowPlaying)
     assert has_setting_row(rows, SettingRow.SnippetsAutoExpand)
-    assert SettingRow.SnippetsAutoExpand.support() == PlatformSupport.MacAndWindows
+    assert SettingRow.SnippetsAutoExpand.support() == PlatformSupport.All
     assert settings_visible_rows_for("auto-expand", p) == [SettingRow.SnippetsAutoExpand]
     assert has_setting_row(rows, SettingRow.MeetingNotifications)
     assert !has_setting_row(rows, SettingRow.ScriptsScanPath)

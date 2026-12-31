@@ -192,7 +192,7 @@ priv fn root_selected_running_app(st: LauncherState) -> Option<u64> {
     .None
 }
 
-/// Selected Root row and its `⌘⌫` action when it is a macOS screenshot or a quicklink.
+/// Selected Root row and its `⌘⌫` action when it is a screenshot or a quicklink.
 priv fn root_selected_delete_action(st: LauncherState) -> Option<(u64, RowActionKind)> {
     if st.mode is ViewMode.Root
         && !st.overlay.actions.open
@@ -201,7 +201,7 @@ priv fn root_selected_delete_action(st: LauncherState) -> Option<(u64, RowAction
         && (st.input.active_arg is .None)
         && st.selected < root_visible_count(st) {
         let r = st.rows[st.selected]
-        if (r.kind is DisplayRowKind.Entry) && r.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && st.platform.is_macos() {
+        if (r.kind is DisplayRowKind.Entry) && r.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && screenshots_supported(st.platform) {
             return .Some((st.selected, RowActionKind.MoveToTrash))
         }
         if r.kind is DisplayRowKind.Quicklink && !row_is_browser_search(r) {

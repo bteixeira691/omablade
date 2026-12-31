@@ -185,7 +185,7 @@ priv fn ui_emit_screenshots_view_toggle(st: LauncherState, vs: LauncherViewState
 priv fn ui_emit_screenshot_tiles(st: LauncherState, crisp_vp: ui.Rect, hover_row: Option<u64>, mut els: Vec<UiElement>) {
     let total = st.rows.len()
     if total == 0 {
-        let es = screenshots_empty_state(st.screenshots, st.query)
+        let es = screenshots_empty_state(st.screenshots, st.query, st.platform)
         els.push(UiElement { ref_id: "empty:screenshots", role: UiRole.EmptyState, label: es.headline, subtitle: es.message, rect: crisp_vp })
         return ()
     }

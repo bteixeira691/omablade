@@ -147,8 +147,10 @@ test "screenshots_build_rows merges name matches ahead of deduplicated Spotlight
 
 test "Search Screenshots command enters demo scope, filters text, reuses file actions, and pops cleanly" {
     assert cmd_slug(SystemAction.SearchScreenshots) == "cmd:search_screenshots"
-    assert cmd_support(SystemAction.SearchScreenshots) is PlatformSupport.MacOnly
-    assert !ss_test_has_action(builtin_commands_for(Platform.Linux), SystemAction.SearchScreenshots)
+    assert cmd_support(SystemAction.SearchScreenshots) is PlatformSupport.MacAndLinux
+    assert ss_test_has_action(builtin_commands_for(Platform.Linux), SystemAction.SearchScreenshots)
+    assert ss_test_has_action(builtin_commands_for(Platform.MacOS), SystemAction.SearchScreenshots)
+    assert !ss_test_has_action(builtin_commands_for(Platform.Windows), SystemAction.SearchScreenshots)
     provide { std.sys.Host } {
         provide { AppTest } {
             let host = HostHandle { raw: 0 }
