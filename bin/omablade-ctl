@@ -55,8 +55,10 @@ desktop_marker="X-Omablade-Managed=true"
 wgpu_dir="$HOME/.local/wgpu-native"
 wgpu_url="https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip"
 wgpu_sha="95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a"
+release_repo="bteixeira691/omablade"
 release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/releases/download}"
 release_base="${release_base%/}"
+release_workflow="$release_repo/.github/workflows/omablade-release.yml"
 sdk_cleanup=""
 release_cleanup=""
 prebuilt_bin_path=""
@@ -1035,7 +1037,7 @@ fetch_prebuilt_binary() {
     return 1
   fi
   local tool
-  for tool in curl tar sha256sum; do
+  for tool in curl tar sha256sum gh; do
     if ! command -v "$tool" >/dev/null 2>&1; then
       echo "warning: prebuilt install requires $tool" >&2
       return 1
@@ -1077,6 +1079,11 @@ fetch_prebuilt_binary() {
   actual="$(file_sha256 "$archive")"
   if ! sha256_valid "$actual" || [[ $actual != "$expected" ]]; then
     echo "warning: prebuilt checksum verification failed for $asset" >&2
+    cleanup_release
+    return 1
+  fi
+  if ! gh attestation verify "$archive" --repo "$release_repo" --signer-workflow "$release_workflow" --deny-self-hosted-runners >/dev/null 2>&1; then
+    echo "warning: prebuilt build provenance verification failed for $asset" >&2
     cleanup_release
     return 1
   fi
