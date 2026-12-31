@@ -40,6 +40,16 @@ jobs:
           version=$(tr -d '[:space:]' < VERSION)
           [ -n "$version" ] || { echo "::error::VERSION is empty"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Require Omablade release notes
+        env:
+          SWITCHBLADE_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          notes="changelog-omablade/$SWITCHBLADE_VERSION.md"
+          if [ ! -s "$notes" ]; then
+            echo "::error::Missing $notes; add the Omablade release summary before publishing."
+            exit 1
+          fi
       - name: Install native libraries, packaging tools, and wgpu-native
         run: |
           set -euo pipefail
@@ -140,12 +150,20 @@ jobs:
           asset="omablade-$version-linux-x64.tar.gz"
           dist="$RUNNER_TEMP/dist"
           sha="$dist/$asset.sha256"
+          notes="$RUNNER_TEMP/omablade-release-notes.md"
+          bash .github/release/release-notes.sh "$version" > "$notes"
+          {
+            cat "$notes"
+            printf '\n\n## Install\n\nDownload `%s`, verify its `.sha256`, then install it with `omablade-ctl install` or extract `omablade` into `~/.local/bin`.\n' "$asset"
+          } > "$notes.install"
+          mv "$notes.install" "$notes"
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "$dist/$asset" "$sha" --clobber
+            gh release edit "$tag" --repo "$GH_REPO" --notes-file "$notes"
           else
             gh release create "$tag" "$dist/$asset" "$sha" \
               --repo "$GH_REPO" \
               --target "$GITHUB_SHA" \
               --title "OmaBlade $version" \
-              --notes "Prebuilt Omablade Linux x86_64 release $version."
+              --notes-file "$notes"
           fi

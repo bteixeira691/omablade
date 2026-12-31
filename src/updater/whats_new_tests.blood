@@ -105,21 +105,29 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
     assert std.text.contains(win_md, "Async icons")
     assert !std.text.contains(win_md, "Empty battery")
 
-    // Embedded changelog data is sorted newest-first and keeps literal dollar signs intact.
+    // Embedded release notes are Omablade's own, sorted newest-first, and keep literal dollar signs.
     let real = embedded_changelog_entries()
-    assert real.len() > 0 && real.len() <= 8
-    for i: u64 in 1..real.len() {
-        assert whats_new_semver_cmp(real[i - 1].version, real[i].version) == .Some(1)
-    }
+    assert real.len() == 2
+    assert real[0].version == "0.1.1" && real[1].version == "0.1.0"
+    assert whats_new_semver_cmp(real[0].version, real[1].version) == .Some(1)
     let dollar_b: u8 = '$'
     let dollar = std.text.from_scalar(dollar_b.to_u32())
-    let want_xdg = "${dollar}XDG_CONFIG_HOME"
+    let want_state = "${dollar}HOME/.local/state/omablade"
     for e in real {
         assert release_is_valid_semver(e.version) && e.body.len() > 0
-        if e.version == "0.1.16" {
-            assert std.text.contains(e.body, want_xdg)
-        }
     }
+    assert std.text.contains(real[0].body, "In-launcher file preview")
+    assert std.text.contains(real[0].body, "Send Feedback targets Omablade")
+    assert std.text.contains(real[0].body, want_state)
+    assert !std.text.contains(real[0].body, "Signed Windows builds")
+}
+
+test "whats_new release links point at Omablade releases" {
+    let url = whats_new_release_url("0.1.1")
+    assert url == "https://github.com/bteixeira691/omablade/releases/tag/omablade-v0.1.1"
+    assert whats_new_release_url("0.1.0") == "https://github.com/bteixeira691/omablade/releases"
+    assert whats_new_release_url("0.1.2-dev.1") == "https://github.com/bteixeira691/omablade/releases"
+    assert !std.text.contains(url, "anomalyco/switchblade")
 }
 
 test "whats_new persistence: demo never writes, fresh install stays quiet, upgrade shows once until dismissed or opened" {

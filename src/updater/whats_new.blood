@@ -4,10 +4,10 @@ namespace switchblade
 
 priv const WHATS_NEW_STATE_FILE: str = "last-seen-version"
 priv const WHATS_NEW_NOTICE_URI_KEY: str = "notice:whats_new"
-priv const WHATS_NEW_RELEASES_URL: str = "https://github.com/anomalyco/switchblade/releases"
+priv const WHATS_NEW_RELEASES_URL: str = "https://github.com/bteixeira691/omablade/releases"
 priv const WHATS_NEW_SYMBOL: str = "doc.text"
 
-/// One offline release note compiled from `changelog/<version>.md`.
+/// One offline release note compiled from `changelog-omablade/<version>.md`.
 pub struct ChangelogEntry {
     pub version: str
     pub date: str
@@ -235,7 +235,7 @@ priv fn whats_new_build_markdown(entries: Vec<ChangelogEntry>, from_ver: str, cu
 /// GitHub Releases URL for `version` (specific tag for shipped stable releases, index otherwise).
 priv fn whats_new_release_url(version: str) -> str {
     if release_is_valid_semver(version) && (find_byte_at(version, '-', 0) is .None) && version != "0.1.0" {
-        "$WHATS_NEW_RELEASES_URL/tag/v$version"
+        "$WHATS_NEW_RELEASES_URL/tag/omablade-v$version"
     } else {
         WHATS_NEW_RELEASES_URL
     }
