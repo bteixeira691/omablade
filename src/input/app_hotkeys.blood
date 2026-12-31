@@ -268,6 +268,7 @@ priv fn app_resume_hotkeys_after_recorder(mut st: LauncherState, host: HostHandl
 /// Close whichever card shows.
 priv fn app_close_card(mut st: LauncherState) {
     if st.overlay.card is PanelCard.OpenWith { .. } { OpenWithState.close(mut st.overlay.open_with) }
+    if st.overlay.card is PanelCard.FilePreview { st.overlay.file_preview = FilePreviewState {} }
     st.overlay.card = PanelCard.None
     st.dirty = true
 }
@@ -753,6 +754,7 @@ priv fn app_handle_card_key(mut st: LauncherState, mut vs: LauncherViewState, ho
             }
         }
         PanelCard.OpenWith { .. } => app_open_with_key(mut st, host, key, mods, now_ns)
+        PanelCard.FilePreview => app_file_preview_key(mut st, host, key, mods, now_ns)
     }
 }
 

@@ -548,6 +548,8 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         }
         if options.proof_card == "open-with" {
             app_open_with_path(mut st, "/tmp/demo/main.blood", "main.blood", 0)
+        } else if options.proof_card == "file-preview" {
+            st.overlay.file_preview = file_preview_demo_state("/demo/src/main.blood", "main.blood")
         } else if options.proof_card.starts_with("uninstall") {
             app_enter_mode(mut st, mut vs, host, ViewMode.Uninstall)
             st.live.uninstall = uninstall_proof(options.proof_card)

@@ -169,8 +169,50 @@ priv fn view_emit_open_with_card(mut vs: LauncherViewState, r: ui.Rect, ow: Open
     view_emit_card_hints(mut vs, r.bottom() - 32.0, ["↑↓", "↵", "⎋"], ["Select", "Open", "Close"], clip)
 }
 
+/// File preview card: filename, path and metadata header, then a text/image well and footer hints.
+priv fn view_emit_file_preview_card(mut vs: LauncherViewState, r: ui.Rect, p: FilePreviewState, clip: ui.Rect) needs { TextMeasure } {
+    view_emit_card_frame(mut vs, r, clip)
+    let symbol = match p.kind {
+        FilePreviewKind.Image => "photo"
+        FilePreviewKind.Text => "doc.text"
+        FilePreviewKind.Archive => "archivebox"
+        FilePreviewKind.Media => "play.rectangle"
+        FilePreviewKind.Pdf => "doc.richtext"
+        FilePreviewKind.Document => "doc"
+        FilePreviewKind.Executable => "gearshape"
+        FilePreviewKind.Other => "doc"
+    }
+    view_emit_icon(mut vs, ui.Rect { x: r.x + 18.0, y: r.y + 16.0, w: 26.0, h: 26.0 }, clip, symbol, ICON_SF_SYMBOL | RUN_OV, 1, 18.0, IconTint.Role { ink: Ink.Title, state: State.Rest })
+    let meta = view_fit_text(file_preview_meta_label(p), r.w - 136.0, TYPE_MICRO, 1)
+    let meta_w = view_text_w(meta, TYPE_MICRO, 1)
+    let title_w = std.num.max(r.w - 96.0 - meta_w, 60.0)
+    view_ink_text(mut vs, ui.Rect { x: r.x + 52.0, y: r.y + 13.0, w: title_w, h: 22.0 }, clip, view_fit_text(p.title, title_w, TYPE_HEADLINE, 2), TYPE_HEADLINE, 2, 0 | RUN_OV, Ink.Title, State.Rest)
+    view_ink_text(mut vs, ui.Rect { x: r.right() - 18.0 - meta_w - 4.0, y: r.y + 18.0, w: meta_w + 4.0, h: 18.0 }, clip, meta, TYPE_MICRO, 1, 0 | RUN_OV, Ink.Faint, State.Rest)
+    view_ink_text(mut vs, ui.Rect { x: r.x + 52.0, y: r.y + 38.0, w: r.w - 70.0, h: 18.0 }, clip, view_fit_text(p.path, r.w - 70.0, TYPE_UI, 0), TYPE_UI, 0, 0 | RUN_OV, Ink.Quiet, State.Rest)
+
+    let body = file_preview_body_rect(r)
+    view_card_well(mut vs, body, clip)
+    let inner = body.inset_xy(12.0, 8.0)
+    if p.kind is FilePreviewKind.Image && !p.is_dir {
+        view_emit_icon(mut vs, ui.Rect { x: body.x + (body.w - 34.0) * 0.5, y: body.y + (body.h - 34.0) * 0.5, w: 34.0, h: 34.0 }, clip, "photo", ICON_SF_SYMBOL | RUN_OV, 1, 24.0, IconTint.Role { ink: Ink.Faint, state: State.Rest })
+        view_emit_icon(mut vs, body.inset(10.0), clip, p.path, ICON_IMAGE_FILE | RUN_OV, 0, 0.0, IconTint.Native)
+    } else if p.lines.len() > 0 {
+        let total = p.lines.len()
+        for i: u64 in 0..FILE_PREVIEW_VISIBLE_LINES {
+            let li = p.scroll + i
+            if li >= total { break () }
+            let y = inner.y + i.to_f32() * FILE_PREVIEW_LINE_H
+            view_ink_text(mut vs, ui.Rect { x: inner.x, y, w: inner.w, h: FILE_PREVIEW_LINE_H }, clip, view_fit_text(p.lines[li], inner.w, TYPE_UI, 4), TYPE_UI, 4, 0 | RUN_OV, Ink.Text, State.Rest)
+        }
+    } else {
+        let msg = if p.note.len() > 0 { p.note.clone() } else if p.is_dir { "Folder".clone() } else { "Empty file".clone() }
+        view_ink_text(mut vs, ui.Rect { x: inner.x + 4.0, y: inner.y + 6.0, w: inner.w - 8.0, h: 20.0 }, clip, msg, TYPE_BODY, 1, 1 | RUN_OV, Ink.Quiet, State.Rest)
+    }
+    view_emit_card_hints(mut vs, r.bottom() - 30.0, ["↵", "↑↓", "⎋"], ["Open", "Scroll", "Back"], clip)
+}
+
 /// The card `card` names over everything else in the frame.
-priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_with: OpenWithState, full_clip: ui.Rect) needs { TextMeasure } {
+priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_with: OpenWithState, file_preview: FilePreviewState, full_clip: ui.Rect) needs { TextMeasure } {
     let r = panel_card_rect(card)
     match card {
         PanelCard.None => ()
@@ -196,5 +238,6 @@ priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_wi
             let _ = view_emit_mini_keycaps(mut vs, lx + lw + 6.0 + cap_w, br.y + (br.h - 18.0) * 0.5, "↵", full_clip, LAYER_OV, false)
         }
         PanelCard.OpenWith { shown } => view_emit_open_with_card(mut vs, r, open_with, shown, full_clip)
+        PanelCard.FilePreview => view_emit_file_preview_card(mut vs, r, file_preview, full_clip)
     }
 }

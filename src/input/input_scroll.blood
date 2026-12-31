@@ -4,6 +4,10 @@ namespace switchblade
 /// The selection pill draws on its row, so it stays locked to it; every event re-shows the scrollbar.
 /// A running pin glide lands at once, so it never fights the finger.
 priv fn app_handle_scroll(mut st: LauncherState, mut vs: LauncherViewState, dy: f32, now_ns: u64) {
+    if st.visible && st.overlay.card is PanelCard.FilePreview {
+        let _ = app_file_preview_handle_scroll(mut st, dy)
+        return ()
+    }
     if st.visible && st.overlay.actions.open && !st.overlay.actions.recording() && !alias_editor_open(st) && st.overlay.card is PanelCard.None {
         let n = st.overlay.actions.filtered.len()
         if n > POP_MAX_ROWS {

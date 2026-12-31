@@ -110,6 +110,8 @@ pub struct OverlayState {
     pub card: PanelCard = PanelCard.None
     /// The Files `Open In…` picker behind `PanelCard.OpenWith`.
     pub open_with: OpenWithState = OpenWithState {}
+    /// The file behind `PanelCard.FilePreview`.
+    pub file_preview: FilePreviewState = FilePreviewState {}
     pub ql_editor: QuicklinkEditorState = QuicklinkEditorState.new()
     /// The full-panel combo editor over the Emoji grid (⌘K › Save Emoji Combo…, Rename Combo…).
     pub combo_ed: EmojiComboEditorState = EmojiComboEditorState {}

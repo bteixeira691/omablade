@@ -222,6 +222,7 @@ priv fn ui_card_slug(card: PanelCard) -> str {
         PanelCard.None => ""
         PanelCard.AxPrimer { .. } => "ax_primer"
         PanelCard.OpenWith { .. } => "open_with"
+        PanelCard.FilePreview => "file_preview"
     }
 }
 
@@ -410,6 +411,11 @@ priv fn ui_emit_overlays(st: LauncherState, vs: LauncherViewState, mut els: Vec<
             els.push(UiElement { ref_id: "card:primary", parent_ref: "card:ax_primer", role: UiRole.Button, label: "Open Settings", shortcut: "Enter", rect: ax_primer_btn_rect(), layer: 2 })
         }
         PanelCard.OpenWith { shown } => ui_emit_open_with(mut els, st.overlay.open_with, shown, panel_card_rect(st.overlay.card))
+        PanelCard.FilePreview => {
+            let p = st.overlay.file_preview
+            let label = if p.title.len() > 0 { p.title.clone() } else { "File Preview" }
+            els.push(UiElement { ref_id: "card:file_preview", role: UiRole.ModalCard, label, subtitle: p.path.clone(), rect: panel_card_rect(st.overlay.card), layer: 2 })
+        }
     }
 }
 
