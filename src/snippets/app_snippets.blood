@@ -85,6 +85,7 @@ priv fn app_snippet_global_ctx(mut st: LauncherState, host: HostHandle, read_cli
 
 priv fn app_toggle_snippets_auto_expand(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { AppServices } {
     let next = !snippet_auto_expand_enabled(st.platform, st.overrides)
+    let prev = st.overrides.clone()
     if st.platform.is_windows() {
         st.overrides.snippets_auto_expand_windows = next
         st.overrides.snippets_auto_expand_windows_set = true
@@ -92,19 +93,28 @@ priv fn app_toggle_snippets_auto_expand(mut st: LauncherState, host: HostHandle,
         st.overrides.snippets_auto_expand = next
         st.overrides.snippets_auto_expand_set = true
     }
-    app_sync_snippet_expander(st, host)
+    if !app_sync_snippet_expander(st, host) {
+        // Linux needs read access to /dev/input and a paste injector (wtype or ydotool).
+        // Keep the switch off instead of claiming an expansion listener that did not start.
+        st.overrides.snippets_auto_expand = prev.snippets_auto_expand
+        st.overrides.snippets_auto_expand_set = prev.snippets_auto_expand_set
+        st.overrides.snippets_auto_expand_windows = prev.snippets_auto_expand_windows
+        st.overrides.snippets_auto_expand_windows_set = prev.snippets_auto_expand_windows_set
+        app_commit_override_toggle(mut st, host, false, "", "Snippet auto-expand needs input access (add your user to the input group)", now_ns)
+        return ()
+    }
     app_commit_override_toggle(mut st, host, next, "Snippet auto-expand on", "Snippet auto-expand off", now_ns)
 }
 
-/// Sync global snippet auto-expansion rules (`""` pauses and tears down the mac tap or Windows
-/// UI Automation listeners). Windows is opt-in through `snippet_auto_expand_enabled`.
-priv fn app_sync_snippet_expander(st: LauncherState, host: HostHandle) needs { Input } {
-    if st.platform.is_macos() || st.platform.is_windows() {
-        let enabled = snippet_auto_expand_enabled(st.platform, st.overrides)
-            && (!st.platform.is_macos() || !st.is_live() || st.panel.ax_trusted)
-        let tsv = if enabled { snippet_encode_expander_tsv(st.catalog.snippets) } else { "" }
-        let _ = host_snippets_sync(host, tsv)
-    }
+/// Sync global snippet auto-expansion rules (`""` pauses and tears down the listener). Linux is
+/// opt-in through `snippet_auto_expand_enabled` and fails closed when input/paste access is missing.
+priv fn app_sync_snippet_expander(st: LauncherState, host: HostHandle) -> bool needs { Input } {
+    if !(st.platform.is_macos() || st.platform.is_windows() || st.platform.is_linux()) { return true }
+    let enabled = snippet_auto_expand_enabled(st.platform, st.overrides)
+        && (!st.platform.is_macos() || !st.is_live() || st.panel.ax_trusted)
+    let tsv = if enabled { snippet_encode_expander_tsv(st.catalog.snippets) } else { "" }
+    let ok = host_snippets_sync(host, tsv)
+    ok || !st.is_live() || host.raw == 0
 }
 
 /// Expand a pending global snippet payload, reading the clipboard only when the template parses a
@@ -114,7 +124,7 @@ priv fn app_expand_pending_snippet(mut st: LauncherState, host: HostHandle, payl
     snippet_pending_expand(payload, ctx)
 }
 
-/// Drain one pending global snippet candidate (macOS tap or Windows UIA; Linux stubs return 0),
+/// Drain one pending global snippet candidate (macOS tap, Windows UIA, or Linux evdev),
 /// expand it through the shared Blood formatter, and apply it back. The native host re-checks focus
 /// and target safety guards before replacing anything.
 priv fn app_poll_snippet_candidate(mut st: LauncherState, host: HostHandle) needs { AppServices, std.sys.Clock } {

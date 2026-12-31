@@ -509,18 +509,18 @@ test "Linux Settings keyboard navigation and clicks stay within the active tab's
             st.platform = Platform.Linux
             st.catalog.cmds = builtin_commands_for(Platform.Linux)
             let rows = settings_visible_rows_for("", Platform.Linux)
-            assert rows.len() == 48 && settings_state_rows(st).len() == 3
-            assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.GroupWindowManagement)
+            assert rows.len() == 49 && settings_state_rows(st).len() == 4
+            assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.SnippetsAutoExpand)
 
             for _: u64 in 0..rows.len() {
                 app_handle_key(mut st, mut vs, host, KEY_DOWN, 0, 100)
             }
-            assert st.selected == 2
+            assert st.selected == 3
             assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.GroupMore)
 
             app_handle_key(mut st, mut vs, host, KEY_HOME, 0, 150)
             assert st.selected == 0
-            assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.GroupWindowManagement)
+            assert settings_selected_row(st) == Option<SettingRow>.Some(SettingRow.SnippetsAutoExpand)
 
             let _ = tabs_snapshot(mut vs, st)
             let clip_tab = vs.settings_tabs[4].hit

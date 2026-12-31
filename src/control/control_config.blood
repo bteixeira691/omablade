@@ -136,7 +136,7 @@ priv const CONFIG_SPECS: [ConfigSpec; 54] = [
     ConfigSpec { id: ConfigKey.HyperkeyQuickPress, key: "hyperkey.quick_press", kind: ConfigType.Enum, store: ConfigStoreKind.Overrides, platform: "macos,windows", desc: "Action when the Hyper key is tapped alone (summon is macOS-only)." },
     ConfigSpec { id: ConfigKey.HotkeyToggleVisibility, key: "hotkey_toggle_visibility", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "macos", desc: "Hide the frontmost app when pressing its global hotkey again." },
 
-    ConfigSpec { id: ConfigKey.SnippetsAutoExpand, key: "snippets.auto_expand", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "macos,windows", desc: "Expand snippet keywords automatically while typing." },
+    ConfigSpec { id: ConfigKey.SnippetsAutoExpand, key: "snippets.auto_expand", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "", desc: "Expand snippet keywords automatically while typing (Linux needs input-device access and wtype or ydotool)." },
     ConfigSpec { id: ConfigKey.ScriptsScanPath, key: "scripts.scan_path", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "linux", desc: "Index executables on PATH as Script Commands on Linux (scripts in ~/.config/switchblade/scripts always load)." },
 
     ConfigSpec { id: ConfigKey.ClipEnabled, key: "clipboard.enabled", kind: ConfigType.Bool, store: ConfigStoreKind.Overrides, platform: "", desc: "Record new copies into Clipboard History." },

@@ -196,7 +196,7 @@ priv fn snippet_push_record(mut buf: std.bytes.Bytes, s: Snippet) {
     tsv_push_escaped(mut buf, s.content)
 }
 
-/// Windows global auto-expansion is opt-in; macOS keeps its historical on-by-default setting.
+/// Linux and Windows global auto-expansion are opt-in; macOS keeps its historical on-by-default setting.
 @budget(max_heap_allocs: 0)
 priv fn snippet_auto_expand_default(platform: Platform) -> bool {
     platform.is_macos()
@@ -216,7 +216,7 @@ priv fn snippet_auto_expand_enabled(platform: Platform, overrides: OverrideStore
     }
 }
 
-/// Encode active auto-expanding snippets as `keyword\ttemplate\n` TSV for the mac and Windows hosts
+/// Encode active auto-expanding snippets as `keyword\ttemplate\n` TSV for native hosts
 /// (escaping `\\`, `\t`, `\n`, `\r`, and skipping empty templates or keywords shorter than 2 bytes).
 priv fn snippet_encode_expander_tsv(store: SnippetStore) -> str {
     let buf = std.bytes.Bytes.with_capacity(store.items.len() * 64)
