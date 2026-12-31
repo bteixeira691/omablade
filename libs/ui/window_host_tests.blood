@@ -2,7 +2,7 @@
 /// C ABI layout, multi-window isolation, HUD panel flags & stacking levels, display queries,
 /// capability-gated short-circuiting, live cross-platform FFI dispatch, synchronous live-resize
 /// callbacks + re-entrancy guard, SurfaceMode min_w_pt/min_h_pt/scale_1x, zero-PNG BGRA8
-/// read_pixels + HostText TextSystem, and 48-symbol parity
+/// read_pixels + HostText TextSystem, and 49-symbol parity
 /// across `libs/ui/ui_host_abi.h`, `libs/ui/mac/{ui_abi.h,shell_mac.m}`, and `libs/gui2/linux`.
 namespace ui.window_host_tests
 
@@ -78,6 +78,7 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         "blood_ui_poll_live",
         "blood_ui_present_frame",
         "blood_ui_font",
+        "blood_ui_set_font_family",
         "blood_ui_measure_text",
         "blood_ui_font_metrics",
         "blood_ui_image",
@@ -579,9 +580,9 @@ test "SurfaceMode unified_toolbar and min_w_pt/min_h_pt defaults, headless live-
     }
 }
 
-test "all 48 WindowHost symbols are declared once for the Mac and gui2 Linux adapters" {
+test "all 49 WindowHost symbols are declared once for the Mac and gui2 Linux adapters" {
     let syms = all_blood_ui_syms()
-    assert syms.len() == 48u64
+    assert syms.len() == 49u64
     provide { std.sys.FsSys, std.sys.SystemFs } {
         let pkg: str = std.sys.Fs.read_text("libs/ui/package.blood")?
         let wh: str = std.sys.Fs.read_text("libs/ui/host_abi.blood")?
