@@ -117,7 +117,7 @@ priv fn feedback_issue_url(version: str, channel: str, platform: Platform) -> st
         Platform.Windows => "Windows"
         Platform.Linux => "Linux"
     }
-    "https://github.com/anomalyco/switchblade/issues/new?labels=feedback&body=Switchblade%20${version}%20(${channel},%20${plat})%0A%0A"
+    "https://github.com/bteixeira691/omablade/issues/new?labels=feedback&body=Omablade%20${version}%20(${channel},%20${plat})%0A%0A"
 }
 
 priv fn app_step_window_gaps(mut st: LauncherState, host: HostHandle, forward: bool, now_ns: u64) needs { AppServices } {
