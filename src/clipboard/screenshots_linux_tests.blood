@@ -1,0 +1,245 @@
+/// Focused Linux Search Screenshots tests: TSV shape/parser, OCR/remote matching, scope lifecycle,
+/// and the standalone Linux discovery/cache/cancellation harness.
+namespace switchblade
+
+priv layer LinuxScreenshotLookup(payload_path: str, log_path: str): Lookup needs { std.sys.Fs } {
+    fn dict_lookup(query: str) -> str { let _ = query; "" }
+    fn dict_request(host: HostHandle, query: str) -> bool { let _ = host; let _ = query; false }
+    fn dict_read(host: HostHandle) -> str { let _ = host; "" }
+    fn emoji_semantic_init(host: HostHandle, tsv: str) -> bool { let _ = host; let _ = tsv; false }
+    fn emoji_semantic_query(host: HostHandle, query: str) -> str { let _ = host; let _ = query; "" }
+    fn ocr_image(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }
+    fn ocr_worker(path: str, join_newline: bool) -> u8 { let _ = path; let _ = join_newline; 1 }
+    fn ocr_drain(host: HostHandle) -> Vec<str> { let _ = host; [] }
+    fn screen_ocr(host: HostHandle) -> bool { let _ = host; false }
+    fn screen_ocr_read(host: HostHandle) -> str { let _ = host; "" }
+    fn screen_capture(host: HostHandle, mode: u64, home: str) -> bool { let _ = host; let _ = mode; let _ = home; false }
+    fn screen_capture_read(host: HostHandle) -> str { let _ = host; "" }
+    fn screenshots_search(host: HostHandle, seq: u64, query: str) -> bool {
+        let _ = host
+        let prev = std.sys.Fs.read_text(log_path) ?? ""
+        let _ = std.sys.Fs.write(log_path, std.bytes.of_str("${prev}${seq}\t${query}\n")) ?? ()
+        true
+    }
+    fn screenshots_read(host: HostHandle) -> str {
+        let _ = host
+        let raw = std.sys.Fs.read_text(payload_path) ?? ""
+        let _ = std.sys.Fs.write(payload_path, std.bytes.of_str("")) ?? ()
+        raw
+    }
+}
+
+priv fn ss_lin_set(path: str, text: str) needs { std.sys.Fs } {
+    let _ = std.sys.Fs.write(path, std.bytes.of_str(text)) ?? ()
+}
+
+priv fn ss_lin_get(path: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) ?? ""
+}
+
+priv fn ss_lin_cancel_count(log: str) -> u64 {
+    let n: u64 = 0
+    for line in std.text.split(log, "\n") {
+        if line == "0\t" { n = n + 1 }
+    }
+    n
+}
+
+test "Linux screenshot TSV shape parses metadata, drops hidden/non-image/traversal rows, dedupes, and sorts newest first" {
+    let raw = std.text.join([
+        "OK\t9\trecent\t9",
+        "R\t1700000100\t800\t600\t512\tScreenshot old.png\t/home/alex/Desktop/Screenshot old.png",
+        "R\t1700000300\t1920\t1080\t2048\tScreenshot new.webp\t/home/alex/Pictures/Screenshots/Screenshot new.webp",
+        "R\t1700000200\t2560\t1440\t4096\tScreenshot mid.heic\t/home/alex/Pictures/Screenshots/Screenshot mid.heic",
+        "R\t1700000200\t640\t480\t256\tScreenshot dup.webp\t/home/alex/Pictures/Screenshots/Screenshot new.webp",
+        "R\t1700000400\t640\t480\t256\t.hidden.png\t/home/alex/Desktop/.hidden.png",
+        "R\t1700000400\t640\t480\t256\tnotes.txt\t/home/alex/Desktop/notes.txt",
+        "R\t1700000400\t640\t480\t256\tevil.png\t/home/alex/../evil.png",
+        "R\t1700000400\t640\t480\t256\told.png\t/home/alex/.Trash/old.png",
+        "R\t1700000400\t640\t480\t256\trelative.png\trelative/relative.png",
+    ], "\n")
+    match screenshots_parse_tsv(raw) {
+        ScreenshotParseResult.Ready { resp } => {
+            assert resp.seq == 9 && (resp.kind is ScreenshotResponseKind.Recent)
+            assert resp.items.len() == 3
+            assert resp.items[0].name == "Screenshot new.webp" && resp.items[0].width == 1920 && resp.items[0].height == 1080 && resp.items[0].size_bytes == 2048
+            assert resp.items[1].name == "Screenshot mid.heic" && resp.items[1].width == 2560 && resp.items[1].height == 1440
+            assert resp.items[2].name == "Screenshot old.png" && resp.items[2].width == 800 && resp.items[2].height == 600
+            assert resp.items[0].path == "/home/alex/Pictures/Screenshots/Screenshot new.webp"
+        }
+        _ => assert false
+    }
+}
+
+test "Linux Search Screenshots enters live scope, filters filenames instantly, merges OCR text matches, rejects stale seq, degrades without OCR, and cancels on leave/hide" {
+    provide { std.sys.Host } {
+        let td = std.r#test.TempDir.with_prefix("sb-ss-linux-")?
+        let payload = "${td.path()}/payload.tsv"
+        let log = "${td.path()}/calls.log"
+        ss_lin_set(payload, "")
+        ss_lin_set(log, "")
+        provide { AppTest } { provide { LinuxScreenshotLookup(payload.clone(), log.clone()) } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            st.visible = true
+            st.home = td.path().clone()
+            assert cmd_support(SystemAction.SearchScreenshots).supports(Platform.Linux)
+
+            app_run_system_action(mut st, mut vs, host, SystemAction.SearchScreenshots, 1_000)
+            assert screenshots_is_active(st) && st.screenshots.in_flight && st.screenshots.recent.len() == 0
+            assert ss_lin_get(log).contains("1\t\n")
+
+            // Recent discovery response renders Linux screenshot rows newest-first.
+            ss_lin_set(payload, std.text.join([
+                "OK\t1\trecent\t3",
+                "R\t1700000300\t1920\t1080\t2048\tScreenshot from 2026-12-31 10-00-00.png\t/home/alex/Pictures/Screenshots/Screenshot from 2026-12-31 10-00-00.png",
+                "R\t1700000200\t1280\t720\t1024\tScreenshot report.png\t/home/alex/Desktop/Screenshot report.png",
+                "R\t1700000100\t800\t600\t512\tScreenshot invoice.png\t/home/alex/Desktop/Screenshot invoice.png",
+            ], "\n"))
+            app_screenshots_tick(mut st, host, 1700000360, 2_000)
+            assert !st.screenshots.in_flight && st.screenshots.loaded_recent && st.rows.len() == 3
+            assert st.rows[0].title == "Screenshot from 2026-12-31 10-00-00.png"
+            assert st.rows[0].subtitle == "/home/alex/Pictures/Screenshots · 1m ago · 1920×1080"
+
+            // Filename filtering is instant from the loaded recent list while OCR is debounced.
+            app_set_query_plain(mut st, "invoice")
+            app_rebuild_screenshot_rows(mut st, host, 1700000300, 3_000_000_000)
+            assert st.rows.len() == 1 && st.rows[0].title == "Screenshot invoice.png" && st.rows[0].kind_label == "Screenshot"
+            assert st.screenshots.due_ns > 0 && st.screenshots.remote.len() == 0
+            app_screenshots_tick(mut st, host, 1700000300, st.screenshots.due_ns)
+            assert st.screenshots.in_flight && st.screenshots.remote_query == "invoice"
+            assert ss_lin_get(log).contains("2\tinvoice\n")
+
+            // Host OCR search returns an OCR-only match; merged rows keep the filename match first.
+            ss_lin_set(payload, std.text.join([
+                "OK\t2\tsearch\t2",
+                "R\t1700000300\t1920\t1080\t2048\tScreenshot from 2026-12-31 10-00-00.png\t/home/alex/Pictures/Screenshots/Screenshot from 2026-12-31 10-00-00.png",
+                "R\t1700000100\t800\t600\t512\tScreenshot invoice.png\t/home/alex/Desktop/Screenshot invoice.png",
+            ], "\n"))
+            app_screenshots_tick(mut st, host, 1700000300, st.screenshots.due_ns + 1)
+            assert !st.screenshots.in_flight && st.rows.len() == 2
+            assert st.rows[0].title == "Screenshot invoice.png" && st.rows[0].kind_label == "Screenshot"
+            assert st.rows[1].title == "Screenshot from 2026-12-31 10-00-00.png" && st.rows[1].kind_label == "Text match"
+            assert st.rows[1].uri_key == ""
+
+            // A stale response sequence is ignored while the current query stays in flight.
+            app_set_query_plain(mut st, "zebra")
+            app_rebuild_screenshot_rows(mut st, host, 1700000300, 4_000_000_000)
+            assert st.rows.len() == 0
+            app_screenshots_tick(mut st, host, 1700000300, st.screenshots.due_ns)
+            ss_lin_set(payload, std.text.join([
+                "OK\t2\tsearch\t1",
+                "R\t1700000100\t800\t600\t512\tScreenshot invoice.png\t/home/alex/Desktop/Screenshot invoice.png",
+            ], "\n"))
+            app_screenshots_tick(mut st, host, 1700000300, 4_000_000_000 + SCREENSHOTS_DEBOUNCE_NS + 1)
+            assert st.screenshots.in_flight && st.screenshots.remote.len() == 0 && st.rows.len() == 0
+            ss_lin_set(payload, std.text.join([
+                "OK\t3\tsearch\t1",
+                "R\t1700000250\t1440\t900\t999\tScreenshot alpha.png\t/home/alex/Desktop/Screenshot alpha.png",
+            ], "\n"))
+            app_screenshots_tick(mut st, host, 1700000300, 4_000_000_000 + SCREENSHOTS_DEBOUNCE_NS + 2)
+            assert !st.screenshots.in_flight && st.rows.len() == 1
+            assert st.rows[0].title == "Screenshot alpha.png" && st.rows[0].kind_label == "Text match"
+
+            // Missing OCR (empty search result) still leaves filename filtering usable and honest copy.
+            app_set_query_plain(mut st, "invoice")
+            app_rebuild_screenshot_rows(mut st, host, 1700000300, 5_000_000_000)
+            assert st.rows.len() == 1
+            app_screenshots_tick(mut st, host, 1700000300, st.screenshots.due_ns)
+            ss_lin_set(payload, "OK\t4\tsearch\t0\n")
+            app_screenshots_tick(mut st, host, 1700000300, 5_000_000_000 + SCREENSHOTS_DEBOUNCE_NS + 1)
+            assert !st.screenshots.in_flight && st.screenshots.remote.len() == 0
+            assert st.rows.len() == 1 && st.rows[0].title == "Screenshot invoice.png"
+            app_set_query_plain(mut st, "radiation")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() == 0
+            let es = screenshots_empty_state(st.screenshots, st.query, Platform.Linux)
+            assert !es.headline.contains("Spotlight") && !es.message.contains("Spotlight")
+
+            // Esc/Back leaves the scope and cancels any pending host query with seq 0.
+            assert app_pop_root_pill(mut st, mut vs, host)
+            assert !screenshots_is_active(st) && !st.screenshots.active && st.screenshots.remote.len() == 0
+            assert ss_lin_cancel_count(ss_lin_get(log)) == 1
+
+            // Re-enter, start new work, then hide: hiding also cancels cleanly.
+            app_run_system_action(mut st, mut vs, host, SystemAction.SearchScreenshots, 6_000)
+            assert screenshots_is_active(st) && st.screenshots.in_flight
+            assert ss_lin_get(log).contains("5\t\n")
+            app_hide(mut st, host)
+            assert !st.visible && !screenshots_is_active(st) && st.scope is SearchScope.Root
+            assert ss_lin_cancel_count(ss_lin_get(log)) == 2
+        } }
+        std.r#test.TempDir.close(move td)?
+    }
+}
+
+test "Linux Search Screenshots demo fixtures, actions, trash, and grid toggle work without a host" {
+    provide { std.sys.Host, AppTest } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+        let st = test_launcher(ViewMode.Root, true)
+        st.platform = Platform.Linux
+        st.visible = true
+        app_run_system_action(mut st, mut vs, host, SystemAction.SearchScreenshots, 1_000)
+        assert screenshots_is_active(st) && st.rows.len() == 4 && !st.screenshots.in_flight
+        let first_path = st.rows[0].copy_text.clone()
+        let acts = build_actions_for_row(st.rows[0], st.idx, st.catalog.usage, st.overrides, "", 1_797_400_000, Platform.Linux)
+        assert acts.len() == 9 && (acts[8].kind is RowActionKind.MoveToTrash) && acts[8].title == "Move to Trash"
+        app_set_query_plain(mut st, "502")
+        app_refresh_results(mut st, mut vs, host)
+        assert st.rows.len() == 1 && st.rows[0].kind_label == "Text match"
+        app_set_query_plain(mut st, "")
+        app_refresh_results(mut st, mut vs, host)
+        app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.MoveToTrash, 2_000)
+        assert st.rows.len() == 3 && screenshots_is_active(st)
+        assert !st.rows.any(|r: DisplayRow| -> bool { r.copy_text == first_path })
+        app_handle_key(mut st, mut vs, host, 'g', MOD_CMD, 3_000)
+        assert screenshots_is_grid(st)
+        assert app_pop_root_pill(mut st, mut vs, host)
+        assert !screenshots_is_active(st)
+    }
+}
+
+test "Linux screenshot host harness passes discovery, metadata, OCR cache, permissions, and cancellation checks" {
+    provide { std.sys.Host } {
+        let src: str = std.sys.Fs.read_text("tests/screenshots_linux_test.c")?
+        for needle in [
+            "test_discovery_and_shape",
+            "test_ocr_cache_and_invalidation",
+            "test_cancellation",
+            "0600",
+            "Quarterly report ready",
+            "Screenshot slow-cancel.png",
+            "Missing tesseract",
+        ] {
+            assert src.contains(needle)
+        }
+        if Platform.detect().is_linux() {
+            let pid = std.sys.Process.pid()
+            let bin_path = "/tmp/switchblade_screenshots_linux_test_${pid}.bin"
+            let ccmd = std.sys.command("clang")
+            for a: str in [
+                "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-Ilibs/gui2/linux", "-Ilibs/ui/mac", "-Ilibs/switchblade_host/mac",
+                "tests/screenshots_linux_test.c", "-lpthread", "-o", bin_path.clone(),
+            ] {
+                std.sys.arg(mut ccmd, a)
+            }
+            let cout = std.sys.Process.run_status(ccmd)?
+            if !(cout.status is std.sys.Exit.Code { code: 0 }) {
+                let rm_fail = std.sys.command("rm")
+                for a: str in ["-f", bin_path.clone()] { std.sys.arg(mut rm_fail, a) }
+                let _ = std.sys.Process.run_status(rm_fail)?
+                assert false
+            }
+            let rcmd = std.sys.command(bin_path)
+            let rout = std.sys.Process.run_status(rcmd)?
+            let rm_cmd = std.sys.command("rm")
+            for a: str in ["-f", bin_path] { std.sys.arg(mut rm_cmd, a) }
+            let _ = std.sys.Process.run_status(rm_cmd)?
+            assert rout.status is std.sys.Exit.Code { code: 0 }
+        }
+    }
+}

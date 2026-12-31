@@ -1,5 +1,10 @@
-/// Pure domain state, wire parsing, formatting, and filtering for macOS Search Screenshots.
+// Pure domain state, wire parsing, formatting, and filtering for Search Screenshots on macOS and Linux.
 namespace switchblade
+
+/// True on platforms whose host implements on-disk screenshot search (Spotlight on macOS, Tesseract OCR on Linux).
+pub fn screenshots_supported(platform: Platform) -> bool {
+    platform.is_macos() || platform.is_linux()
+}
 
 /// Sentinel `EntryId.raw` distinguishing on-disk screenshot rows from indexed `SearchIndex` entries.
 priv const SCREENSHOT_ENTRY_SENTINEL: u32 = 0xffff_ffffu32
@@ -87,6 +92,16 @@ priv fn ss_basename(path: str) -> str {
     path[i..path.len()].clone()
 }
 
+/// True for the image extensions screenshot hosts may return (`png/jpg/jpeg/webp/heic/heif/tif/tiff/gif/bmp`).
+priv fn ss_is_image_path(path: str) -> bool {
+    let dot = path.len()
+    while dot > 0 && path.byte(dot - 1) != '.' && path.byte(dot - 1) != '/' { dot = dot - 1 }
+    if dot == 0 || path.byte(dot - 1) != '.' { return false }
+    let ext = std.text.lower(path[dot..path.len()])
+    ext == "png" || ext == "jpg" || ext == "jpeg" || ext == "webp" || ext == "heic" || ext == "heif"
+        || ext == "tif" || ext == "tiff" || ext == "gif" || ext == "bmp"
+}
+
 priv fn ss_parent_dir(path: str) -> str {
     let i = path.len()
     while i > 0 && path.byte(i - 1) != '/' { i = i - 1 }
@@ -171,7 +186,9 @@ priv fn screenshots_parse_tsv(raw: str) -> ScreenshotParseResult {
         let cols = std.text.split(ln, "\t")
         if cols.len() < 7 || cols[0] != "R" { continue }
         let path = cols[6]
+        let name_raw = cols[5]
         if path.len() < 2 || path.byte(0) != '/' || seen.contains_str(path) { continue }
+        if name_raw.starts_with(".") || !ss_is_image_path(path) || path.contains("/../") || path.ends_with("/..") || path.contains("/.Trash/") { continue }
         seen.insert(path.clone(), true)
         let mtime_s = std.num.parse_u64(cols[1]) ?? 0
         let w = (std.num.parse_u64(cols[2]) ?? 0).to_u32()
@@ -340,18 +357,35 @@ priv fn screenshots_build_rows(s: ScreenshotsState, query: str, home: str, now_s
     out
 }
 
-/// Honest empty-state copy for loading, unavailable Spotlight, empty query, or no matches.
-priv fn screenshots_empty_state(s: ScreenshotsState, query: str) -> EmptyState {
+/// Honest empty-state copy for loading, unavailable host search, empty query, or no matches.
+priv fn screenshots_empty_state(s: ScreenshotsState, query: str, platform: Platform) -> EmptyState {
     let q_trim = std.text.trim(query)
+    let mac = platform.is_macos()
     if s.in_flight && s.recent.len() == 0 && !s.loaded_recent {
-        EmptyState { symbol: SCREENSHOTS_PILL_SYMBOL, headline: "Searching screenshots…", message: "Reading recent captures from Spotlight" }
+        EmptyState {
+            symbol: SCREENSHOTS_PILL_SYMBOL,
+            headline: "Searching screenshots…",
+            message: if mac { "Reading recent captures from Spotlight" } else { "Scanning Pictures and Desktop for screenshots" },
+        }
     } else if s.unavailable && s.recent.len() == 0 {
-        EmptyState { symbol: "exclamationmark.magnifyingglass", headline: "Spotlight unavailable", message: "Enable Spotlight indexing to search screenshots on disk" }
+        EmptyState {
+            symbol: "exclamationmark.magnifyingglass",
+            headline: if mac { "Spotlight unavailable" } else { "Screenshot search unavailable" },
+            message: if mac { "Enable Spotlight indexing to search screenshots on disk" } else { "Could not read screenshots from disk" },
+        }
     } else if q_trim.len() > 0 {
         let q_disp = if q_trim.len() <= 36 { q_trim } else { "${q_trim[0..utf8_floor(q_trim, 35)]}…" }
-        let msg = if s.in_flight || s.due_ns > 0 { "Searching Spotlight text and filenames…" } else { "Try another filename or visible word (⌘R to refresh)" }
+        let msg = if s.in_flight || s.due_ns > 0 {
+            if mac { "Searching Spotlight text and filenames…" } else { "Searching screenshot text and filenames…" }
+        } else {
+            "Try another filename or visible word (${platform.mod_symbol()}R to refresh)"
+        }
         EmptyState { symbol: "magnifyingglass", headline: "No screenshots for “$q_disp”", message: msg }
     } else {
-        EmptyState { symbol: SCREENSHOTS_PILL_SYMBOL, headline: "No screenshots found", message: "macOS screenshots indexed by Spotlight appear here" }
+        EmptyState {
+            symbol: SCREENSHOTS_PILL_SYMBOL,
+            headline: "No screenshots found",
+            message: if mac { "macOS screenshots indexed by Spotlight appear here" } else { "Screenshots in Pictures and Desktop appear here" },
+        }
     }
 }

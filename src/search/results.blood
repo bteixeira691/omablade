@@ -682,7 +682,7 @@ priv fn build_actions_for_row(
             let kind = if row.entry_id.raw.to_u64() < idx.entries.len() { idx.entries[row.entry_id.raw.to_u64()].kind } else { EntryKind.File }
             let choices = build_entry_actions(kind)
             if kind is EntryKind.Dir && platform.is_macos() { choices.push(act_make(.AnalyzeStorage, "Analyze Storage", "chart.pie", "")) }
-            if row.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && platform.is_macos() {
+            if row.entry_id.raw == SCREENSHOT_ENTRY_SENTINEL && screenshots_supported(platform) {
                 choices.push(act_with_divider(act_make_kw(RowActionKind.MoveToTrash, ActionSpec { title: "Move to Trash", symbol: "trash", shortcut: "⌘⌫", keywords: "delete remove trash screenshot" })))
             }
             choices

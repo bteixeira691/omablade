@@ -325,6 +325,8 @@ static SocrCapStatus socr_capture_region_for(const char *png_path, const char *l
 
 #include "os_linux_ocr.h"
 
+#include "os_linux_screenshots.h"
+
 static void *screen_ocr_thread(void *arg) {
     uint64_t host = (uint64_t)(uintptr_t)arg;
     if (!os_lin_has_cmd("tesseract")) {
