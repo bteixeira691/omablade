@@ -15,9 +15,12 @@ void switchblade_http_shutdown(uint64_t host);
 // Glass Knobs HUD panel (knobs_mac.m).
 typedef void (*Gui2KnobsCallback)(void *ctx, int32_t menu_a, int32_t menu_b, const SwitchbladeGlassKnobs *knobs);
 void *gui2_knobs_create(Gui2KnobsCallback cb, void *ctx);
-void  gui2_knobs_sync(void *handle, const SwitchbladeGlassKnobs *knobs);
-void  gui2_knobs_set_visible(void *handle, bool visible, NSRect launcherCardScreenRect);
-void  gui2_knobs_destroy(void *handle);
+void     gui2_knobs_sync(void *handle, const SwitchbladeGlassKnobs *knobs);
+void     gui2_knobs_sync_presets(void *handle, const uint8_t *tsv, size_t len);
+uint64_t gui2_knobs_take_pending_name(void *handle, uint8_t *buf, uint64_t cap);
+bool     gui2_knobs_prompt_active(void);
+void     gui2_knobs_set_visible(void *handle, bool visible, NSRect launcherCardScreenRect);
+void     gui2_knobs_destroy(void *handle);
 
 // Camera capture (camera_mac.m) onto external texture slot SWITCHBLADE_CAMERA_EXTERNAL_SLOT (1).
 typedef void (*Gui2CameraFrameCb)(void *ctx);

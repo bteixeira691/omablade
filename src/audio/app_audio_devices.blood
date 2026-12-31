@@ -140,7 +140,7 @@ priv fn app_audio_cycle(mut st: LauncherState, host: HostHandle, dir: AudioDirec
         return ()
     }
     app_audio_reload(mut st)
-    let next_idx = match audio_next_device_index(st.live.audio.devices, dir, st.overrides.pins) {
+    let next_idx = match audio_next_device_index(st.live.audio.devices, dir, st.overrides.pins, st.live.audio.ignored) {
         .Some(i) => i
         .None => {
             app_audio_notify(mut st, host, if dir is AudioDirection.Input { "No input devices" } else { "No output devices" }, now_ns)

@@ -374,6 +374,10 @@ priv const SUMMON_KEY_COPILOT: u64 = 0xFFFE
 /// Sentinel keycode for double-tap modifier summon (`mods` holds one portable modifier bit),
 /// routed through `DesktopHost.set_summon_keys` on macOS and Windows (#765).
 priv const SUMMON_KEY_DOUBLE_TAP: u64 = 0xFFFD
+/// Windows-only modifier flag (matches `UI_WIN_MOD_OVERRIDE` in `libs/ui/win/shortcut_win_core.h`)
+/// allowing `blood_ui_register_hotkey` to fall back to the `WH_KEYBOARD_LL` override table when
+/// `RegisterHotKey` fails. Stripped on macOS/Linux and before `set_summon_keys`.
+priv const HOTKEY_MOD_OVERRIDE: u32 = 0x10000
 
 /// Registers the summon hotkey and arms summon key capture on the same chord, so keys typed before
 /// the panel takes focus reach it instead of the app the user came from.
@@ -476,6 +480,10 @@ priv fn host_sync_glass(host: HostHandle, g: GlassConfig, slots: GlassSlots) -> 
 
 priv fn host_read_glass(host: HostHandle, fallback: GlassConfig) -> GlassConfig needs { Panel } {
     Panel.read_glass(host, fallback)
+}
+
+priv fn host_read_glass_preset_name(host: HostHandle) -> str needs { Panel } {
+    Panel.read_glass_preset_name(host)
 }
 
 priv fn host_toggle_knobs(host: HostHandle, mode: u64) -> bool needs { Panel } {

@@ -193,6 +193,8 @@ priv fn app_after_aliases_changed(mut st: LauncherState, mut vs: LauncherViewSta
         vs.hover_row = .None
     } else if st.panel.settings.page is SettingsPage.Applications { query, sel, .. } {
         app_apps_page_show(mut st, query.clone(), sel, key)
+    } else if st.panel.settings.page is SettingsPage.Commands { query, sel, .. } {
+        app_cmds_page_show(mut st, query.clone(), sel, key)
     } else if st.mode is ViewMode.Settings {
         settings_restore_hotkey_selection(mut st, key)
         vs.hover_row = .None

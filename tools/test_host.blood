@@ -490,9 +490,13 @@ priv fn run_mac_in(work: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
     run_mac_suite(cc, mut counts, "cursor_rects_mac_test", objc, ["Cocoa"], ["libs/ui/mac/a11y_mac.m", "tests/cursor_rects_mac_test.m"])?
     run_mac_suite(cc, mut counts, "dict_mac_test", cc.cflags, ["Cocoa", "CoreServices"], ["-Wl,-dead_strip", "tests/dict_mac_test.m"])?
     run_mac_suite(cc, mut counts, "drag_mac_test", cc.cflags, ["Cocoa", "UniformTypeIdentifiers"], ["tests/drag_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "drag_snap_mac_test", cc.cflags, ["Cocoa", "Carbon"], ["tests/drag_snap_mac_test.m"])?
     run_mac_suite(cc, mut counts, "eject_mac_test", cc.cflags,
         ["Cocoa", "ApplicationServices", "IOKit", "CoreAudio", "AudioToolbox", "ServiceManagement"], ["-Wl,-dead_strip", "tests/eject_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "keep_awake_mac_test", cc.cflags,
+        ["Cocoa", "Carbon", "ApplicationServices", "QuartzCore", "IOKit", "CoreAudio", "AudioToolbox", "ServiceManagement"], ["-Wl,-dead_strip", "tests/keep_awake_mac_test.m"])?
     run_mac_suite(cc, mut counts, "keys_mac_test", cc.cflags, ["Cocoa", "Carbon"], ["tests/keys_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "knobs_mac_test", cc.cflags, ["Cocoa", "QuartzCore"], ["tests/knobs_mac_test.m"])?
     run_mac_suite(cc, mut counts, "menu_items_mac_test", cc.cflags,
         ["Cocoa", "Carbon", "ApplicationServices"], ["-Wl,-dead_strip", "tests/menu_items_mac_test.m"])?
     run_mac_suite(cc, mut counts, "open_dialog", objc, ["Foundation", "ApplicationServices"], ["tests/open_dialog.m"])?
@@ -598,6 +602,7 @@ priv fn run_win_in(cc_prog: str, work: str) needs { std.sys.Process, std.sys.Std
     run_win_core(cc, mut counts, "media_win_core_test")?
     run_win_core(cc, mut counts, "windows_win_core_test")?
     run_win_core(cc, mut counts, "keys_win_core_test")?
+    run_win_core(cc, mut counts, "keys_win_override_test")?
     run_win_suite(cc, mut counts, "keys_win_test", "keys_win_test", ["tests/keys_win.c"], ["-luser32"])?
     run_win_suite(cc, mut counts, "d3d12_adapter_win_test", "d3d12_adapter_win_test", ["-Ilibs/ui/win", "tests/d3d12_adapter_win_test.c"], [])?
     run_win_suite(cc, mut counts, "preview_win_test", "preview_win_test",

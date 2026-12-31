@@ -525,6 +525,8 @@ bool os_lin_spawn_detached_exec_scoped(const char *exact_path, char *const argv[
 uint64_t blood_ui_set_dock_icon_visible(uint64_t host, uint64_t visible) { (void)host; (void)visible; return 1; }
 uint64_t blood_ui_set_screen_share_private(uint64_t host, uint64_t hidden) { (void)host; (void)hidden; return 1; }
 uint64_t blood_ui_haptic(uint64_t host, uint64_t kind) { (void)host; (void)kind; return 0; }
+uint64_t switchblade_mac_set_glass_presets(uint64_t host, const uint8_t *tsv, uint64_t tsv_len) { (void)host; (void)tsv; (void)tsv_len; return 1; }
+uint64_t switchblade_mac_read_glass_preset_name(uint64_t host, uint8_t *buf, uint64_t cap) { (void)host; (void)buf; (void)cap; return 0; }
 uint64_t switchblade_mac_toggle_knobs(uint64_t host, uint64_t mode) { (void)host; (void)mode; return 0; }
 uint64_t switchblade_mac_set_menu_bar_visible(uint64_t host, uint64_t visible) { (void)host; (void)visible; return 1; }
 uint64_t switchblade_mac_set_menu_bar_title(uint64_t host, const uint8_t *title, uint64_t title_len) { (void)host; (void)title; (void)title_len; return 1; }

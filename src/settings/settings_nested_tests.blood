@@ -11,9 +11,9 @@ priv fn sn_has(rows: Vec<SettingRow>, want: SettingRow) -> bool {
 
 test "nested Settings keeps 7 tabs, every tab at or below the 9-row fold, and every leaf row reachable" {
     let cases: Vec<(Platform, Vec<u64>, u64, u64, u64, u64)> = [
-        (Platform.MacOS, [9, 7, 8, 4, 7, 1, 3], 39, 26, 58, 65),
-        (Platform.Windows, [9, 7, 8, 3, 7, 1, 3], 38, 21, 52, 59),
-        (Platform.Linux, [4, 7, 8, 1, 7, 1, 3], 31, 19, 44, 50),
+        (Platform.MacOS, [9, 8, 8, 4, 7, 1, 3], 40, 33, 65, 73),
+        (Platform.Windows, [9, 8, 8, 3, 7, 1, 3], 39, 22, 54, 61),
+        (Platform.Linux, [4, 8, 8, 1, 7, 1, 3], 32, 20, 46, 52),
     ]
     for (p, want_counts, want_top, want_nested, want_leaf, want_total) in cases {
         let tabs = settings_sections_for(p)
@@ -59,9 +59,9 @@ test "nested Settings keeps 7 tabs, every tab at or below the 9-row fold, and ev
     assert !SettingsGroup.Permissions.support().supports(Platform.Linux)
     assert settings_group_rows(SettingsGroup.Permissions, Platform.MacOS).len() == 5
     assert settings_group_rows(SettingsGroup.Permissions, Platform.Windows).len() == 2
-    assert settings_group_rows(SettingsGroup.More, Platform.MacOS).len() == 4
-    assert settings_group_rows(SettingsGroup.More, Platform.Windows).len() == 2
-    assert settings_group_rows(SettingsGroup.More, Platform.Linux).len() == 2
+    assert settings_group_rows(SettingsGroup.More, Platform.MacOS).len() == 5
+    assert settings_group_rows(SettingsGroup.More, Platform.Windows).len() == 3
+    assert settings_group_rows(SettingsGroup.More, Platform.Linux).len() == 3
     assert settings_group_rows(SettingsGroup.GlassMotion, Platform.MacOS) == [SettingRow.GlassKnobs, SettingRow.LabsExpandMotion]
     assert settings_group_rows(SettingsGroup.GlassMotion, Platform.Linux) == [SettingRow.LabsExpandMotion]
     assert settings_group_rows(SettingsGroup.Indexing, Platform.MacOS) == [SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns, SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost]
@@ -80,7 +80,7 @@ test "every nested group sub-page opens on Return or click, audits clean, steps 
             let vs = LauncherViewState.new()
             vs.linux_keys = !p.is_macos()
             let st = tabs_state(p)
-            for g in [SettingsGroup.WindowManagement, SettingsGroup.Permissions, SettingsGroup.Updates, SettingsGroup.More, SettingsGroup.Indexing, SettingsGroup.Limits, SettingsGroup.GlassMotion] {
+            for g in [SettingsGroup.Meetings, SettingsGroup.WindowManagement, SettingsGroup.Permissions, SettingsGroup.Updates, SettingsGroup.More, SettingsGroup.Indexing, SettingsGroup.Limits, SettingsGroup.GlassMotion] {
                 if !g.support().supports(p) { continue }
                 app_settings_set_tab(mut st, mut vs, host, g.section())
                 let rows = settings_state_rows(st)
@@ -245,7 +245,7 @@ test "Now Playing permission row is macOS-only, tracks bits 9..10, and hints in 
         let host = HostHandle { raw: 0 }
         assert SettingRow.NowPlaying.support() == PlatformSupport.MacOnly
         assert SettingRow.NowPlaying.parent_group() == Option<SettingsGroup>.Some(SettingsGroup.Permissions)
-        assert !SettingRow.NowPlaying.is_top_level()
+        assert !SettingRow.NowPlaying.is_top_level_for(Platform.MacOS)
         assert sn_has(settings_group_rows(SettingsGroup.Permissions, Platform.MacOS), SettingRow.NowPlaying)
         assert !sn_has(settings_group_rows(SettingsGroup.Permissions, Platform.Windows), SettingRow.NowPlaying)
         assert !sn_has(settings_visible_rows_for("", Platform.Windows), SettingRow.NowPlaying)

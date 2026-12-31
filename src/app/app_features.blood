@@ -69,9 +69,9 @@ priv fn build_widget_strip_actions(aw: ActiveWidget) -> Vec<RowAction> {
     out
 }
 
-/// Push the soonest running timer's formatted clock to the macOS menu bar only when the displayed second changes.
+/// Push the active menu bar title (running timer first, else optional next-meeting countdown) only when it changes.
 priv fn app_sync_menu_bar_timer(mut st: LauncherState, host: HostHandle, now_s: i64) needs { Notify } {
-    let next = TimersState.menu_bar_title(st.live.timers, now_s)
+    let next = app_menu_bar_title(st, now_s)
     if next != st.live.menu_bar_title {
         st.live.menu_bar_title = next.clone()
         host_set_menu_bar_title(host, next)
@@ -426,15 +426,18 @@ priv fn app_base_wait_ms(st: LauncherState, any_active: bool, has_toast: bool, n
         let w = 1004 - rem
         return if w < 40 { 40 } else { w }
     }
+    let meeting_wait = app_menu_bar_meeting_wait_ms(st, now_s, wall_ms)
     let due = TimersState.soonest_due_ms(st.live.timers, now_s)
     if due < 60000 {
-        return if due + 4 < 40 { 40 } else { due + 4 }
+        let tw = if due + 4 < 40 { 40 } else { due + 4 }
+        return std.num.min(tw, meeting_wait)
     }
-    if st.visible && has_toast { return 250 }
-    if st.clipboard.recording { return if st.visible { CLIP_POLL_VISIBLE_MS } else { CLIP_POLL_HIDDEN_MS } }
-    if st.visible && st.should_hide_on_blur() { return CLIP_POLL_VISIBLE_MS }
-    if st.chat.session_created { return 30000 }
-    60000
+    let idle = if st.visible && has_toast { 250 }
+        else if st.clipboard.recording { if st.visible { CLIP_POLL_VISIBLE_MS } else { CLIP_POLL_HIDDEN_MS } }
+        else if st.visible && st.should_hide_on_blur() { CLIP_POLL_VISIBLE_MS }
+        else if st.chat.session_created { 30000 }
+        else { 60000 }
+    std.num.min(idle, meeting_wait)
 }
 
 @derive(Copy)

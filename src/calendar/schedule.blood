@@ -73,6 +73,8 @@ pub struct ScheduleState {
     pub preserve_pos: bool = false
     /// Meeting-notification keys already scheduled/fired this refresh window (survives `parse_tsv`).
     pub scheduled_notice_keys: Vec<str> = []
+    /// Event occurrences dismissed from the menu bar this session (survives `parse_tsv`).
+    pub dismissed_meetings: Vec<DismissedMeeting> = []
     pub last_notices_tsv: str = ""
     /// When a hidden-panel background refresh was last requested (0 when never).
     pub refresh_asked_s: i64 = 0
@@ -238,17 +240,22 @@ pub fn ScheduleState.join_ambiguous(sc: ScheduleState, chosen: ScheduleEvent, no
     false
 }
 
-/// The menu bar status line for the next link-bearing meeting, or empty when none is ready.
-pub fn ScheduleState.menu_bar_meeting_line(sc: ScheduleState, now_s: i64, tz_offset_s: i64) -> str {
-    let ev = ScheduleState.next_meeting(sc, now_s) ?? return ""
-    let short_title = if ev.title.len() <= 44 {
-        ev.title.clone()
+priv fn sched_format_meeting_line(ev: ScheduleEvent, tz_offset_s: i64, locale: LocaleFormat) -> str {
+    let clean = sched_sanitize_field(ev.title)
+    let short_title = if clean.len() <= 44 {
+        clean
     } else {
-        let cut = ev.title[0..utf8_floor(ev.title, 44)].clone()
+        let cut = clean[0..utf8_floor(clean, 44)].clone()
         "${cut}…"
     }
     let ev_tz = if ev.has_tz_offset { ev.tz_offset_s } else { tz_offset_s }
-    "${short_title} · ${sched_fmt_clock(ev.start_s, ev_tz, sc.locale)}"
+    "${short_title} · ${sched_fmt_clock(ev.start_s, ev_tz, locale)}"
+}
+
+/// The menu bar status line for the next link-bearing meeting, or empty when none is ready.
+pub fn ScheduleState.menu_bar_meeting_line(sc: ScheduleState, now_s: i64, tz_offset_s: i64) -> str {
+    let ev = ScheduleState.next_meeting(sc, now_s) ?? return ""
+    sched_format_meeting_line(ev, tz_offset_s, sc.locale)
 }
 
 /// Plan up to MEETING_NOTIFY_MAX actionable meeting banners: a scheduled future one at
@@ -409,6 +416,7 @@ pub fn ScheduleState.parse_tsv(mut sc: ScheduleState, raw: str, now_s: i64) {
     sc.status = st
     sc.events = evs
     sc.fetched_s = now_s
+    ScheduleState.prune_dismissed(mut sc, now_s)
 }
 
 /// The live or imminent timed event (happening now or starting within 30 minutes) for the Root
@@ -416,12 +424,12 @@ pub fn ScheduleState.parse_tsv(mut sc: ScheduleState, raw: str, now_s: i64) {
 /// block never hides an imminent or running call, then the newest ongoing or earliest upcoming event.
 pub fn ScheduleState.soon_event(sc: ScheduleState, now_s: i64) -> Option<ScheduleEvent> {
     if !(sc.status is ScheduleStatus.Ready) { return .None }
-    if ScheduleState.next_meeting(sc, now_s) is .Some(ev) && ev.start_s <= now_s + 1800 {
+    if ScheduleState.next_undismissed_meeting(sc, now_s) is .Some(ev) && ev.start_s <= now_s + 1800 {
         return .Some(ev)
     }
     let best = Option<ScheduleEvent>.None
     for ev in sc.events {
-        if ev.all_day { continue }
+        if ev.all_day || ScheduleState.is_meeting_dismissed(sc, ev) { continue }
         let ongoing = now_s >= ev.start_s && now_s < ev.end_s
         if !ongoing && !(ev.start_s > now_s && ev.start_s <= now_s + 1800) { continue }
         let better = match best {

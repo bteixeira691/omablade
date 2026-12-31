@@ -139,6 +139,8 @@ pub struct OverlayState {
     pub confirm_script: Option<str> = Option<str>.None
     /// An inline plugin action waiting for its second press, sharing `confirm_until_ns`.
     pub confirm_plugin: Option<PendingInlinePluginConfirm> = Option<PendingInlinePluginConfirm>.None
+    /// Total unpinned clip count armed for Clear Unpinned confirmation, sharing `confirm_until_ns`.
+    pub confirm_clear_clips: Option<u64> = Option<u64>.None
     pub confirm_until_ns: u64 = 0
 }
 

@@ -372,6 +372,7 @@ priv fn render_settings_page_view(mut vs: LauncherViewState, page: SettingsPage,
         SettingsPage.Aliases { items, sel, scroll } => render_settings_aliases_page(mut vs, glass, items, sel, scroll, toast, full_clip)
         SettingsPage.Fallbacks { items, sel, scroll } => render_settings_fallbacks_page(mut vs, glass, items, sel, scroll, toast, full_clip)
         SettingsPage.Applications { query, items, sel, scroll, hidden_n, caret, anchor } => render_settings_apps_page(mut vs, glass, query, caret, anchor, items, sel, scroll, hidden_n, toast, full_clip)
+        SettingsPage.Commands { query, items, sel, scroll, hidden_n, caret, anchor } => render_settings_cmds_page(mut vs, glass, query, caret, anchor, items, sel, scroll, hidden_n, toast, full_clip)
         SettingsPage.Currency { query, sel, scroll, saved, extra, caret, anchor } => render_settings_currency_page(mut vs, glass, query, caret, anchor, sel, scroll, saved, extra, toast, full_clip)
         SettingsPage.Group { .. } => ()
     }

@@ -61,7 +61,7 @@ priv fn app_enter_mode_from_settings(mut st: LauncherState, mut vs: LauncherView
 /// Back to Settings on `row`'s tab (and nested group or Server URL sub-page, if nested) with `row` selected.
 priv fn app_return_to_settings(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, row: SettingRow) needs { AppServices, std.sys.Clock } {
     app_enter_mode(mut st, mut vs, host, ViewMode.Settings)
-    if row.parent_group() is .Some(group) {
+    if row.parent_group_for(st.platform) is .Some(group) {
         let grows = settings_group_rows(group, st.platform)
         let gsel: u64 = for i: u64 in 0..grows.len() { if grows[i] == row { break i } } else { 0 }
         app_open_settings_group_on_tab(mut st, group, gsel)
@@ -507,6 +507,7 @@ priv fn app_settings_page_key(mut st: LauncherState, host: HostHandle, key: u32,
         SettingsPage.Aliases { .. } => app_aliases_page_key(mut st, key, mods, now_ns)
         SettingsPage.Fallbacks { .. } => app_fallbacks_page_key(mut st, key, mods, now_ns)
         SettingsPage.Applications { .. } => app_apps_page_key(mut st, host, key, KeyMods.from_bits(mods), now_ns)
+        SettingsPage.Commands { .. } => app_cmds_page_key(mut st, host, key, KeyMods.from_bits(mods), now_ns)
         SettingsPage.Currency { query, sel, .. } => app_currency_page_key(mut st, host, query.clone(), sel, key, KeyMods.from_bits(mods), now_ns)
         SettingsPage.Group { .. } => ()
     }
@@ -566,6 +567,7 @@ priv fn app_settings_page_click(mut st: LauncherState, host: HostHandle, px: f32
         SettingsPage.Aliases { .. } => app_aliases_page_click(mut st, px, py, now_ns)
         SettingsPage.Fallbacks { .. } => app_fallbacks_page_click(mut st, px, py, now_ns)
         SettingsPage.Applications { .. } => app_apps_page_click(mut st, host, px, py, now_ns)
+        SettingsPage.Commands { .. } => app_cmds_page_click(mut st, host, px, py, now_ns)
         SettingsPage.Currency { query, scroll, .. } => app_currency_page_click(mut st, query.clone(), scroll, px, py, now_ns)
         SettingsPage.Group { .. } | SettingsPage.None => ()
     }
@@ -606,7 +608,7 @@ priv fn app_settings_click(mut st: LauncherState, mut vs: LauncherViewState, hos
         }
     }
     if row_i < rows.len() && rows[row_i] == SettingRow.Glass {
-        if hit_test_glass_chip(ry, px, py, GlassSlots.chips(st.panel.glass_slots)) is .Some(id) && GlassSlots.select(st.panel.glass_slots, id) is .Some(g) {
+        if hit_test_glass_chip(ry, px, py, GlassSlots.chips(st.panel.glass_slots), glass_preset_id(st.panel.glass.preset)) is .Some(id) && GlassSlots.select(st.panel.glass_slots, id) is .Some(g) {
             app_apply_glass_preset(mut st, host, g)
             host_haptic(host, HapticKind.Alignment)
             return ()

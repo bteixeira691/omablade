@@ -112,7 +112,7 @@ priv fn oc_session_perm(sessions: Vec<OpenCodeSession>, sid: str) -> (str, str) 
 priv fn root_row_same(a: DisplayRow, b: DisplayRow) -> bool {
     if a.kind != b.kind || a.uri_key != b.uri_key { return false }
     match a.kind {
-        DisplayRowKind.App => a.app_lifecycle == b.app_lifecycle && a.is_running == b.is_running && a.copy_text == b.copy_text
+        DisplayRowKind.App => a.app_lifecycle == b.app_lifecycle && a.is_running == b.is_running && a.can_run_as_admin == b.can_run_as_admin && a.copy_text == b.copy_text
         DisplayRowKind.Entry => a.copy_text == b.copy_text && a.entry_id == b.entry_id
         DisplayRowKind.OpenCodeSession => a.copy_text == b.copy_text && a.oc_status == b.oc_status
         DisplayRowKind.Transform | DisplayRowKind.Emoji | DisplayRowKind.Dictionary | DisplayRowKind.Timer | DisplayRowKind.BrowserTab | DisplayRowKind.CalendarCreate => a.copy_text == b.copy_text && a.title == b.title
@@ -123,7 +123,7 @@ priv fn root_row_same(a: DisplayRow, b: DisplayRow) -> bool {
         DisplayRowKind.Bookmark => a.url == b.url && a.title == b.title
         DisplayRowKind.SshHost => a.title == b.title && a.subtitle == b.subtitle
         DisplayRowKind.RecentProject => a.uri_key == b.uri_key && a.copy_text == b.copy_text
-        DisplayRowKind.Command => a.cmd_id == b.cmd_id && a.ask_prompt == b.ask_prompt && a.files_query == b.files_query
+        DisplayRowKind.Command => a.cmd_id == b.cmd_id && a.ask_prompt == b.ask_prompt && a.files_query == b.files_query && a.url == b.url
         DisplayRowKind.Clipboard => a.clip_id == b.clip_id && a.copy_text == b.copy_text
         DisplayRowKind.Snippet => a.snippet_id == b.snippet_id && a.copy_text == b.copy_text
         DisplayRowKind.Contact => a.contact_has_email == b.contact_has_email && a.contact_has_phone == b.contact_has_phone

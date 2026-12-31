@@ -719,6 +719,16 @@ uint64_t switchblade_mac_read_glass_knobs(uint64_t host, SwitchbladeGlassKnobs *
     return 1u;
 }
 
+uint64_t switchblade_mac_set_glass_presets(uint64_t host, const uint8_t *tsv, uint64_t tsv_len) {
+    (void)host; (void)tsv; (void)tsv_len;
+    return 1u;
+}
+
+uint64_t switchblade_mac_read_glass_preset_name(uint64_t host, uint8_t *buf, uint64_t cap) {
+    (void)host; (void)buf; (void)cap;
+    return 0u;
+}
+
 uint64_t switchblade_mac_toggle_knobs(uint64_t host, uint64_t mode) {
     (void)host;
     (void)mode;

@@ -15,6 +15,11 @@
 #define UI_WIN_HK_MOD_SHIFT   0x0004u
 #define UI_WIN_HK_MOD_WIN     0x0008u
 
+// Portable modifier flag passed only to Windows blood_ui_register_hotkey to allow falling back to
+// the opt-in WH_KEYBOARD_LL override table when RegisterHotKey fails. Stripped before RegisterHotKey
+// and never sent on macOS or Linux.
+#define UI_WIN_MOD_OVERRIDE 0x10000u
+
 // Unassigned virtual key used to suppress bare Alt menu-bar and bare Win Start-menu activation,
 // plus the SendInput dwExtraInfo sentinel shared with keys_win.c's WH_KEYBOARD_LL hook.
 #define UI_WIN_MASK_VK    0xE8u

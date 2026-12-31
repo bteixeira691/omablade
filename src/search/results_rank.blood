@@ -275,6 +275,9 @@ priv fn res_score_app(a: AppRecord, terms: Vec<str>, explicit_file: bool) -> Mat
                 }
             }
         }
+        if a.pinyin.len() > 0 {
+            pinyin_score_term(a.pinyin, t, mut best_cb, mut best_hl, mut t_cls)
+        }
         res_score_keywords(a.kws_lower, a.kws_ws, t, 62, mut best_cb, mut best_hl, mut t_cls)
         let need_loose = best_cb == 0 || (single_term && best_cb < LOOSE_FUZZY_MIN_PER_BYTE * t.len().to_i64())
         if need_loose && !explicit_file {

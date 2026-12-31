@@ -207,10 +207,11 @@ static NSArray *hk_keyboards(IOHIDEventSystemClientRef client) {
 }
 
 #define HK_F18_USAGE 0x70000006DULL
+#define HK_KEY_COUNT 4u
 
 static NSNumber *hk_source(uint64_t key) {
-    static const uint64_t sources[] = { 0x700000039, 0x7000000E7, 0x7000000E6 };
-    return key < 3 ? @(sources[key]) : nil;
+    static const uint64_t sources[HK_KEY_COUNT] = { 0x700000039, 0x7000000E7, 0x7000000E6, 0x7000000E5 };
+    return key < HK_KEY_COUNT ? @(sources[key]) : nil;
 }
 
 static NSArray *hk_source_entries(NSArray *maps, NSNumber *source) {
@@ -303,7 +304,7 @@ static NSArray *hk_service_map(IOHIDServiceClientRef svc) {
 static bool hk_replaceable(NSArray *maps, NSArray *original) {
     if (!maps) return false;
     if (!maps.count || hk_maps_equal(maps, original)) return true;
-    for (uint64_t key = 0; key < 3; key++) {
+    for (uint64_t key = 0; key < HK_KEY_COUNT; key++) {
         if (hk_matches(maps, original, key)) return true;
     }
     return false;
@@ -317,7 +318,7 @@ static NSNumber *hk_owned_source(NSArray *before, NSArray *original, bool allow_
     // Crash recovery loads only the baseline marker, not which source key was active.
     if (!allow_infer || g_hk_apply || !original) return nil;
     NSNumber *found = nil;
-    for (uint64_t key = 0; key < 3; key++) {
+    for (uint64_t key = 0; key < HK_KEY_COUNT; key++) {
         NSNumber *src = hk_source(key);
         if (hk_maps_source_to_f18(before, src) && !hk_maps_source_to_f18(original, src)) {
             if (found) return nil;

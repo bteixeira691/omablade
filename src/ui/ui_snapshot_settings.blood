@@ -25,6 +25,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.AlmostMaximizeSize => (UiRole.Row, snap.almost_maximize_size.clone(), Option<bool>.None),
         SettingRow.WindowCycling => (UiRole.Row, snap.window_cycling.clone(), Option<bool>.None),
         SettingRow.Applications => (UiRole.Row, apps_hidden_label(snap.hidden_apps_n), Option<bool>.None),
+        SettingRow.Commands => (UiRole.Row, apps_hidden_label(snap.hidden_cmds_n), Option<bool>.None),
         SettingRow.Aliases => (UiRole.Row, aliases_count_label(snap.aliases_n), Option<bool>.None),
         SettingRow.FallbackCommands => (UiRole.Row, snap.fallbacks_label.clone(), Option<bool>.None),
         SettingRow.WebSearch => (UiRole.Row, snap.web_search_label.clone(), Option<bool>.None),
@@ -33,6 +34,11 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.DockIcon => (UiRole.Switch, "", Option<bool>.Some(snap.dock_icon)),
         SettingRow.MenuBarIcon => (UiRole.Switch, "", Option<bool>.Some(snap.menu_bar_icon)),
         SettingRow.MeetingNotifications => (UiRole.Switch, "", Option<bool>.Some(snap.meeting_notifications)),
+        SettingRow.MenuBarMeeting => (UiRole.Switch, "", Option<bool>.Some(snap.menu_bar_meeting)),
+        SettingRow.MenuBarMeetingLead => (UiRole.Row, snap.menu_bar_meeting_lead.clone(), Option<bool>.None),
+        SettingRow.MenuBarMeetingHideAfter => (UiRole.Row, snap.menu_bar_meeting_hide_after.clone(), Option<bool>.None),
+        SettingRow.MenuBarMeetingHideTitles => (UiRole.Switch, "", Option<bool>.Some(snap.menu_bar_meeting_hide_titles)),
+        SettingRow.MenuBarMeetingLinksOnly => (UiRole.Switch, "", Option<bool>.Some(snap.menu_bar_meeting_links_only)),
         SettingRow.SnippetsAutoExpand => (UiRole.Switch, "", Option<bool>.Some(snap.snippets_auto_expand)),
         SettingRow.ClipboardHistory => (UiRole.Switch, "", Option<bool>.Some(snap.clip_recording)),
         SettingRow.ClipRetention => (UiRole.Row, snap.clip_retention.clone(), Option<bool>.None),
@@ -49,6 +55,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.FileIncludeFolders => (UiRole.Row, settings_included_folders_label(snap.file_include_folders_n), Option<bool>.None),
         SettingRow.FileIgnorePatterns => (UiRole.Row, settings_ignored_patterns_label(snap.file_ignore_patterns_n), Option<bool>.None),
         SettingRow.ScriptsScanPath => (UiRole.Switch, "", Option<bool>.Some(snap.scripts_scan_path)),
+        SettingRow.RecordCalcHistory => (UiRole.Switch, "", Option<bool>.Some(snap.record_calc_history)),
         SettingRow.DefaultCurrency => (UiRole.Row, snap.default_currency.clone(), Option<bool>.None),
         SettingRow.EmojiSkinTone => (UiRole.Row, snap.emoji_skin_tone.label(), Option<bool>.None),
         SettingRow.ExtensionsFolder => (UiRole.Row, EXTENSIONS_FOLDER_LABEL, Option<bool>.None),
@@ -72,7 +79,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.LabsExpandMotion => (UiRole.Row, if snap.labs_expand_spring { "Spring" } else { "Instant" }, Option<bool>.None),
         SettingRow.LabsHideRowTypes => (UiRole.Switch, "", Option<bool>.Some(snap.labs_hide_row_types)),
         SettingRow.LabsInlineGhost => (UiRole.Switch, "", Option<bool>.Some(snap.labs_inline_ghost)),
-        SettingRow.GroupWindowManagement | SettingRow.GroupPermissions | SettingRow.GroupUpdates | SettingRow.GroupMore | SettingRow.GroupIndexing | SettingRow.GroupLimits | SettingRow.GroupGlassMotion => {
+        SettingRow.GroupMeetings | SettingRow.GroupWindowManagement | SettingRow.GroupPermissions | SettingRow.GroupUpdates | SettingRow.GroupMore | SettingRow.GroupIndexing | SettingRow.GroupLimits | SettingRow.GroupGlassMotion => {
             let lbl = if row.as_group() is .Some(group) { settings_group_summary(group, snap) } else { "" }
             (UiRole.Row, lbl, Option<bool>.None)
         },
@@ -131,6 +138,7 @@ priv fn ui_emit_settings_page(page: SettingsPage, mod_p: str, redact_clip: bool,
             }
         }
         SettingsPage.Applications { items, sel, scroll, .. } => ui_emit_apps_page(items, sel, scroll, hover, mut els)
+        SettingsPage.Commands { items, sel, scroll, .. } => ui_emit_cmds_page(items, sel, scroll, hover, mut els)
         SettingsPage.Currency { query, sel, scroll, saved, extra, .. } => ui_emit_currency_page(query, sel, scroll, saved, extra, hover, mut els)
         SettingsPage.Hyperkey { config: cfg, sel, note, platform, status } => {
             for i: u64 in 0..HYPERKEY_ROW_COUNT {

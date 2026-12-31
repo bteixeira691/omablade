@@ -239,10 +239,17 @@ static void test_quit_lifecycle(void) {
     assert(s->inbox_head == s->inbox_tail);
 
     // 5b. First show before blood_ui_poll peeks once and suppresses orderFront if quit fires.
+    // Drain any queued NSEvent first so nextEventMatchingMask: enters the default run loop, and
+    // schedule via CFRunLoopPerformBlock (synchronous on the run-loop pass, unlike GCD's port).
+    while ([NSApp nextEventMatchingMask:NSEventMaskAny
+                              untilDate:[NSDate distantPast]
+                                 inMode:NSDefaultRunLoopMode
+                                dequeue:YES] != nil) {}
     reset_quit_test_state();
     bool prev_inited = g_app_inited;
     g_app_inited = true;
-    dispatch_async(dispatch_get_main_queue(), ^{ (void)fan_out_quit(); });
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{ (void)fan_out_quit(); });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
     assert(blood_ui_set_visible(h, 1) == 1u);
     g_app_inited = prev_inited;
     assert(atomic_load_explicit(&g_launch_ae_checked, memory_order_acquire));

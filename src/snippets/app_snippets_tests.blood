@@ -190,7 +190,7 @@ test "editing a snippet migrates pin, alias, hotkey, hidden, and usage on key ch
 
             assert OverrideStore.toggle_pin(mut st.overrides, old_addr_key)
             OverrideStore.set_alias(mut st.overrides, "zqv", old_addr_key)
-            OverrideStore.set_hotkey(mut st.overrides, old_addr_key, 0u32, 256u32, "⌘A")
+            OverrideStore.set_hotkey(mut st.overrides, old_addr_key, 0u32, MOD_CMD, "⌘A")
             assert OverrideStore.hide(mut st.overrides, old_addr_key)
             assert OverrideStore.toggle_pin(mut st.overrides, old_ph_key)
             OverrideStore.set_alias(mut st.overrides, "tel", old_ph_key)

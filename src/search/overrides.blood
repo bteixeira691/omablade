@@ -15,6 +15,8 @@ pub struct UserHotkey {
     pub mac_keycode: u32
     pub mods: u32
     pub label: str
+    /// Explicit user opt-in on Windows to fall back to the low-level keyboard hook when taken (#1619).
+    pub force_override: bool = false
 }
 
 /// Preferred global summon chord (`overrides.tsv` `K\t<slug>`; `H\t` is already
@@ -113,6 +115,8 @@ pub struct OverrideStore {
     pub hidden_file_paths: Vec<str> = []
     pub hotkeys: Vec<UserHotkey> = []
     pub summon_hotkey: SummonHotkey = SummonHotkey.Auto
+    /// Explicit user opt-in on Windows to override a taken summon hotkey (`KO\t1` row when true).
+    pub summon_hotkey_override: bool = false
     pub show_dock_icon: bool = false
     pub show_dock_icon_set: bool = false
     pub show_menu_bar_icon: bool = false
@@ -120,6 +124,8 @@ pub struct OverrideStore {
     /// Meeting reminders: opt-in on Windows, on by default on macOS; an explicit setting wins.
     pub meeting_notifications: bool = false
     pub meeting_notifications_set: bool = false
+    /// Optional macOS menu bar next-meeting countdown and its timing/privacy knobs.
+    pub menu_bar_meeting: MenuBarMeetingConfig = MenuBarMeetingConfig {}
     pub accent: AccentPreset = AccentPreset.Sapphire
     /// Follow the system's Dark or Light Mode, or hold one (`AP` row; System writes none).
     pub appearance: AppearanceMode = AppearanceMode.System
@@ -167,6 +173,8 @@ pub struct OverrideStore {
     pub files_in_search: bool = true
     /// Index executables on PATH as Script Commands on Linux (`SP` row; defaults to false).
     pub scripts_scan_path: bool = false
+    /// Record copied and pasted calculations and conversions in Calculator History (`CH` row only when false).
+    pub record_calc_history: bool = true
     /// The fiat code money converts to when a query names no target (`DC` row once explicitly chosen).
     pub default_currency: str = DEFAULT_CURRENCY
     pub default_currency_set: bool = false
@@ -332,14 +340,32 @@ pub fn OverrideStore.place_pin(mut o: OverrideStore, key: str, prev: str) -> boo
     true
 }
 
+/// Built-in commands that can never be hidden so users cannot lock themselves out.
+@budget(max_heap_allocs: 0)
+pub fn cmd_key_is_protected_from_hide(key: str) -> bool {
+    key == "cmd:settings" || key == "cmd:unhide_items" || key == "cmd:quit"
+}
+
+/// True for persistent built-in command keys (excludes transient update-install and device entries).
+@budget(max_heap_allocs: 0)
+pub fn cmd_key_is_builtin_manageable(key: str) -> bool {
+    std.text.starts_with(key, "cmd:") && key != "cmd:update_install"
+}
+
+/// True for persistent Switchblade setting and OS pane keys shown in Root search.
+@budget(max_heap_allocs: 0)
+pub fn pane_key_is_manageable(key: str) -> bool {
+    std.text.starts_with(key, "setting:") || std.text.starts_with(key, "pane:")
+}
+
 @budget(max_heap_allocs: 0)
 /// Root leaves `key` out when the user hid it.
 pub fn OverrideStore.is_hidden(o: OverrideStore, key: str) -> bool {
-    o.hidden.len() > 0 && o.hidden_keys.contains_str(key)
+    o.hidden.len() > 0 && !cmd_key_is_protected_from_hide(key) && o.hidden_keys.contains_str(key)
 }
 
 pub fn OverrideStore.hide(mut o: OverrideStore, key: str) -> bool {
-    if o.hidden_keys.contains_str(key) {
+    if cmd_key_is_protected_from_hide(key) || o.hidden_keys.contains_str(key) {
         false
     } else {
         o.hidden_keys.insert(key.clone(), true)
@@ -498,9 +524,14 @@ pub fn OverrideStore.find_hotkey_key(o: OverrideStore, platform: Platform, mac_k
 
 /// Bind `key` to the chord, replacing its previous chord and taking the chord from any other item.
 pub fn OverrideStore.set_hotkey(mut o: OverrideStore, key: str, mac_keycode: u32, mods: u32, label: str) {
+    OverrideStore.set_hotkey_with_override(mut o, key, mac_keycode, mods, label, false)
+}
+
+/// Bind `key` to the chord with an explicit Windows override opt-in flag (#1619).
+pub fn OverrideStore.set_hotkey_with_override(mut o: OverrideStore, key: str, mac_keycode: u32, mods: u32, label: str, force_override: bool) {
     o.hotkeys.retain(|hk: UserHotkey| -> bool { hk.key != key && !(hk.mac_keycode == mac_keycode && hk.mods == mods) })
     if key.len() > 0 {
-        o.hotkeys.push(UserHotkey { key: key.clone(), mac_keycode, mods, label: normalize_hotkey_label(label) })
+        o.hotkeys.push(UserHotkey { key: key.clone(), mac_keycode, mods, label: normalize_hotkey_label(label), force_override })
     }
 }
 
@@ -594,7 +625,7 @@ pub fn OverrideStore.migrate_legacy_keys(mut o: OverrideStore, pairs: Vec<(str, 
                 changed = true
                 if !seen_hk_keys.contains(nk) {
                     seen_hk_keys.insert(nk.clone(), true)
-                    next_hks.push(UserHotkey { key: nk, mac_keycode: hk.mac_keycode, mods: hk.mods, label: hk.label.clone() })
+                    next_hks.push(UserHotkey { key: nk, mac_keycode: hk.mac_keycode, mods: hk.mods, label: hk.label.clone(), force_override: hk.force_override })
                 }
             }
             .None => next_hks.push(hk.clone())

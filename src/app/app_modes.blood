@@ -51,8 +51,18 @@ priv fn app_toggle_clip_pin(mut st: LauncherState, mut vs: LauncherViewState, ho
 
 priv fn app_exec_clip_action(mut st: LauncherState, host: HostHandle, action: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {
     let live_io = st.is_live()
+    if !(action is RowActionKind.ClearClips) && (st.overlay.confirm_clear_clips is .Some) {
+        let _ = app_clear_system_confirm(mut st)
+    }
     match action {
         RowActionKind.ClearClips => {
+            let unpinned = ClipboardHistory.unpinned_count(st.clipboard)
+            if unpinned == 0 {
+                let _ = app_clear_system_confirm(mut st)
+                app_set_toast(mut st, "No unpinned clips to clear", now_ns)
+                return ()
+            }
+            if app_try_arm_clear_clips_confirm(mut st, unpinned, now_ns) { return () }
             let prev = st.clipboard.clone()
             ClipboardHistory.clear_unpinned(mut st.clipboard)
             if !app_save_clipboard(st) {

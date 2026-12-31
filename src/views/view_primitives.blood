@@ -122,6 +122,7 @@ pub struct FrameOptions {
     pub platform: Platform = Platform.MacOS
     pub scope: SearchScope = SearchScope.Root
     pub clip_filter: ClipFilter = ClipFilter.All
+    pub confirm_clear_clips: bool = false
     pub active_ql_name: str = ""
     pub active_ql_symbol: str = ""
     pub active_arg_placeholder: str = ""

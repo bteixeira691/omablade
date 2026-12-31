@@ -51,8 +51,7 @@ priv fn root_can_hide_chord(st: LauncherState) -> bool {
         return false
     }
     if st.query.len() == 0 { return true }
-    let row = st.rows[st.selected]
-    (row.kind is DisplayRowKind.App && row.app_lifecycle is .None) || row.kind is DisplayRowKind.Entry
+    row_can_hide(st.rows[st.selected])
 }
 
 /// The copy that ⌘C (`shift` false) or ⌘⇧C (`shift` true) means for the active mode's selection: the
@@ -85,7 +84,7 @@ priv fn app_copy_shortcut_action(st: LauncherState, shift: bool) -> Option<RowAc
                             .Some(RowActionKind.CopyResult)
                         }
                     }
-                    DisplayRowKind.Command => act_when(shift, RowActionKind.CopyResult)
+                    DisplayRowKind.Command => act_when(shift, if row_is_typed_url(st.rows[st.selected]) { RowActionKind.CopyUrl } else { RowActionKind.CopyResult })
                     DisplayRowKind.Snippet => .Some(RowActionKind.CopySnippet)
                     DisplayRowKind.Extension => act_when(shift, RowActionKind.CopyName)
                     DisplayRowKind.Contact => contact_copy_chord(contact_capability(ContactPresence { email: st.rows[st.selected].contact_has_email, phone: st.rows[st.selected].contact_has_phone }), shift)
@@ -187,6 +186,8 @@ priv fn app_handle_actions_key(mut st: LauncherState, mut vs: LauncherViewState,
     } else if mods.only_cmd() && key == 'o' && st.mode is ViewMode.Clipboard && !st.overlay.paste_deck.open {
         ActionsMenuState.close(mut st.overlay.actions)
         app_exec_clip_action(mut st, host, RowActionKind.OpenUrl, now_ns)
+    } else if clip_can_clear_unpinned_shortcut(st) && is_clip_clear_unpinned_chord(st.platform, key, mods) {
+        if !is_repeat { actions_close_dispatch(mut st, mut vs, host, RowActionKind.ClearClips, 0, now_ns) }
     } else if mods.cmd && mods.shift && !mods.alt && !mods.ctrl && key == KEY_BACKSPACE && actions_find_shortcut(st.overlay.actions, "⌘⇧⌫") is .Some(act) {
         if !is_repeat { actions_close_dispatch(mut st, mut vs, host, act.kind, act.payload_idx, now_ns) }
     } else if mods.cmd && !mods.shift && !mods.ctrl && key == KEY_BACKSPACE && st.overlay.actions.query.len() == 0 && actions_find_shortcut(st.overlay.actions, if mods.alt { "⌥⌘⌫" } else { "⌘⌫" }) is .Some(act) {

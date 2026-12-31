@@ -244,6 +244,8 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 open_url(rurl)
                 st.panel.reset_to_root_on_show = true
                 app_hide(mut st, host)
+            } else if row_is_typed_url(st.rows[row_idx]) {
+                app_open_typed_url(mut st, host, rurl, live_io, now_ns)
             } else if rkind is DisplayRowKind.Bookmark {
                 if rurl.len() > 0 && bookmark_url_allowed(rurl) {
                     let ruri = st.rows[row_idx].uri_key.clone()
@@ -393,6 +395,9 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
         } else if rkind is DisplayRowKind.Command && st.rows[row_idx].files_query.len() > 0 {
             let fq = st.rows[row_idx].files_query.clone()
             app_enter_search_files(mut st, mut vs, host, fq)
+        } else if row_is_typed_url(st.rows[row_idx]) {
+            let rurl = st.rows[row_idx].url.clone()
+            app_open_typed_url(mut st, host, rurl, live_io, now_ns)
         } else if rkind is DisplayRowKind.Command && st.rows[row_idx].uri_key == WHATS_NEW_NOTICE_URI_KEY {
             app_whats_new_open(mut st, mut vs, host, now_ns)
         } else if rkind is DisplayRowKind.Command && st.rows[row_idx].uri_key == DIRECT_PATH_URI_KEY {
@@ -456,9 +461,8 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 RowActionKind.HideItem => if ruri == WHATS_NEW_NOTICE_URI_KEY {
                     app_whats_new_dismiss(mut st, host)
                 } else if ruri.len() > 0 && OverrideStore.hide(mut st.overrides, ruri) {
-                    save_override_store(st.home, st.overrides)
                     app_refresh_results(mut st, mut vs, host)
-                    app_set_toast(mut st, "Hidden $rtitle", now_ns)
+                    app_save_overrides_toast(mut st, "Hidden $rtitle", now_ns)
                 }
                 _ => ()
             }
@@ -712,7 +716,7 @@ priv fn app_exec_ctl_root_row(
     let prev_audio = app_audio_selection(st)
     let prev_uri = root_selected_uri(st)
     let prev_scroll_y = st.scroll_y
-    if row.kind is DisplayRowKind.Command && !row_is_cmd_fallback(row) && row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY {
+    if row.kind is DisplayRowKind.Command && !row_is_cmd_fallback(row) && row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY && !row_is_typed_url(row) {
         let cmd_act = cmd_at(st.catalog.cmds, row.cmd_id).action
         if cmd_requires_confirm(cmd_act) && !app_is_confirm_armed(st, cmd_act, now_ns) {
             app_show_confirm_command(mut st, mut vs, host, cmd_act, row.uri_key.clone(), row.title.clone(), now_ns)

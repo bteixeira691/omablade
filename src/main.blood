@@ -111,6 +111,7 @@ priv fn app_encode_frame(mut st: LauncherState, mut vs: LauncherViewState, t_ns:
         platform: st.platform,
         scope: st.scope,
         clip_filter: st.input.clip_filter,
+        confirm_clear_clips: app_is_clear_clips_confirm_armed(st, t_ns),
         active_ql_name: ql_name,
         active_ql_symbol: ql_sym,
         active_arg_placeholder: arg_ph,
@@ -591,6 +592,9 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
         app_poll_clipboard(mut st, host, mut clip_buf)
     }
     if has_toast && latest_t >= st.overlay.toast_until_ns && !st.headless {
+        if st.overlay.confirm_clear_clips is .Some && latest_t >= st.overlay.confirm_until_ns {
+            st.overlay.confirm_clear_clips = Option<u64>.None
+        }
         app_clear_toast(mut st)
         st.dirty = true
     }

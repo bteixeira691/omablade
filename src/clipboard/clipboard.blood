@@ -596,6 +596,16 @@ pub fn ClipboardHistory.delete(mut h: ClipboardHistory, id: ClipId) -> bool {
     true
 }
 
+/// Total number of unpinned entries in history, ignoring any active search query or filter tab.
+@budget(max_heap_allocs: 0)
+pub fn ClipboardHistory.unpinned_count(h: ClipboardHistory) -> u64 {
+    let n: u64 = 0
+    for i: u64 in 0..h.items.len() {
+        if !h.items[i].pinned { n += 1 }
+    }
+    n
+}
+
 pub fn ClipboardHistory.clear_unpinned(mut h: ClipboardHistory) {
     for i: u64 in 0..h.items.len() {
         if !h.items[i].pinned { clip_queue_entry_files(mut h.evicted_image_paths, h.items[i]) }
