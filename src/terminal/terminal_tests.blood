@@ -121,6 +121,42 @@ test "terminal query row opens the card and Esc returns to Root" {
     }
 }
 
+test "terminal card reads large output through the session symlink" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let td = std.r#test.TempDir.with_prefix("sb-terminal-link-")?
+            let root = td.path().clone()
+            let state = "$root/state/omablade/terminal"
+            let session = "$state/sessions/s1"
+            assert (try std.sys.Fs.make_dir_all(session)).is_ok()
+            let body = "\x1b[?1049h\x1b[?25l\x1b[?2026h\x1b[38;2;204;204;204m\x1b[1;1fHELLO-SYMLINK\n".clone()
+            body.push(std.text.repeat("X", 40))
+            assert (try std.sys.Fs.write("$session/out", std.bytes.of_str(body))).is_ok()
+            assert (try std.sys.Fs.symlink("sessions/s1/out", "$state/out")).is_ok()
+            assert (try std.sys.Fs.symlink("sessions/s1/status", "$state/status")).is_ok()
+
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            st.rt.xdg_state_home = "$root/state".clone()
+            st.overlay.card = PanelCard.Terminal
+            st.term = TerminalState {
+                command: "btop".clone(),
+                started: true,
+                running: true,
+                screen: terminal_blank_screen(),
+                lines: terminal_blank_lines(),
+            }
+            let host = HostHandle { raw: 0 }
+            app_terminal_tick(mut st, host, 100)
+            assert st.term.read_offset == body.len()
+            let rendered = std.text.join(st.term.lines, "\n")
+            assert rendered.contains("HELLO-SYMLINK")
+            assert rendered.contains(std.text.repeat("X", 40))
+            std.r#test.TempDir.close(move td)?
+        }
+    }
+}
+
 test "terminal card polls output incrementally, reads exit status and discards on close" {
     provide { std.sys.Host } {
         provide { AppTest } {
@@ -170,6 +206,40 @@ test "terminal row actions run inline and open an external terminal" {
     assert acts.len() == 2
     assert acts[0].kind is RowActionKind.RunCommand && acts[0].title == "Run"
     assert acts[1].kind is RowActionKind.OpenInTerminal && acts[1].title == "Open in Terminal"
+}
+
+test "typing > btop creates the terminal row and Enter opens the card" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            let q = "> btop"
+            for i in 0..q.len() {
+                app_handle_text(mut st, mut vs, host, q.byte(i).to_i32(), 100 + i)
+            }
+            assert st.query == q
+            assert st.rows.len() == 1 && st.rows[0].uri_key == TERM_ROW_URI_KEY
+            app_handle_key(mut st, mut vs, host, KEY_RETURN, 0, 200)
+            assert st.overlay.card is PanelCard.Terminal
+            assert st.term.command == "btop" && st.term.started
+        }
+    }
+}
+
+test "deep link search query keeps the terminal row" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            app_set_query_plain(mut st, "> btop")
+            app_deep_link_rebuild_root_local(mut st, mut vs, host)
+            assert st.rows.len() == 1 && st.rows[0].uri_key == TERM_ROW_URI_KEY
+        }
+    }
 }
 
 test "root Open in Terminal and RunCommand actions drive the terminal flow" {

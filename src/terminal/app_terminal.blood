@@ -215,17 +215,19 @@ pub fn app_terminal_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) n
 
 priv fn terminal_poll_output(mut st: LauncherState) needs { std.sys.Fs } {
     let path = terminal_out_path(st)
-    let meta = match (try std.sys.Fs.stat(path)).ok() {
-        .Some(m) => m
-        .None => return
-    }
-    if meta.len <= st.term.read_offset { return }
-    let want = std.num.min(meta.len - st.term.read_offset, 524288)
     let fd = match (try std.sys.Fs.open(path, std.sys.OpenHow.Read)).ok() {
         .Some(f) => f
         .None => return
     }
     defer std.sys.Fs.close_quiet(move fd)
+    // Stat the opened file, not the symlink: helper keeps `out` as a symlink to the active session,
+    // and lstat-style metadata would report the link target's short path length as the file size.
+    let meta = match (try std.sys.Fs.stat_fd(fd)).ok() {
+        .Some(m) => m
+        .None => return
+    }
+    if meta.len <= st.term.read_offset { return }
+    let want = std.num.min(meta.len - st.term.read_offset, 524288)
     let buf = std.bytes.Bytes.with_capacity(want + 1)
     let n = match (try std.sys.Fs.read_at(fd, st.term.read_offset, want, mut buf)).ok() {
         .Some(count) => count

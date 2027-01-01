@@ -737,7 +737,7 @@ priv fn app_exec_ctl_root_row(
     let prev_audio = app_audio_selection(st)
     let prev_uri = root_selected_uri(st)
     let prev_scroll_y = st.scroll_y
-    if row.kind is DisplayRowKind.Command && !row_is_cmd_fallback(row) && row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY && !row_is_typed_url(row) {
+    if row.kind is DisplayRowKind.Command && !row_is_cmd_fallback(row) && row.uri_key != TERM_ROW_URI_KEY && row.uri_key != DIRECT_PATH_URI_KEY && row.uri_key != WHATS_NEW_NOTICE_URI_KEY && !row_is_typed_url(row) {
         let cmd_act = cmd_at(st.catalog.cmds, row.cmd_id).action
         if cmd_requires_confirm(cmd_act) && !app_is_confirm_armed(st, cmd_act, now_ns) {
             app_show_confirm_command(mut st, mut vs, host, cmd_act, row.uri_key.clone(), row.title.clone(), now_ns)
