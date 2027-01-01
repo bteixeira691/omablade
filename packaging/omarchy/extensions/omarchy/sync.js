@@ -677,6 +677,7 @@ function render(cmds) {
     lines.push('subtitle = ' + tomlStr(c.subtitle));
     if (c.parent) lines.push('parent = ' + tomlStr(c.parent));
     if (c.menu) lines.push('menu = true');
+    else lines.push('mode = "silent"');
     lines.push('icon = ' + tomlStr(c.icon));
     if (c.keywords.length) lines.push('keywords = [' + c.keywords.map(tomlStr).join(', ') + ']');
     if (!c.menu && c.argv) lines.push('argv = [' + c.argv.map(tomlStr).join(', ') + ']');
