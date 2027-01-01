@@ -3,6 +3,7 @@
 namespace switchblade
 
 priv const OPENCODE_DOWNLOAD_URL: str = "https://opencode.ai"
+priv const OPENCODE_AUTH_LOGIN_CMD: str = "opencode auth login"
 priv const OC_MODEL_PICKER_ROWS: u64 = 7
 
 /// Live OpenCode connection and setup state, distinguishing all 5 user-facing outcomes.
@@ -100,7 +101,7 @@ priv fn oc_conn_signal(conn: OcConnState) -> Signal {
 /// Friendly, actionable error message matching the current `OcConnState`.
 priv fn oc_conn_error_msg(conn: OcConnState, fallback: str) -> str {
     match conn {
-        OcConnState.NoModels => "No models available in OpenCode. Open OpenCode to add a provider."
+        OcConnState.NoModels => "No models available in OpenCode. Run $OPENCODE_AUTH_LOGIN_CMD to connect a provider."
         OcConnState.AuthRequired => "OpenCode requires a password. Enter it in Settings › OpenCode."
         OcConnState.OfflineInstalled => "OpenCode isn't running. Open Chat to start it, then try again."
         OcConnState.OfflineMissing => "OpenCode isn't installed. Get it at opencode.ai (free models included) or set a remote server in Settings."
@@ -114,6 +115,46 @@ priv fn oc_conn_needs_setup(conn: OcConnState) -> bool {
     match conn {
         OcConnState.NoModels | OcConnState.AuthRequired | OcConnState.OfflineInstalled | OcConnState.OfflineMissing => true
         OcConnState.Unknown | OcConnState.Connected => false
+    }
+}
+
+/// Primary setup action label for a NoModels Chat, matched to the local OpenCode install.
+priv fn oc_no_models_action_label(install: OcInstallKind) -> str {
+    match install {
+        OcInstallKind.Binary { .. } => "Connect Provider"
+        OcInstallKind.App { .. } => "Open OpenCode"
+        OcInstallKind.None => "Copy Auth Command"
+    }
+}
+
+/// Empty-Chat guidance for NoModels, naming the exact `opencode auth login` next step.
+priv fn oc_no_models_message(install: OcInstallKind) -> str {
+    match install {
+        OcInstallKind.Binary { .. } => "Run $OPENCODE_AUTH_LOGIN_CMD to add a provider, then pick a model with ⌘M"
+        OcInstallKind.App { .. } => "Open OpenCode to connect a provider, or run $OPENCODE_AUTH_LOGIN_CMD"
+        OcInstallKind.None => "Run $OPENCODE_AUTH_LOGIN_CMD where OpenCode runs, then pick a model with ⌘M"
+    }
+}
+
+/// Primary Return label for every empty-Chat setup state.
+priv fn oc_conn_action_label(conn: OcConnState, install: OcInstallKind) -> str {
+    match conn {
+        OcConnState.OfflineInstalled => "Start OpenCode"
+        OcConnState.OfflineMissing => "Get OpenCode"
+        OcConnState.AuthRequired => "Enter Password"
+        OcConnState.NoModels => oc_no_models_action_label(install)
+        OcConnState.Unknown | OcConnState.Connected => ""
+    }
+}
+
+/// Inline picker empty text, surfacing `opencode auth login` when the server has no models.
+priv fn oc_picker_empty_label(status: OcServerStatus, query: str) -> str {
+    if !status.models_loaded {
+        "Loading models from OpenCode…"
+    } else if query.len() == 0 && status.conn is OcConnState.NoModels {
+        "Run $OPENCODE_AUTH_LOGIN_CMD · Return to connect"
+    } else {
+        "No matching models"
     }
 }
 

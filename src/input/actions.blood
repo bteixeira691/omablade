@@ -115,6 +115,7 @@ pub enum RowActionKind {
     ChatCopyAnswer,
     ChatOpenInOpenCode,
     ChatSwitchModel,
+    ChatConnectProvider,
     ChatAttachScreenRegion,
     ChatAttachActiveWindow,
     ChatClearAttachments,

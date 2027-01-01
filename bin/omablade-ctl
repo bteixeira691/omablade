@@ -132,6 +132,13 @@ Setup
   doctor                 Check that the pieces are in place
   uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
 
+OpenCode
+  opencode [start|stop|status]
+                         Start, stop, or check the local OpenCode server
+                         (`opencode serve --service`). Uses the OpenCode CLI
+                         on PATH (or ~/.opencode/bin, ~/.local/bin); status
+                         exits non-zero when the server is stopped
+
 A development checkout passed to install is linked into
 ~/.config/omarchy/plugins and enabled.
 USAGE
@@ -1891,6 +1898,269 @@ require_native_bin() {
   printf '%s' "$exe"
 }
 
+opencode_bin() {
+  local candidate
+  if [[ -n ${OPENCODE_BIN:-} && -x $OPENCODE_BIN ]]; then
+    printf '%s' "$OPENCODE_BIN"
+    return 0
+  fi
+  if candidate="$(command -v opencode 2>/dev/null)" && [[ -n $candidate && -x $candidate ]]; then
+    printf '%s' "$candidate"
+    return 0
+  fi
+  for candidate in \
+    "$HOME/.opencode/bin/opencode" \
+    "$HOME/.local/bin/opencode" \
+    /opt/homebrew/bin/opencode \
+    /usr/local/bin/opencode \
+    /usr/bin/opencode; do
+    if [[ -x $candidate ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+opencode_service_supported() {
+  local bin="$1"
+  "$bin" service --help 2>/dev/null | grep -q 'start'
+}
+
+opencode_pid_file() {
+  printf '%s/opencode.pid' "$state_dir"
+}
+
+opencode_service_json() {
+  local f
+  local -a candidates=(
+    "${XDG_STATE_HOME:-$HOME/.local/state}/opencode/service.json"
+    "$HOME/.local/state/opencode/service.json"
+  )
+  if [[ -n ${OPENCODE_CONFIG_DIR:-} ]]; then
+    candidates+=("$OPENCODE_CONFIG_DIR/service.json")
+  fi
+  candidates+=(
+    "${XDG_CONFIG_HOME:-$HOME/.config}/opencode/service.json"
+    "$HOME/.config/opencode/service.json"
+  )
+  for f in "${candidates[@]}"; do
+    if [[ -f $f && ! -L $f ]]; then
+      printf '%s' "$f"
+      return 0
+    fi
+  done
+  return 1
+}
+
+opencode_json_pid() {
+  local file="$1"
+  sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$file" 2>/dev/null | head -n 1
+}
+
+opencode_service_url() {
+  local file
+  file="$(opencode_service_json)" || return 1
+  local url
+  url="$(sed -n 's/.*"url"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$file" 2>/dev/null | head -n 1)"
+  printf '%s' "${url:-http://127.0.0.1:49374}"
+}
+
+opencode_pid_alive() {
+  [[ ${1:-} =~ ^[0-9]+$ ]] && kill -0 "$1" 2>/dev/null
+}
+
+opencode_pid_is_service() {
+  local pid="$1" cmd=""
+  [[ $pid =~ ^[0-9]+$ ]] || return 1
+  if [[ -r /proc/$pid/cmdline ]]; then
+    cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)"
+  elif command -v ps >/dev/null 2>&1; then
+    cmd="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+  fi
+  [[ $cmd == *opencode* && $cmd == *serve* && $cmd == *--service* ]]
+}
+
+opencode_running_pid() {
+  local pid="" file
+  if file="$(opencode_service_json)"; then
+    pid="$(opencode_json_pid "$file" || true)"
+    if [[ -n $pid ]] && opencode_pid_alive "$pid" && opencode_pid_is_service "$pid"; then
+      printf '%s' "$pid"
+      return 0
+    fi
+  fi
+  if [[ -f $(opencode_pid_file) ]]; then
+    pid="$(head -n 1 "$(opencode_pid_file)" 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ -n $pid ]] && opencode_pid_alive "$pid" && opencode_pid_is_service "$pid"; then
+      printf '%s' "$pid"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+opencode_fallback_status() {
+  local pid url
+  if pid="$(opencode_running_pid)"; then
+    url="$(opencode_service_url || true)"
+    [[ -n $url ]] || url="http://127.0.0.1:49374"
+    printf 'running (pid %s) at %s\n' "$pid" "$url"
+    return 0
+  fi
+  printf 'stopped\n'
+  return 1
+}
+
+opencode_fallback_start() {
+  local bin="$1" pidfile pid url
+  if opencode_fallback_status >/dev/null 2>&1; then
+    opencode_fallback_status
+    return 0
+  fi
+  if ! "$bin" serve --help 2>/dev/null | grep -q -- '--service'; then
+    die "OpenCode CLI at $bin has no 'serve --service' support; upgrade OpenCode"
+  fi
+  mkdir -p "$state_dir" || die "cannot create $state_dir"
+  pidfile="$(opencode_pid_file)"
+  rm -f "$pidfile"
+  nohup "$bin" serve --service </dev/null >/dev/null 2>&1 &
+  pid=$!
+  printf '%s\n' "$pid" > "$pidfile" || die "cannot write $pidfile"
+  sleep 0.2
+  if kill -0 "$pid" 2>/dev/null; then
+    url="$(opencode_service_url || printf '%s' 'http://127.0.0.1:49374')"
+    printf 'OpenCode server started (pid %s) at %s\n' "$pid" "$url"
+    return 0
+  fi
+  rm -f "$pidfile"
+  die "could not start OpenCode; run '$bin serve --service' to see the error"
+}
+
+opencode_fallback_stop() {
+  local pidfile f pid seen=() stopped=0 remaining=0 alive i
+  local -a pids=()
+  if f="$(opencode_service_json)"; then
+    pid="$(opencode_json_pid "$f" || true)"
+    [[ -n $pid ]] && pids+=("$pid")
+  fi
+  pidfile="$(opencode_pid_file)"
+  if [[ -f $pidfile ]]; then
+    pid="$(head -n 1 "$pidfile" 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ -n $pid ]] && pids+=("$pid")
+  fi
+  if (( ${#pids[@]} == 0 )); then
+    printf 'OpenCode server is not running\n'
+    return 0
+  fi
+  for pid in "${pids[@]}"; do
+    [[ " ${seen[*]-} " == *" $pid "* ]] && continue
+    seen+=("$pid")
+    opencode_pid_alive "$pid" || continue
+    if ! opencode_pid_is_service "$pid"; then
+      printf 'omablade-ctl: refusing to stop PID %s (not opencode serve --service)\n' "$pid" >&2
+      remaining=1
+      continue
+    fi
+    if kill "$pid" 2>/dev/null; then
+      stopped=1
+    else
+      remaining=1
+    fi
+  done
+  for i in {1..20}; do
+    alive=0
+    for pid in "${seen[@]}"; do
+      if opencode_pid_alive "$pid"; then alive=1; fi
+    done
+    (( alive == 0 )) && break
+    sleep 0.1
+  done
+  rm -f "$pidfile"
+  for pid in "${seen[@]}"; do
+    if opencode_pid_alive "$pid"; then
+      printf 'omablade-ctl: PID %s did not exit\n' "$pid" >&2
+      remaining=1
+    fi
+  done
+  (( remaining != 0 )) && return 1
+  if (( stopped )); then
+    printf 'OpenCode server stopped\n'
+  else
+    printf 'OpenCode server is not running\n'
+  fi
+  return 0
+}
+
+cmd_opencode() {
+  local action="${1:-status}" bin out rc
+  case "$action" in
+    -h|--help)
+      usage
+      return 0
+      ;;
+    start|stop|status) ;;
+    *) die "usage: omablade-ctl opencode [start|stop|status]" ;;
+  esac
+  bin="$(opencode_bin || true)"
+  if [[ -z $bin ]]; then
+    die "OpenCode CLI isn't installed; install OpenCode from https://opencode.ai or set a remote server in Settings › OpenCode"
+  fi
+  if opencode_service_supported "$bin"; then
+    case "$action" in
+      status)
+        rc=0
+        out="$("$bin" service status 2>&1)" || rc=$?
+        if (( rc != 0 )); then
+          [[ -n $out ]] && printf '%s\n' "$out" >&2
+          die "could not read OpenCode server status"
+        fi
+        if [[ -z $out || $out == stopped* ]]; then
+          printf '%s\n' "${out:-stopped}"
+          return 1
+        fi
+        printf '%s\n' "$out"
+        return 0
+        ;;
+      start)
+        out="$("$bin" service status 2>/dev/null || true)"
+        if [[ -n $out && $out != stopped* ]]; then
+          printf 'OpenCode server is already running at %s\n' "$out"
+          return 0
+        fi
+        if ! out="$("$bin" service start 2>&1)"; then
+          [[ -n $out ]] && printf '%s\n' "$out" >&2
+          die "could not start OpenCode; check for a conflicting process or port"
+        fi
+        if [[ -n $out ]]; then
+          printf 'OpenCode server started at %s\n' "$out"
+        else
+          printf 'OpenCode server started\n'
+        fi
+        return 0
+        ;;
+      stop)
+        out="$("$bin" service status 2>/dev/null || true)"
+        if [[ -z $out || $out == stopped* ]]; then
+          printf 'OpenCode server is already stopped\n'
+          return 0
+        fi
+        if ! out="$("$bin" service stop 2>&1)"; then
+          [[ -n $out ]] && printf '%s\n' "$out" >&2
+          die "could not stop OpenCode"
+        fi
+        printf 'OpenCode server stopped\n'
+        return 0
+        ;;
+    esac
+  fi
+  case "$action" in
+    status) opencode_fallback_status ;;
+    start) opencode_fallback_start "$bin" ;;
+    stop) opencode_fallback_stop ;;
+  esac
+}
+
 cmd_show() {
   local exe
   exe="$(require_native_bin)"
@@ -1939,6 +2209,10 @@ case "$1" in
     ;;
   doctor)
     cmd_doctor
+    ;;
+  opencode)
+    shift
+    cmd_opencode "$@"
     ;;
   --toggle)
     exec_native "$@"

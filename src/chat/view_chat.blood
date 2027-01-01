@@ -530,16 +530,6 @@ priv fn chat_scroll_clip(chat: ChatState, top: f32, bot: f32, scroll_y: f32) -> 
     scroll_region_clip(top, bot, scroll_y, has_below, 0.0, PANEL_W)
 }
 
-priv fn chat_setup_action_label(conn: OcConnState) -> str {
-    match conn {
-        OcConnState.OfflineInstalled => "Start OpenCode"
-        OcConnState.OfflineMissing => "Get OpenCode"
-        OcConnState.AuthRequired => "Enter Password"
-        OcConnState.NoModels => "Open OpenCode"
-        OcConnState.Unknown | OcConnState.Connected => ""
-    }
-}
-
 priv fn chat_emit_empty_state(mut vs: LauncherViewState, chat: ChatState, vp_clip: ui.Rect) needs { TextMeasure } {
     let enter = if std.os.windows() { "Enter" } else { "↵" }
     if ChatState.is_adopted(chat) {
@@ -555,8 +545,8 @@ priv fn chat_emit_empty_state(mut vs: LauncherViewState, chat: ChatState, vp_cli
         OcConnState.NoModels => view_emit_empty_state(mut vs, EmptyState {
             symbol: "cpu",
             headline: "No models available",
-            message: "Open OpenCode to add a provider or enable a model",
-            hint_label: "Open OpenCode",
+            message: oc_no_models_message(chat.server.install),
+            hint_label: oc_no_models_action_label(chat.server.install),
             hint_keys: "↵",
         }, vp_clip)
         OcConnState.AuthRequired => view_emit_empty_state(mut vs, EmptyState {
@@ -602,7 +592,7 @@ priv fn chat_emit_model_picker(mut vs: LauncherViewState, chat: ChatState, full_
         TYPE_LABEL, 0, RUN_OV, if show_q { Ink.Title } else { Ink.Faint }, State.Rest,
     )
     if shown == 0 {
-        let msg = if chat.server.models_loaded { "No matching models" } else { "Loading models from OpenCode…" }
+        let msg = oc_picker_empty_label(chat.server, p.query)
         let empty_r = chat_picker_row_rect(0)
         view_ink_text(mut vs, empty_r.inset_xy(0.0, (empty_r.h - 20.0) * 0.5), full_clip, msg, TYPE_LABEL, 0, RUN_OV | 1, Ink.Faint, State.Rest)
         return ()
@@ -634,7 +624,7 @@ priv fn chat_emit_footer(mut vs: LauncherViewState, chat: ChatState, toast: str,
         }
         hints.push(FooterHint { label: "Continue in Chat", keys: ["⇥"] })
     } else if is_empty_setup {
-        hints.push(FooterHint { label: chat_setup_action_label(chat.server.conn), keys: ["↵"], primary: true })
+        hints.push(FooterHint { label: oc_conn_action_label(chat.server.conn, chat.server.install), keys: ["↵"], primary: true })
         if !(chat.server.conn is OcConnState.AuthRequired) {
             hints.push(FooterHint { label: "Open Settings", keys: ["⌘", ","] })
         }

@@ -1,0 +1,215 @@
+/// Regression tests for OpenCode provider setup: NoModels guidance, the auth-login action across
+/// install kinds, model picker refresh/Return, and the terminal auth launcher scripts.
+/// No real OpenCode server or process runs.
+namespace switchblade
+
+priv layer ShellOcAuthOkTest: Shell {
+    fn open_url(url: str) -> bool { let _ = url; false }
+    fn open_path(path: str, reveal: bool) -> bool { let _ = path; let _ = reveal; false }
+    fn open_in_editor(path: str) { let _ = path }
+    fn open_in_terminal(path: str) -> bool { let _ = path; false }
+    fn run_process(prog: str, proc_args: Vec<str>) -> bool {
+        let joined = std.text.join(proc_args, " ")
+        let _ = prog
+        assert std.text.contains(joined, "auth login")
+        true
+    }
+    fn run_process_timeout(program: str, arguments: Vec<str>, timeout_ms: u64) -> bool { let _ = program; let _ = arguments; let _ = timeout_ms; false }
+    fn quicklook(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }
+    fn pick_color(host: HostHandle) -> bool { let _ = host; false }
+    fn pick_import(host: HostHandle) -> str { let _ = host; "" }
+    fn review_import(host: HostHandle, plan: ImportPlan, expanding: bool) -> bool { let _ = host; let _ = plan; let _ = expanding; false }
+    fn open_dialog_target(host: HostHandle) -> OpenDialogTarget { let _ = host; open_dialog_decode_target(0) }
+    fn open_dialog_use(host: HostHandle, expected_seq: u64, path: str) -> bool { let _ = host; let _ = expected_seq; let _ = path; false }
+    fn image_to_png(host: HostHandle, req_id: u64, data: [u8], max_w: u64, max_h: u64, dest_path: str) -> bool {
+        let _ = host; let _ = req_id; let _ = data; let _ = max_w; let _ = max_h; let _ = dest_path; false
+    }
+}
+
+priv layer ShellOcAuthDenyTest: Shell {
+    fn open_url(url: str) -> bool { let _ = url; false }
+    fn open_path(path: str, reveal: bool) -> bool { let _ = path; let _ = reveal; false }
+    fn open_in_editor(path: str) { let _ = path }
+    fn open_in_terminal(path: str) -> bool { let _ = path; false }
+    fn run_process(prog: str, proc_args: Vec<str>) -> bool { let _ = prog; let _ = proc_args; false }
+    fn run_process_timeout(program: str, arguments: Vec<str>, timeout_ms: u64) -> bool { let _ = program; let _ = arguments; let _ = timeout_ms; false }
+    fn quicklook(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }
+    fn pick_color(host: HostHandle) -> bool { let _ = host; false }
+    fn pick_import(host: HostHandle) -> str { let _ = host; "" }
+    fn review_import(host: HostHandle, plan: ImportPlan, expanding: bool) -> bool { let _ = host; let _ = plan; let _ = expanding; false }
+    fn open_dialog_target(host: HostHandle) -> OpenDialogTarget { let _ = host; open_dialog_decode_target(0) }
+    fn open_dialog_use(host: HostHandle, expected_seq: u64, path: str) -> bool { let _ = host; let _ = expected_seq; let _ = path; false }
+    fn image_to_png(host: HostHandle, req_id: u64, data: [u8], max_w: u64, max_h: u64, dest_path: str) -> bool {
+        let _ = host; let _ = req_id; let _ = data; let _ = max_w; let _ = max_h; let _ = dest_path; false
+    }
+}
+
+priv fn ocs_render_status(status: OcServerStatus) -> str {
+    let chat = ChatState.new(1)
+    chat.server = status.clone()
+    let vs = LauncherViewState.new()
+    provide { TextMeasure.Fixed } {
+        let _moving = render_chat_view(mut vs, chat, "", 0.0, FrameOptions { mode: ViewMode.Chat }, ActionsMenuState {}, "", ChatClock {}, ui.Rect { x: 0.0, y: 0.0, w: PANEL_W, h: PANEL_H })
+    }
+    bytes_into_str(vs.text)
+}
+
+priv fn ocs_run_sh(script: str, extra_env: str, arg: str) -> bool needs { std.sys.Process } {
+    let d = "$"
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "$extra_env; exec /bin/sh -c \"${d}1\" _ \"${d}2\"")
+    std.sys.arg(mut cmd, "_")
+    std.sys.arg(mut cmd, script)
+    std.sys.arg(mut cmd, arg)
+    std.sys.timeout(mut cmd, 3_000_000_000)
+    shell_run_status_ok(cmd) ?? false
+}
+
+test "NoModels helpers name the provider action and opencode auth login per install" {
+    let bin = OcInstallKind.Binary { path: "/usr/bin/opencode" }
+    let app = OcInstallKind.App { path: "/Applications/OpenCode.app" }
+    let none = OcInstallKind.None
+    assert oc_conn_action_label(OcConnState.NoModels, bin.clone()) == "Connect Provider"
+    assert oc_conn_action_label(OcConnState.NoModels, app.clone()) == "Open OpenCode"
+    assert oc_conn_action_label(OcConnState.NoModels, none.clone()) == "Copy Auth Command"
+    assert oc_conn_action_label(OcConnState.AuthRequired, none.clone()) == "Enter Password"
+    assert oc_conn_action_label(OcConnState.OfflineInstalled, none.clone()) == "Start OpenCode"
+    assert oc_conn_action_label(OcConnState.Connected, none.clone()) == ""
+    assert std.text.contains(oc_no_models_message(bin.clone()), "opencode auth login")
+    assert std.text.contains(oc_no_models_message(app.clone()), "opencode auth login")
+    assert std.text.contains(oc_no_models_message(none.clone()), "opencode auth login")
+
+    assert oc_picker_empty_label(OcServerStatus { conn: OcConnState.Unknown, models_loaded: false }, "") == "Loading models from OpenCode…"
+    let no_models = OcServerStatus { conn: OcConnState.NoModels, models_loaded: true }
+    assert std.text.contains(oc_picker_empty_label(no_models, ""), "opencode auth login")
+    assert oc_picker_empty_label(no_models, "foo") == "No matching models"
+    assert oc_picker_empty_label(OcServerStatus { conn: OcConnState.Connected, models_loaded: true }, "") == "No matching models"
+}
+
+test "NoModels empty Chat renders the install-specific provider action" {
+    let bin_text = ocs_render_status(OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.Binary { path: "/usr/bin/opencode" } })
+    assert std.text.contains(bin_text, "Connect Provider")
+    assert std.text.contains(bin_text, "opencode auth login")
+    let app_text = ocs_render_status(OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.App { path: "/Applications/OpenCode.app" } })
+    assert std.text.contains(app_text, "Open OpenCode")
+    assert std.text.contains(app_text, "opencode auth login")
+    let none_text = ocs_render_status(OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.None })
+    assert std.text.contains(none_text, "Copy Auth Command")
+}
+
+test "oc_launch_auth_login runs opencode auth login only for local CLI installs" {
+    provide { ShellOcAuthOkTest } {
+        assert oc_launch_auth_login(OcInstallKind.Binary { path: "/usr/bin/opencode" })
+        assert !oc_launch_auth_login(OcInstallKind.App { path: "/Applications/OpenCode.app" })
+        assert !oc_launch_auth_login(OcInstallKind.None)
+    }
+    provide { ShellOcAuthDenyTest } {
+        assert !oc_launch_auth_login(OcInstallKind.Binary { path: "/usr/bin/opencode" })
+    }
+}
+
+test "NoModels setup action launches auth login, opens the app, or copies the command" {
+    provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim } {
+        let host = HostHandle { raw: 0 }
+        let vs = LauncherViewState.new()
+
+        // CLI install and working terminal launcher: hide Omablade and schedule a re-probe.
+        let st = test_launcher(ViewMode.Chat, true)
+        st.visible = true
+        st.chat.server = OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.Binary { path: "/usr/bin/opencode" } }
+        provide { ShellOcAuthOkTest } {
+            assert app_chat_setup_action(mut st, mut vs, host, 1_000)
+        }
+        assert !st.visible
+        assert st.overlay.toast == "Opening opencode auth login…"
+        assert st.live.http.oc_reprobe_at_ns == 1_000 + 2_000_000_000
+
+        // CLI install with a failing terminal launcher: copy `opencode auth login` instead of hiding.
+        let st2 = test_launcher(ViewMode.Chat, true)
+        st2.visible = true
+        st2.chat.server = st.chat.server.clone()
+        provide { ShellOcAuthDenyTest } {
+            assert app_chat_setup_action(mut st2, mut vs, host, 2_000)
+        }
+        assert st2.visible
+        let w2 = ClipboardSimControl.writes()
+        assert w2.len() == 1 && w2[0].value == "opencode auth login"
+        assert st2.overlay.toast == "Copied opencode auth login"
+
+        // App install: opening Omablade's OpenCode app is still the primary action.
+        let st3 = test_launcher(ViewMode.Chat, true)
+        st3.visible = true
+        st3.chat.server = OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.App { path: "/Applications/OpenCode.app" } }
+        assert app_chat_setup_action(mut st3, mut vs, host, 3_000)
+        assert st3.live.http.oc_pending_start
+        assert st3.visible
+        assert st3.overlay.toast == "Opening OpenCode…"
+
+        // Remote/custom server without a local install: copy the auth command.
+        let st4 = test_launcher(ViewMode.Chat, true)
+        st4.visible = true
+        st4.chat.server = OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.None }
+        assert app_chat_setup_action(mut st4, mut vs, host, 4_000)
+        assert st4.visible
+        let w4 = ClipboardSimControl.writes()
+        assert w4.len() == 2 && w4[1].value == "opencode auth login"
+        assert st4.overlay.toast == "Copied opencode auth login"
+    } }
+}
+
+test "NoModels model picker refreshes, exposes Connect Provider, and routes Return to auth login" {
+    provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim } {
+        let host = HostHandle { raw: 0 }
+        let st = test_launcher(ViewMode.Chat, false)
+        st.home = resolve_store_home("/nonexistent", "/nonexistent/sb")
+        st.visible = true
+        let status = OcServerStatus { conn: OcConnState.NoModels, models_loaded: true, install: OcInstallKind.Binary { path: "/usr/bin/opencode" } }
+        st.live.http.oc.status = status.clone()
+        st.chat.server = status.clone()
+
+        let acts = build_chat_actions(st.chat)
+        assert acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.ChatConnectProvider && a.title == "Connect Provider" })
+
+        app_chat_picker_open(mut st)
+        assert st.chat.picker.open && st.chat.picker.items.len() == 0
+        assert st.live.http.oc_pending_probe
+        provide { ShellOcAuthOkTest } {
+            assert app_chat_picker_key(mut st, host, KEY_RETURN, KeyMods {}, 2_000)
+        }
+        assert !st.chat.picker.open
+        assert !st.visible
+        assert st.overlay.toast == "Opening opencode auth login…"
+
+        // With models present the picker still selects normally and no connect action is added.
+        let connected = test_launcher(ViewMode.Chat, true)
+        connected.chat.server = OcServerStatus {
+            conn: OcConnState.Connected,
+            models_loaded: true,
+            models: [OcModelInfo { provider_id: "acme", id: "alpha-1", name: "Alpha One" }],
+        }
+        assert !build_chat_actions(connected.chat).any(|a: RowAction| -> bool { a.kind is RowActionKind.ChatConnectProvider })
+    } }
+}
+
+test "Linux opencode auth login launcher script runs opencode auth login in a terminal" {
+    if !std.os.linux() { return () }
+    provide { std.sys.Host } {
+        let tmp = "/tmp/sb_oc_auth_lin_test_${std.perf.now_ns()}"
+        let bin = "$tmp/bin"
+        let log = "$tmp/launched.txt"
+        let tmp_cleanup = tmp.clone()
+        defer { let _ = try std.sys.Fs.remove_tree(tmp_cleanup) }
+        let _ = (try std.sys.Fs.make_dir_all(bin)).ok()
+        let d = "$"
+        let _ = (try std.sys.Fs.write("$bin/opencode", std.bytes.of_str("#!/bin/sh\nexit 0\n"))).ok()
+        let _ = (try std.sys.Fs.write("$bin/nohup", std.bytes.of_str("#!/bin/sh\nexec \"${d}@\"\n"))).ok()
+        let _ = (try std.sys.Fs.write("$bin/foot", std.bytes.of_str("#!/bin/sh\nprintf '%s\\n' \"${d}*\" > '$log'\n"))).ok()
+        assert shell_exec_ok("/bin/chmod", ["0755", "$bin/opencode", "$bin/nohup", "$bin/foot"])
+        let auth_sh = oc_linux_auth_login_script()
+        assert ocs_run_sh(auth_sh, "export PATH='$bin' HOME='$tmp/home' TERMINAL='' WAYLAND_DISPLAY=wayland-0", "")
+        let _ = shell_exec_ok("/bin/sh", ["-c", "for i in 1 2 3 4 5 6 7 8 9 10; do [ -s '$log' ] && exit 0; sleep 0.05; done; exit 1"])
+        let got = (try std.sys.Fs.read_text(log)).ok() ?? ""
+        assert std.text.contains(got, "$bin/opencode auth login")
+    }
+}

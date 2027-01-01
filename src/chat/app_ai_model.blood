@@ -385,8 +385,12 @@ priv fn chat_picker_row_rect(vi: u64) -> ui.Rect {
 }
 
 priv fn app_chat_picker_open(mut st: LauncherState) {
-    if st.is_live() && !st.live.http.oc.status.models_loaded {
-        st.live.http.oc_pending_probe = true
+    if st.is_live() {
+        let conn = st.live.http.oc.status.conn
+        if !st.live.http.oc.status.models_loaded || conn is OcConnState.NoModels || conn is OcConnState.AuthRequired
+            || conn is OcConnState.OfflineInstalled || conn is OcConnState.OfflineMissing {
+            st.live.http.oc_pending_probe = true
+        }
     }
     if st.is_live() || st.live.http.oc.status.models.len() > 0 || st.live.http.oc.status.default_model.len() > 0 {
         st.chat.server = st.live.http.oc.status.clone()
@@ -428,7 +432,7 @@ priv fn app_chat_picker_set_query(mut st: LauncherState, q: str) {
     st.dirty = true
 }
 
-priv fn app_chat_picker_key(mut st: LauncherState, host: HostHandle, key: u32, m: KeyMods, now_ns: u64) -> bool needs { AppServices } {
+priv fn app_chat_picker_key(mut st: LauncherState, host: HostHandle, key: u32, m: KeyMods, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if !(st.mode is ViewMode.Chat) || !st.chat.picker.open { return false }
     if key == KEY_ESCAPE || (m.only_cmd() && key == 'm') {
         app_chat_picker_close(mut st)
@@ -441,6 +445,9 @@ priv fn app_chat_picker_key(mut st: LauncherState, host: HostHandle, key: u32, m
     } else if key == KEY_UP && n > 0 {
         st.chat.picker.sel = if st.chat.picker.sel > 0 { st.chat.picker.sel - 1 } else { n - 1 }
         st.dirty = true
+    } else if key == KEY_RETURN && n == 0 && st.chat.server.conn is OcConnState.NoModels {
+        app_chat_picker_close(mut st)
+        let _ = app_chat_connect_provider(mut st, host, now_ns)
     } else if key == KEY_RETURN && n > 0 {
         let choice = st.chat.picker.items[std.num.min(st.chat.picker.sel, n - 1)].clone()
         app_chat_picker_apply(mut st, host, choice, now_ns)

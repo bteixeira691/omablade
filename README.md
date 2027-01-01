@@ -121,6 +121,20 @@ Press `Esc` to close (in an Omarchy submenu it clears the query first and then s
 
 > **Note:** Omablade is a launcher, not an Omarchy menu replacement. Super+Space still opens Omarchy's own menu. Use Omablade if you prefer a search-first launcher with the same theme and actions.
 
+## AI Chat (OpenCode)
+
+Ask AI and Chat use a local or remote OpenCode server. To manage the local background server (`opencode serve --service`) from the terminal:
+
+```sh
+omablade-ctl opencode status   # prints the URL, or "stopped" and exits non-zero
+omablade-ctl opencode start    # starts the local server
+omablade-ctl opencode stop     # stops the local server
+```
+
+It uses the `opencode` CLI on `PATH` (or `~/.opencode/bin`, `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`), preferring `opencode service start|stop|status` and falling back to `opencode serve --service` when that subcommand is unavailable. If the CLI is missing it prints the install location and the Settings › OpenCode remote-server alternative.
+
+When Chat has no authenticated provider (`No models available`), the empty state names the exact next step, `opencode auth login`, instead of opening opencode.ai after a local CLI install. Press **Return** to launch `opencode auth login` in a terminal (CLI install), open OpenCode Desktop (app install), or copy the command (remote/custom server). **⌘M** opens the searchable model picker and refreshes the live catalog; with no models, **Return** in the picker runs the same connect-provider action, and once a provider is authenticated the picker lists its models and variants. The same connect action is available from **⌘K → Connect Provider**, and **Settings › OpenCode** keeps the server URL, password and default model controls.
+
 ## Updating
 
 For a plugin install:
