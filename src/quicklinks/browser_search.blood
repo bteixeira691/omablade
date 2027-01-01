@@ -1,11 +1,14 @@
-/// Browser-prefixed web search: typing `firefox: query`, `chrome: query`, `brave: query` (and the
-/// other installed browsers) turns everything after the first colon into a search opened in that
-/// browser. Browsers are discovered from the scanned application catalog, so no configuration is
-/// needed and every browser-typed query just needs one URL launch.
+/// Browser-prefixed web search: type a browser keyword (`firefox`, `chrome`, `chromium`, `edge`, …)
+/// and press Tab to stage a browser search, then type the query and press Tab; or type
+/// `firefox: query` / `firefox query` directly. Browsers are discovered from the scanned application
+/// catalog, so no configuration is needed and every browser-typed query is one URL launch.
 namespace switchblade
 
 /// Fallback search engine used when neither the Web Search setting nor the `g` quicklink supplies one.
 pub const BROWSER_SEARCH_URL: str = "https://www.google.com/search?q={query}"
+
+/// Sentinel id for the ephemeral quicklink staged by a browser keyword (`firefox` + Tab).
+pub const BROWSER_STAGED_QUICKLINK_ID: u32 = 4294967295
 
 /// True for an HTTP(S) search URL template that contains `{query}`.
 pub fn browser_search_template_valid(raw: str) -> bool {
@@ -225,7 +228,7 @@ priv fn browser_family_alias(family: str, prefix: str) -> bool {
 
 priv fn browser_entry_matches_prefix(e: BrowserEntry, prefix: str) -> bool {
     if prefix.len() == 0 { return false }
-    if prefix == e.keyword || prefix == e.bundle_l { return true }
+    if prefix == e.keyword || prefix == e.bundle_l || prefix == e.title_l { return true }
     if prefix == browser_slug(e.title_l) { return true }
     if e.keyword == e.family && browser_family_alias(e.family, prefix) { return true }
     false
@@ -281,29 +284,101 @@ pub fn browser_entries(cat: CatalogIndex) -> Vec<BrowserEntry> {
     out
 }
 
-/// `<browser>: <query>` for an installed browser alias. Everything after the first colon is the
-/// search text; an empty query or an unknown prefix returns None so normal search takes over.
-pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<BrowserSearchHit> {
-    let q = std.text.trim(raw_query)
-    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
-    let colon: u64 = q.len()
-    for i: u64 in 0..q.len() {
-        if q.byte(i) == ':' { colon = i; break () }
+/// Known browser desktop identifiers used when a browser keyword is requested but the catalog
+/// does not list it; launching falls back to the default browser with the normal toast.
+priv fn known_browser_search_hit(prefix: str) -> Option<BrowserSearchHit> {
+    match prefix {
+        "firefox" | "ff" => .Some(BrowserSearchHit { keyword: "firefox", name: "Firefox", app: "firefox", query: "" }),
+        "chrome" | "google chrome" | "google-chrome" => .Some(BrowserSearchHit { keyword: "chrome", name: "Google Chrome", app: "google-chrome", query: "" }),
+        "chromium" => .Some(BrowserSearchHit { keyword: "chromium", name: "Chromium", app: "chromium", query: "" }),
+        "edge" | "microsoft edge" | "microsoft-edge" | "msedge" => .Some(BrowserSearchHit { keyword: "edge", name: "Microsoft Edge", app: "microsoft-edge", query: "" }),
+        _ => .None,
     }
-    if colon == 0 || colon >= q.len() { return .None }
-    for i: u64 in 0..colon {
-        let b = q.byte(i)
-        if b == ' ' || b == '\t' { return .None }
-    }
-    let arg = std.text.trim(q[colon + 1..q.len()])
-    if arg.len() == 0 { return .None }
-    let prefix = std.text.lower(q[0..colon])
-    for e in browser_entries(cat) {
+}
+
+priv fn browser_search_hit(entries: Vec<BrowserEntry>, prefix: str, arg: str) -> Option<BrowserSearchHit> {
+    for e in entries {
         if browser_entry_matches_prefix(e, prefix) {
             return .Some(BrowserSearchHit { keyword: e.keyword.clone(), name: e.name.clone(), app: e.app.clone(), query: arg.clone() })
         }
     }
+    let fallback = known_browser_search_hit(prefix) ?? return .None
+    .Some(BrowserSearchHit { query: arg.clone(), ..fallback })
+}
+
+/// Exact bare browser keyword/title (`firefox`, `chrome`, `google chrome`, `chromium`, `edge`,
+/// `microsoft edge`, `ff`, …) for staged keyword search: type the keyword, press Tab, then query.
+pub fn match_browser_keyword(cat: CatalogIndex, raw_query: str) -> Option<BrowserSearchHit> {
+    let raw = std.text.trim(raw_query)
+    if raw.len() == 0 || std.text.contains(raw, "\n") || std.text.contains(raw, "\r") || std.text.contains(raw, ":") {
+        return .None
+    }
+    let low = std.text.lower(raw)
+    for e in browser_entries(cat) {
+        if low == e.keyword || low == e.title_l || low == browser_slug(e.title_l)
+            || low == browser_slug(e.bundle_l) || browser_family_alias(e.family, low) {
+            return .Some(BrowserSearchHit { keyword: e.keyword.clone(), name: e.name.clone(), app: e.app.clone(), query: "" })
+        }
+    }
+    known_browser_search_hit(low)
+}
+
+/// `<browser>: <query>` or `<browser> <query>` for an installed browser alias. An empty query or
+/// an unknown prefix returns None so normal search takes over.
+pub fn match_browser_search(cat: CatalogIndex, raw_query: str) -> Option<BrowserSearchHit> {
+    let q = std.text.trim(raw_query)
+    if q.len() == 0 || std.text.contains(q, "\n") || std.text.contains(q, "\r") { return .None }
+    let entries = browser_entries(cat)
+    let colon: u64 = q.len()
+    for i: u64 in 0..q.len() {
+        if q.byte(i) == ':' { colon = i; break () }
+    }
+    if colon < q.len() {
+        if colon == 0 { return .None }
+        for i: u64 in 0..colon {
+            let b = q.byte(i)
+            if b == ' ' || b == '\t' { return .None }
+        }
+        let arg = std.text.trim(q[colon + 1..q.len()])
+        if arg.len() == 0 { return .None }
+        let prefix = std.text.lower(q[0..colon])
+        return browser_search_hit(entries, prefix, arg)
+    }
+    for i: u64 in 0..q.len() {
+        let b = q.byte(i)
+        if b != ' ' && b != '\t' { continue }
+        if i == 0 { continue }
+        let arg = std.text.trim(q[i + 1..q.len()])
+        if arg.len() == 0 { continue }
+        let prefix = std.text.lower(q[0..i])
+        if browser_search_hit(entries, prefix, arg) is .Some(hit) { return .Some(hit) }
+    }
     .None
+}
+
+/// Ephemeral quicklink used by the staged browser keyword flow (pill `Firefox`, then query + Tab).
+pub fn browser_search_staged_quicklink(hit: BrowserSearchHit, links: Vec<Quicklink>, custom_url: str) -> Quicklink {
+    Quicklink {
+        id: QuicklinkId { raw: BROWSER_STAGED_QUICKLINK_ID },
+        keyword: hit.keyword.clone(),
+        keyword_lower: std.text.lower(hit.keyword),
+        name: hit.name.clone(),
+        name_lower: std.text.lower(hit.name),
+        url: browser_search_url(links, custom_url),
+        symbol: "globe",
+        app: hit.app.clone(),
+        label: "",
+    }
+}
+
+/// Staged browser search quicklink when `raw_query` is exactly a browser keyword/title.
+pub fn browser_keyword_quicklink(cat: CatalogIndex, raw_query: str, links: Vec<Quicklink>, custom_url: str) -> Option<Quicklink> {
+    let hit = match_browser_keyword(cat, raw_query) ?? return .None
+    .Some(browser_search_staged_quicklink(hit, links, custom_url))
+}
+
+pub fn browser_quicklink_is_staged(ql: Quicklink) -> bool {
+    ql.id.raw == BROWSER_STAGED_QUICKLINK_ID
 }
 
 /// Root row for a browser search: an inline Quicklink-styled row pinned above Results.
@@ -342,8 +417,8 @@ priv fn browser_completion_prefix(low_q: str, target: str) -> bool {
     true
 }
 
-/// `browser: ` completion for a selected browser App row when the query is still a prefix of the
-/// browser's keyword, title, or desktop id. Empty for every other row or query.
+/// Browser keyword completion for a selected browser App row when the query is still a prefix of
+/// the browser's keyword, title, or desktop id. Empty for every other row or query.
 pub fn browser_app_completion(cat: CatalogIndex, row: DisplayRow, raw_query: str) -> Option<str> {
     if !(row.kind is DisplayRowKind.App) || row.app_lifecycle is .Some { return .None }
     let q = std.text.trim(raw_query)
@@ -374,10 +449,10 @@ pub fn browser_app_completion(cat: CatalogIndex, row: DisplayRow, raw_query: str
         || browser_completion_prefix(q_low, a.title_lower)
         || browser_completion_prefix(q_low, bundle_l)
     if !matches { return .None }
-    .Some("${keyword}: ")
+    .Some(keyword.clone())
 }
 
-/// Ghost suffix shown after `query` when Tab will complete `completion` (e.g. `fox: ` for `fire`).
+/// Ghost suffix shown after `query` when Tab will complete `completion` (e.g. `fox` for `fire`).
 pub fn browser_completion_ghost(query: str, completion: str) -> str {
     if query.len() == 0 || completion.len() == 0 { return "" }
     if completion.len() <= query.len() || !browser_completion_prefix(std.text.lower(query), completion) {

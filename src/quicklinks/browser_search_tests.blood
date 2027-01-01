@@ -84,6 +84,45 @@ test "browser search discovers, dedupes and matches installed browsers" {
     if match_browser_search(cat, "firefox:8080") is .Some(h) {
         assert h.keyword == "firefox" && h.query == "8080"
     } else { assert false }
+    if match_browser_search(cat, "firefox niri config") is .Some(h) {
+        assert h.keyword == "firefox" && h.name == "Firefox" && h.query == "niri config"
+    } else { assert false }
+    if match_browser_search(cat, "chrome docs") is .Some(h) {
+        assert h.keyword == "chrome" && h.name == "Google Chrome" && h.query == "docs"
+    } else { assert false }
+    if match_browser_search(cat, "google chrome docs") is .Some(h) {
+        assert h.keyword == "chrome" && h.name == "Google Chrome" && h.query == "docs"
+    } else { assert false }
+    if match_browser_search(cat, "chromium tabs") is .Some(h) {
+        assert h.keyword == "chromium" && h.query == "tabs"
+    } else { assert false }
+    if match_browser_search(cat, "edge news") is .Some(h) {
+        assert h.keyword == "edge" && h.name == "Microsoft Edge" && h.query == "news"
+    } else { assert false }
+    if match_browser_keyword(cat, "firefox") is .Some(h) {
+        assert h.keyword == "firefox" && h.name == "Firefox" && h.query == ""
+    } else { assert false }
+    if match_browser_keyword(cat, "Google Chrome") is .Some(h) {
+        assert h.keyword == "chrome" && h.name == "Google Chrome"
+    } else { assert false }
+    if match_browser_keyword(cat, "chrome") is .Some(h) {
+        assert h.keyword == "chrome"
+    } else { assert false }
+    if match_browser_keyword(cat, "chromium") is .Some(h) {
+        assert h.keyword == "chromium"
+    } else { assert false }
+    if match_browser_keyword(cat, "Microsoft Edge") is .Some(h) {
+        assert h.keyword == "edge" && h.name == "Microsoft Edge"
+    } else { assert false }
+    if match_browser_keyword(cat, "edge") is .Some(h) {
+        assert h.keyword == "edge"
+    } else { assert false }
+    assert match_browser_keyword(cat, "fire") is .None
+    assert match_browser_keyword(cat, "firefox: niri") is .None
+    let bare = bs_real_catalog()
+    if match_browser_keyword(bare, "edge") is .Some(h) {
+        assert h.keyword == "edge" && h.name == "Microsoft Edge" && h.app == "microsoft-edge"
+    } else { assert false }
 
     assert match_browser_search(cat, "firefox:") is .None
     assert match_browser_search(cat, "firefox:   ") is .None
@@ -112,7 +151,7 @@ test "browser search emits a pinned inline Root row and launches the chosen brow
 
     let acts = build_actions_for_row(row, SearchIndex.from_entries([]), UsageStore.new(), OverrideStore.new(), "firefox: niri config", 1000, Platform.Linux)
     assert acts.len() == 2
-    assert acts[0].kind is RowActionKind.OpenUrl && acts[0].title == "Search in Firefox"
+    assert acts[0].kind is RowActionKind.OpenUrl && acts[0].title == "Search in Firefox" && acts[0].shortcut == "⇥"
     assert acts[1].kind is RowActionKind.CopyUrl
     assert !acts.any(|a: RowAction| -> bool { a.kind is RowActionKind.EditQuicklink || a.kind is RowActionKind.DeleteQuicklink })
 
@@ -155,26 +194,26 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
     let fire_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "fire", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
     assert fire_rows.len() > 0 && fire_rows[0].kind is DisplayRowKind.App && fire_rows[0].title == "Firefox"
     let fire_row = fire_rows[0]
-    assert browser_app_completion(cat, fire_row, "fire") == .Some("firefox: ")
-    assert browser_app_completion(cat, fire_row, "FIRE") == .Some("firefox: ")
-    assert browser_app_completion(cat, fire_row, "firefox") == .Some("firefox: ")
+    assert browser_app_completion(cat, fire_row, "fire") == .Some("firefox")
+    assert browser_app_completion(cat, fire_row, "FIRE") == .Some("firefox")
+    assert browser_app_completion(cat, fire_row, "firefox") == .Some("firefox")
     assert browser_app_completion(cat, fire_row, "firefox:") is .None
     assert browser_app_completion(cat, fire_row, "") is .None
     assert browser_app_completion(cat, fire_row, "xyz") is .None
-    assert browser_completion_ghost("fire", "firefox: ") == "fox: "
+    assert browser_completion_ghost("fire", "firefox") == "fox"
     assert match_browser_search(cat, "firefox:what") is .Some
     let shim_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "Browser", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
     assert shim_rows.len() > 0 && shim_rows[0].kind is DisplayRowKind.App
     assert browser_app_completion(cat, shim_rows[0], "Browser") is .None
     assert browser_app_completion(cat, shim_rows[0], "brow") is .None
-    assert browser_completion_ghost("FIRE", "firefox: ") == "fox: "
-    assert browser_completion_ghost("firefox: ", "firefox: ") == ""
-    assert browser_completion_ghost("zzz", "firefox: ") == ""
+    assert browser_completion_ghost("FIRE", "firefox") == "fox"
+    assert browser_completion_ghost("firefox", "firefox") == ""
+    assert browser_completion_ghost("zzz", "firefox") == ""
 
     let chrome_rows = build_root_rows(cat, SearchIndex.from_entries([]), [], [], builtin_quicklinks(), [], [], [], UsageStore.new(), OverrideStore.new(), "goo", SearchScope.Root, RootQueryContext { now_s: 1000, limit: 10, platform: Platform.Linux })
     assert chrome_rows.len() > 0 && chrome_rows[0].kind is DisplayRowKind.App
-    assert browser_app_completion(cat, chrome_rows[0], "goo") == .Some("chrome: ")
-    assert browser_app_completion(cat, chrome_rows[0], "chr") == .Some("chrome: ")
+    assert browser_app_completion(cat, chrome_rows[0], "goo") == .Some("chrome")
+    assert browser_app_completion(cat, chrome_rows[0], "chr") == .Some("chrome")
 
     provide { std.sys.Host } {
         provide { AppTest } {
@@ -190,11 +229,12 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
             app_handle_key(mut st, mut vs, host, KEY_TAB, MOD_SHIFT, 100)
             assert st.query == "fire"
             app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 200)
-            assert st.query == "firefox: " && st.mode is ViewMode.Root
+            assert st.query == "firefox" && st.mode is ViewMode.Root
             app_set_query_plain(mut st, "firefox: niri config")
             app_refresh_results(mut st, mut vs, host)
             assert st.rows.len() > 0 && row_is_browser_search(st.rows[0])
             assert st.rows[0].title == "Search Firefox for \"niri config\""
+            assert app_root_tab_target(st) == RootTabTarget.BrowserSearchSubmit
 
             // Non-browser rows and Files scope do not get browser completion.
             app_set_query_plain(mut st, "o")
@@ -205,6 +245,83 @@ test "Tab on a selected browser app completes `browser: ` into the search field"
             st.scope = SearchScope.Files
             app_refresh_results(mut st, mut vs, host)
             assert app_root_tab_target(st) != RootTabTarget.BrowserComplete
+        }
+    }
+}
+
+test "browser keyword Tab stages search like a quicklink, then query Tab opens it" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, true)
+            st.catalog.cat = bs_catalog()
+            st.catalog.quicklinks = builtin_quicklinks()
+            for q in ["firefox", "chrome", "google chrome", "chromium", "edge", "microsoft edge"] {
+                app_set_query_plain(mut st, q)
+                app_refresh_results(mut st, mut vs, host)
+                assert app_root_tab_target(st) == RootTabTarget.BrowserEnterArg
+            }
+            app_set_query_plain(mut st, "firefox")
+            app_refresh_results(mut st, mut vs, host)
+            assert app_root_tab_target(st) == RootTabTarget.BrowserEnterArg
+            app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 100)
+            assert st.query == "" && st.rows.len() == 1
+            assert row_is_browser_search(st.rows[0]) && st.rows[0].subtitle == "Firefox"
+            assert st.rows[0].kind_label == "Browser"
+            assert st.rows[0].title == "Search Firefox..."
+            app_set_query_plain(mut st, "niri config")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows[0].title == "Search Firefox for \"niri config\""
+            assert app_root_tab_target(st) == RootTabTarget.QuicklinkSubmit
+            app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 200)
+            assert !st.visible && st.panel.reset_to_root_on_show
+        }
+    }
+}
+
+test "browser keyword aliases stage the matching installed browser" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            for pair in [("chrome", "Google Chrome"), ("google chrome", "Google Chrome"), ("chromium", "Chromium"), ("edge", "Microsoft Edge"), ("microsoft edge", "Microsoft Edge")] {
+                let q = pair.0
+                let want = pair.1
+                let st = test_launcher(ViewMode.Root, true)
+                st.catalog.cat = bs_catalog()
+                st.catalog.quicklinks = builtin_quicklinks()
+                app_set_query_plain(mut st, q)
+                app_refresh_results(mut st, mut vs, host)
+                assert app_root_tab_target(st) == RootTabTarget.BrowserEnterArg
+                app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 100)
+                assert st.rows.len() == 1 && row_is_browser_search(st.rows[0]) && st.rows[0].subtitle == want
+            }
+        }
+    }
+}
+
+test "Tab submits a browser search row and hides the launcher" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, true)
+            st.catalog.cat = bs_catalog()
+            st.catalog.quicklinks = builtin_quicklinks()
+            app_set_query_plain(mut st, "firefox: niri config")
+            app_refresh_results(mut st, mut vs, host)
+            assert st.rows.len() > 0 && row_is_browser_search(st.rows[0])
+            assert app_root_tab_target(st) == RootTabTarget.BrowserSearchSubmit
+            let vs_render = LauncherViewState.new()
+            LauncherViewState.settle_motion(mut vs_render)
+            provide { TextMeasure.Fixed } {
+                render_launcher(mut vs_render, st, FrameOptions { mode: ViewMode.Root, headless: true }, 1000, 1000)
+            }
+            let footer_text = bytes_into_str(vs_render.text)
+            assert std.text.contains(footer_text, "Search in Firefox") && std.text.contains(footer_text, "⇥")
+            app_handle_key(mut st, mut vs, host, KEY_TAB, 0, 100)
+            assert !st.visible && st.panel.reset_to_root_on_show
         }
     }
 }

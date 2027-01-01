@@ -75,6 +75,33 @@ test "power-of-10 expression and combined conversions stay exact (#953)" {
     assert conv_edge_ans("1 B / 3 to B").copy_text == "0.3333"
 }
 
+test "power-of-10 arithmetic after the target unit stays exact (#2131)" {
+    let cases: [(str, str, str); 13] = [
+        ("8192.2 TB to B", "8192200000000000 B", "8192200000000000"),
+        ("8192.2 TB to B / 1", "8192200000000000 B", "8192200000000000"),
+        ("8192.2 TB to B / 2", "4096100000000000 B", "4096100000000000"),
+        ("8192.2 TB to B/2", "4096100000000000 B", "4096100000000000"),
+        ("8192.2 TB to B ÷ 2", "4096100000000000 B", "4096100000000000"),
+        ("8192.2 TB / 2 to B", "4096100000000000 B", "4096100000000000"),
+        ("8192.2 TB/2 to B", "4096100000000000 B", "4096100000000000"),
+        ("1.001 TB to B / 2", "500500000000 B", "500500000000"),
+        ("1 TB + 1 GB to B / 2", "500500000000 B", "500500000000"),
+        ("8192.2 TB to B + 1", "8192200000000001 B", "8192200000000001"),
+        ("1 TB to B + 20 * 2", "1000000000040 B", "1000000000040"),
+        ("1.001 TB to B + 10%", "1101100000000 B", "1101100000000"),
+        ("1 B to B / 2", "0.5 B", "0.5"),
+    ]
+    for (q, title, copy) in cases {
+        let a = conv_edge_ans(q)
+        assert a.title == title && a.copy_text == copy
+    }
+    assert conv_edge_ans("1 B to B / 3").copy_text == "0.3333"
+    assert conv_edge_ans("8 Mb to MB / 2").title == "0.5 MB"
+    let eu = LocaleFormat { numbers: NumberStyle.DotComma }
+    let eu_ans = eval_convert_in("8192,2 TB to B / 2", RateTable.offline(), DEFAULT_CURRENCY, eu)
+    assert eu_ans is .Some(a) && a.copy_text == "4096100000000000"
+}
+
 test "leading minus on feet and inches applies to both parts (#954)" {
     let a = conv_edge_ans("-5 ft 6 in to cm")
     assert a.title == "-167.64 cm" && a.copy_text == "-167.64"

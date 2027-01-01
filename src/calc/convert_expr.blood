@@ -51,13 +51,7 @@ priv fn conv_expr_find_target(lower: str, want_tail: bool) -> Option<(u64, u64, 
                     let word_ok = is_sym || (after_sep < n && std.text.is_ascii_space(lower.byte(after_sep)))
                     let dst_at = skip_spaces(lower, after_sep)
                     if word_ok && dst_at < n {
-                        if conv_parse_unit_token(lower, dst_at) is .Some(raw_dst) {
-                            // `mxn/2` reads `mxn/` as one unit word; split off the trailing `/` for tail math.
-                            let dst = if want_tail && raw_dst.text.len() > 1 && raw_dst.text.ends_with("/") {
-                                ConvToken { text: raw_dst.text[0..(raw_dst.text.len() - 1)].clone(), end: raw_dst.end - 1 }
-                            } else {
-                                raw_dst
-                            }
+                        if conv_parse_unit_token(lower, dst_at) is .Some(dst) {
                             let tail_at = skip_spaces(lower, dst.end)
                             let end_ok = if want_tail { conv_expr_starts_tail_op(lower, tail_at) } else { tail_at == n }
                             if end_ok {
@@ -142,8 +136,20 @@ priv fn conv_expr_parse_combined(raw_lhs: str, lhs: str, rates: RateTable, dst_t
     let dst_is_time = match dst_hit { .Some(u) => u.kind is ConvKind.Time, .None => false }
     let dst_is_css = match dst_hit { .Some(u) => u.kind is ConvKind.Css, .None => false }
     let dst_is_yr_mo = match dst_hit { .Some(u) => u.kind is ConvKind.Time && (u.label == "yr" || u.label == "mo"), .None => false }
-
     let first = conv_expr_parse_qty(raw_lhs, lhs, 0, rates, dst_is_time, dst_is_css, style) ?? return .None
+    let retry_css = !dst_is_css && first.src_name == "pt"
+    if conv_expr_parse_combined_from(raw_lhs, lhs, rates, move first, dst_is_yr_mo, style) is .Some(hit) {
+        return .Some(hit)
+    }
+    // `pt` defaults to pints; retry as CSS points when paired with a CSS term and an ambiguous target (`12 pt + 4 px to pt`).
+    if retry_css {
+        let css_first = conv_expr_parse_qty(raw_lhs, lhs, 0, rates, false, true, style) ?? return .None
+        return conv_expr_parse_combined_from(raw_lhs, lhs, rates, move css_first, false, style)
+    }
+    .None
+}
+
+priv fn conv_expr_parse_combined_from(raw_lhs: str, lhs: str, rates: RateTable, move first: ConvExprQty, dst_is_yr_mo: bool, style: NumberStyle) -> Option<(f64, ConvUnit, str, bool)> {
     let kind = first.unit.kind
     if kind is ConvKind.Temp { return .None }
     let is_money = kind is ConvKind.Money || kind is ConvKind.Crypto

@@ -62,7 +62,7 @@ priv fn app_whats_new_dismiss(mut st: LauncherState, host: HostHandle) needs { A
 
 /// Open the What's New overlay for the pending upgrade (if any) or recent releases, clearing and
 /// recording any pending upgrade notice so it only surfaces once per version.
-priv fn app_whats_new_open(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
+priv fn app_whats_new_open(mut st: LauncherState, host: HostHandle) needs { AppServices, std.sys.Clock } {
     let from_ver = st.rt.whats_new_from.clone()
     let cur = st.rt.updater.version.clone()
     if from_ver.len() > 0 {
@@ -72,7 +72,8 @@ priv fn app_whats_new_open(mut st: LauncherState, mut vs: LauncherViewState, hos
             app_rebuild_root_keeping_selection(mut st, host)
         }
     }
-    if !st.visible { app_summon(mut st, mut vs, host, now_ns) }
+    app_template_form_reset(mut st)
+    app_script_output_reset(mut st)
     ActionsMenuState.close(mut st.overlay.actions)
     let entries = embedded_changelog_entries()
     let chosen = whats_new_select_entries(entries, from_ver, cur)

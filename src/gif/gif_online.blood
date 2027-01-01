@@ -183,7 +183,7 @@ priv fn gif_redact_secrets(msg: str, cfg: GifConfig) -> str {
 /// Strictly accept `https://` URLs with no whitespace/control bytes, no userinfo, and a dotted host.
 priv fn gif_is_safe_https_url(url: str) -> bool {
     if url.len() <= 8 || url.len() > GIF_ONLINE_MAX_URL_LEN { return false }
-    if !std.text.eq_ignore_ascii_case(url[0..8], "https://") { return false }
+    if url.byte(7) != '/' || !std.text.eq_ignore_ascii_case(url[0..8], "https://") { return false }
     for i in 0..url.len() {
         let b = url.byte(i)
         if b <= ' ' || b == 0x7f || b == '\\' { return false }

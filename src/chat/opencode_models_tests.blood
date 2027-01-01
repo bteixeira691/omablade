@@ -399,7 +399,7 @@ test "chat_wrap_error_lines wraps long and multi-line errors without losing text
     let h_long = ChatState.error_h(st)
     assert h_long > h_short && h_long > 0.0
     assert ChatState.content_h(st, 300.0) > content_short
-    let expected_h: f32 = 12.0 + 6.0 + wrapped.len().to_f32() * CHAT_ERR_LINE_H + 24.0
+    let expected_h: f32 = chat_error_lead(st) + 6.0 + wrapped.len().to_f32() * CHAT_ERR_LINE_H + 24.0
     assert (ChatState.error_h(st) - expected_h).abs() < 0.001
 }
 
@@ -434,7 +434,8 @@ test "render_chat_view draws every empty-Chat setup state" {
     assert std.text.contains(connected, "Type a question above")
     let no_models = ocmt_render_empty_state(OcConnState.NoModels)
     assert std.text.contains(no_models, "No models available")
-    assert std.text.contains(no_models, "Open OpenCode")
+    assert std.text.contains(no_models, "opencode auth login")
+    assert std.text.contains(no_models, "Copy Auth Command")
     let auth = ocmt_render_empty_state(OcConnState.AuthRequired)
     assert std.text.contains(auth, "Password required")
     assert std.text.contains(auth, "Enter Password")
@@ -570,6 +571,10 @@ test "oc_macos terminal launch script resolves CLI, quotes paths, cleans up, and
         let qscript = oc_macos_term_launch_script_with(open_stub, "")
         assert ocmt_run_sh(qscript, "export PATH=\"$tmp/o'brien bin:$bin\" HOME='$tmp/home' TMPDIR='$work'", "ses_quote_1")
         assert std.text.trim((try std.sys.Fs.read_text(runlog)).ok() ?? "") == "q:--session ses_quote_1"
+        // Auth login reuses the same terminal file and passes `auth login`.
+        let auth_script = oc_macos_term_script_with(open_stub, brew, true)
+        assert ocmt_run_sh(auth_script, env_base, "")
+        assert std.text.trim((try std.sys.Fs.read_text(runlog)).ok() ?? "") == "$home_real|auth login"
     }
 }
 

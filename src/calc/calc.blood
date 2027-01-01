@@ -116,8 +116,9 @@ priv fn parse_term(mut p: CalcParser) -> Option<CalcVal> {
                     acc = acc / rv.value
                     scale = std.num.max(scale, acc.abs() * rs) / rv.value.abs()
                 } else if rem_f64(acc, rv.value) is .Some(rm) {
+                    let exact_int = acc == trunc_f64(acc) && rv.value == trunc_f64(rv.value)
                     acc = rm
-                    scale = if rm == 0.0 { 0.0 } else { std.num.max(scale, rm.abs()) }
+                    scale = if rm == 0.0 { 0.0 } else if exact_int { rm.abs() } else { std.num.max(scale, rm.abs()) }
                 } else {
                     ok = false
                     break ()

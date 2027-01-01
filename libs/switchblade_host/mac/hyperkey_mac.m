@@ -28,6 +28,7 @@
 #include <unistd.h>
 
 #include "summon_keys_core.h"
+#include "hyperkey_watch_mac.h"
 
 extern char **environ;
 
@@ -471,6 +472,7 @@ static bool hk_marker_write(NSString *path, NSString *restore) {
 }
 
 static void hk_release(void) {
+    hk_watch_stop();
     if (g_hk_lease >= 0) close(g_hk_lease);
     g_hk_lease = -1;
     g_hk_marker = nil;
@@ -478,6 +480,7 @@ static void hk_release(void) {
 }
 
 static bool hk_restore(void) {
+    hk_watch_stop();
     g_hk_apply = nil;
     atomic_store(&g_hk_consuming, false);
     (void)switchblade_summon_keys_set_hyper(false, false, 0);
@@ -534,6 +537,23 @@ static bool hk_latest(uint64_t generation) {
     return latest;
 }
 
+// Re-applies the active mapping after a keyboard arrives or the Mac wakes.
+// Leaves failure teardown to the next poll so a transient attach race does not
+// disarm Hyperkey; clearing g_hk_next_check ensures that poll runs promptly.
+static void hk_repair_active(void) {
+    if (!g_hk_apply || !g_hk_restore || !g_hk_has_key || !atomic_load(&g_hk_consuming)) return;
+    os_unfair_lock_lock(&g_hk_lock);
+    uint64_t generation = g_hk_generation;
+    bool active = !g_hk_busy && g_hk_status == SWITCHBLADE_HYPERKEY_ACTIVE;
+    os_unfair_lock_unlock(&g_hk_lock);
+    if (!active) return;
+    bool ready = AXIsProcessTrusted() && switchblade_session_on_console() && hk_tap_live();
+    if (ready && hk_set_mapping(g_hk_apply, hk_source(g_hk_key))) return;
+    os_unfair_lock_lock(&g_hk_lock);
+    if (g_hk_generation == generation) g_hk_next_check = 0;
+    os_unfair_lock_unlock(&g_hk_lock);
+}
+
 static uint64_t hk_run(uint64_t generation, uint64_t config, NSString *marker, NSString *apply,
                        NSString *restore, bool preparing, NSData **baseline) {
     g_hk_failure = SWITCHBLADE_HYPERKEY_FAILED;
@@ -585,6 +605,7 @@ static uint64_t hk_run(uint64_t generation, uint64_t config, NSString *marker, N
     atomic_store(&g_hk_consuming, true);
     if (!switchblade_summon_keys_set_hyper(true, shift, quick)) return SWITCHBLADE_HYPERKEY_FAILED;
     g_hk_apply = apply;
+    hk_watch_start(hk_queue(), hk_repair_active);
     return SWITCHBLADE_HYPERKEY_ACTIVE;
 }
 

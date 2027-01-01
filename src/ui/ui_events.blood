@@ -109,6 +109,7 @@ priv const MENU_EMOJI_SEMANTIC_READY: i32 = switchblade_host.MENU_EMOJI_SEMANTIC
 priv const MENU_HTTP_READY: i32 = switchblade_host.MENU_HTTP_READY
 priv const MENU_FILES_DROPPED: i32 = switchblade_host.MENU_FILES_DROPPED
 priv const MENU_SCREEN_CAPTURE_READY: i32 = switchblade_host.MENU_SCREEN_CAPTURE_READY
+priv const MENU_TRANSLATE_READY: i32 = switchblade_host.MENU_TRANSLATE_READY
 
 priv const MEDIA_CMD_TOGGLE: u64 = 1
 priv const MEDIA_CMD_PLAY: u64 = 2
@@ -146,10 +147,10 @@ pub enum HostMenuEvent {
     ColorPicked, ColorCancelled, ScheduleReady, ClipOcrReady,
     ScreenOcrReady, ScriptDone, UpdateReady, ControlReq,
     DictReady, TabsReady, AppearanceChanged, AudioReady, HotkeyStatus, EjectFailed, FontChanged, StorageReady, WindowsReady, CmdTabNext, CmdTabPrev, CmdTabApp, CmdTabAppPrev, CmdTabCommit, CmdTabCancel, UninstallScanReady, UninstallDone, ContactsReady, FocusCheck, MediaReady, AppsReady, FilesChanged, BluetoothReady, MenuItemsReady,
-    ContextReady, EmojiSemanticReady, PasteDispatched, PastePartial, HttpReady, FilesDropped, ScreenCaptureReady, RunningAppsChanged, SystemWake, Unknown,
+    ContextReady, EmojiSemanticReady, PasteDispatched, PastePartial, HttpReady, FilesDropped, ScreenCaptureReady, TranslateReady, RunningAppsChanged, SystemWake, Unknown,
 }
 
-priv const MENU_EVENT_TABLE: [(i32, HostMenuEvent); 57] = [
+priv const MENU_EVENT_TABLE: [(i32, HostMenuEvent); 58] = [
     (MENU_GLASS_CHANGED, HostMenuEvent.GlassChanged), (MENU_GLASS_SAVE, HostMenuEvent.GlassSave),
     (MENU_GLASS_COPY, HostMenuEvent.GlassCopy), (MENU_GLASS_PRESET, HostMenuEvent.GlassPreset),
     (MENU_GLASS_NEW, HostMenuEvent.GlassNew), (MENU_GLASS_RENAME, HostMenuEvent.GlassRename),
@@ -190,6 +191,7 @@ priv const MENU_EVENT_TABLE: [(i32, HostMenuEvent); 57] = [
     (MENU_EMOJI_SEMANTIC_READY, HostMenuEvent.EmojiSemanticReady),
     (MENU_HTTP_READY, HostMenuEvent.HttpReady), (MENU_FILES_DROPPED, HostMenuEvent.FilesDropped),
     (MENU_SCREEN_CAPTURE_READY, HostMenuEvent.ScreenCaptureReady),
+    (MENU_TRANSLATE_READY, HostMenuEvent.TranslateReady),
 ]
 
 @budget(max_heap_allocs: 0)

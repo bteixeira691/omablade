@@ -19,6 +19,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.Widgets => (UiRole.Row, snap.widgets.clone(), Option<bool>.None),
         SettingRow.SummonHotkey => (UiRole.Row, snap.summon_hotkey.clone(), Option<bool>.None),
         SettingRow.CmdTabSwitcher => (UiRole.Switch, "", Option<bool>.Some(snap.cmd_tab_switcher)),
+        SettingRow.CmdGraveSwitcher => (UiRole.Switch, "", Option<bool>.Some(snap.cmd_grave_switcher)),
         SettingRow.Hyperkey => (UiRole.Row, snap.hyperkey.clone(), Option<bool>.None),
         SettingRow.HotkeyToggleVisibility => (UiRole.Switch, "", Option<bool>.Some(snap.hotkey_toggle_visibility)),
         SettingRow.WindowGaps => (UiRole.Row, snap.window_gaps.clone(), Option<bool>.None),
@@ -59,6 +60,7 @@ priv fn ui_setting_row_state(snap: SettingsSnapshot, row: SettingRow) -> (UiRole
         SettingRow.DefaultCurrency => (UiRole.Row, snap.default_currency.clone(), Option<bool>.None),
         SettingRow.EmojiSkinTone => (UiRole.Row, snap.emoji_skin_tone.label(), Option<bool>.None),
         SettingRow.ExtensionsFolder => (UiRole.Row, EXTENSIONS_FOLDER_LABEL, Option<bool>.None),
+        SettingRow.OpenCodeEnabled => (UiRole.Switch, "", Option<bool>.Some(snap.opencode_enabled)),
         SettingRow.OpenCodeUrl => (UiRole.Row, snap.opencode_url_label.clone(), Option<bool>.None),
         SettingRow.OpenCodePassword => (UiRole.Row, oc_password_state_label(snap.opencode_password_set), Option<bool>.None),
         SettingRow.OpenCodeCliHint => (UiRole.Row, "switchblade opencode-url <url>", Option<bool>.None),
@@ -212,7 +214,8 @@ priv fn ui_emit_settings(
         let rect = ui_lv_row_rect(lv, st.scroll_y, i, ROW_PILL_W)
         let sref = "setting:${row.slug()}"
         let (role, val, chk) = ui_setting_row_state(snap, row)
-        els.push(UiElement.list_row(i, row.title_for(st.platform), rect, crisp_vp, i == st.selected, vs.hover_row, ref_id: sref.clone(), role: role, value: val, checked: chk))
+        let sub = if row is SettingRow.AppIcon { app_icon_hidden_note(st.platform, snap.dock_icon) } else { "" }
+        els.push(UiElement.list_row(i, row.title_for(st.platform), rect, crisp_vp, i == st.selected, vs.hover_row, ref_id: sref.clone(), role: role, subtitle: sub, value: val, checked: chk))
         if row is SettingRow.Accent {
             for ai: u64 in 0..ACCENT_PRESET_COUNT {
                 let acc = AccentPreset.from_ix(ai)

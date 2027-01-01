@@ -2,7 +2,6 @@
 /// Per-mode actions and clipboard polling are `app_modes.blood`; Chat actions are `app_chat.blood`;
 /// snippets and scripts are `app_snippets.blood`.
 namespace switchblade
-
 priv const PROC_CACHE_TTL_NS: u64 = 1_500_000_000
 priv const RESET_ARM_TTL_NS: u64 = 5_000_000_000
 priv const INDEX_MAX_DEPTH: u32 = 7
@@ -26,10 +25,7 @@ priv fn app_reveal_clip_selection(mut st: LauncherState) {
 }
 
 priv fn app_copy_to_clipboard(mut st: LauncherState, host: HostHandle, text: str, msg: str, now_ns: u64) needs { Clipboard } {
-    if !host_write_clipboard_as(host, text, ClipboardWriteKind.Standard) {
-        return app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
-    }
-    app_set_toast(mut st, msg, now_ns)
+    let _ = app_copy_to_clipboard_ok(mut st, host, text, msg, now_ns)
 }
 
 /// The selected clip's id while the Clipboard view has a selection, so a refilter can follow it.
@@ -73,14 +69,20 @@ priv fn app_refresh_clip_keep_at(mut st: LauncherState, keep: Option<ClipId>, no
 /// primer opens instead (with `text` on the clipboard); when the paste itself fails `text` is copied
 /// and the toast says so. `label` names the text in toasts; demo and headless runs only toast.
 priv fn app_paste_back_text(mut st: LauncherState, host: HostHandle, text: str, label: str, emoji: bool, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let _ = app_paste_back_text_hide(mut st, host, text, label, emoji, true, now_ns)
+}
+
+priv fn app_paste_back_text_hide(mut st: LauncherState, host: HostHandle, text: str, label: str, emoji: bool, hide: bool, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if !st.is_live() {
         app_set_toast(mut st, "Pasted $label", now_ns)
+        true
     } else if app_ax_primer_if_untrusted(mut st, host, text, emoji) {
-        ()
+        ax_primer_copied(st.overlay.card)
     } else if host_ax_paste_back(host, text) {
-        app_hide(mut st, host)
+        if hide { app_hide(mut st, host) }
+        true
     } else {
-        app_copy_to_clipboard(mut st, host, text, "Copied $label", now_ns)
+        app_copy_to_clipboard_ok(mut st, host, text, "Copied $label", now_ns)
     }
 }
 
@@ -106,17 +108,17 @@ priv fn app_paste_back_secret(mut st: LauncherState, host: HostHandle, text: str
     }
 }
 
-/// Paste the image at `path` into the previous frontmost app and hide; falls back to copying or the AX primer.
-priv fn app_paste_back_image(mut st: LauncherState, host: HostHandle, path: str, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
+/// Paste the image at `path` into the previous frontmost app, hiding when `hide` is true; falls back to copying or the AX primer.
+priv fn app_paste_back_image(mut st: LauncherState, host: HostHandle, path: str, hide: bool, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if !st.is_live() {
         app_set_toast(mut st, "Pasted image", now_ns)
         true
     } else if !app_clip_ensure_image_staged(st, path) {
         false
     } else if app_ax_primer_if_untrusted_image(mut st, host, path) {
-        true
+        ax_primer_copied(st.overlay.card)
     } else if host_ax_paste_back_image(host, path) {
-        app_hide(mut st, host)
+        if hide { app_hide(mut st, host) }
         true
     } else if host_write_clipboard_image(host, path) {
         app_set_toast(mut st, "Copied image", now_ns)
@@ -126,8 +128,8 @@ priv fn app_paste_back_image(mut st: LauncherState, host: HostHandle, path: str,
     }
 }
 
-/// Paste the file or folder at `path` into the previous frontmost app and hide; falls back to copying or the AX primer.
-priv fn app_paste_back_file(mut st: LauncherState, host: HostHandle, path: str, label: str, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
+/// Paste the file or folder at `path` into the previous frontmost app, hiding when `hide` is true; falls back to copying or the AX primer.
+priv fn app_paste_back_file(mut st: LauncherState, host: HostHandle, path: str, label: str, hide: bool, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if !st.is_live() {
         host_haptic(host, HapticKind.Alignment)
         app_set_toast(mut st, "Pasted $label", now_ns)
@@ -143,7 +145,7 @@ priv fn app_paste_back_file(mut st: LauncherState, host: HostHandle, path: str, 
         }
     } else if host_ax_paste_back_file(host, path) {
         host_haptic(host, HapticKind.Alignment)
-        app_hide(mut st, host)
+        if hide { app_hide(mut st, host) }
         true
     } else if host_write_clipboard_file(host, path) {
         host_haptic(host, HapticKind.Alignment)
@@ -173,17 +175,19 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
     match st.mode {
         ViewMode.Root => {
             if st.input.active_arg is .Some(StagedRootArg.Quicklink { ql }) {
+                let staged_browser = browser_quicklink_is_staged(ql)
                 let url = quicklink_url_for(ql, st.query)
                 let title = if std.text.trim(st.query).len() > 0 { quicklink_search_title(ql, st.query) } else { "Search ${ql.name}..." }
                 st.rows = [DisplayRow {
                     kind: DisplayRowKind.Quicklink,
                     title,
-                    subtitle: url.clone(),
-                    kind_label: "Quicklink",
+                    subtitle: if staged_browser { ql.name.clone() } else { url.clone() },
+                    kind_label: if staged_browser { "Browser" } else { "Quicklink" },
                     copy_text: url.clone(),
                     uri_key: quicklink_key(ql),
                     quicklink_id: ql.id,
                     quicklink_takes_arg: false,
+                    quicklink_browser: if staged_browser { ql.app.clone() } else { "" },
                     sf_symbol: ql.symbol.clone(),
                     url,
                 }]
@@ -271,10 +275,11 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
 
 priv fn app_refresh_results(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle) needs { AppServices, std.sys.Clock } {
     app_rebuild_rows(mut st, host)
-    st.selected = 0
+    if !(st.mode is ViewMode.Plugin && plugin_keeps_query_selection(st.live.plugin, st.selected)) {
+        st.selected = 0; st.scroll_y = 0.0
+    }
     if st.mode is ViewMode.Tabs { st.live.tabs.selected = 0 }
-    else if st.mode is ViewMode.Windows { st.live.windows.selected = 0 }
-    st.scroll_y = 0.0
+    else if st.mode is ViewMode.Windows { st.live.windows.selected = 0; st.live.windows.pending_step = .None; st.live.windows.committed_steps = [] }
     vs.hover_row = .None
     vs.row_flip = RootRowFlip {}
     vs.pin_drag = PinDrag {}
@@ -282,6 +287,7 @@ priv fn app_refresh_results(mut st: LauncherState, mut vs: LauncherViewState, ho
 }
 
 priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, next_mode: ViewMode) needs { AppServices, std.sys.Clock } {
+    if next_mode is ViewMode.Chat && !st.overrides.opencode_enabled { app_set_toast(mut st, OC_DISABLED_TOAST, std.sys.Clock.now()); return () }
     app_discard_query_preedit(mut st, host)
     if st.mode is ViewMode.Translate { app_tr_leave(mut st, host) }
     if st.mode is ViewMode.Scratchpad { app_scratchpad_leave(mut st, host) }
@@ -359,14 +365,12 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
         }
         ViewMode.Tabs => tabs_refresh(mut st.live.tabs, host, st.run_mode(), st.query, now_epoch_s())
         ViewMode.Windows => {
-            st.live.windows.cmd_tab_hold = false
+            windows_clear_hold(mut st.live.windows)
             st.live.windows.same_app_pid = 0
-            st.live.windows.pending_step = 0
-            st.live.windows.commit_on_ready = false
             windows_refresh(mut st.live.windows, host, st.run_mode(), st.query, now_epoch_s())
         }
         ViewMode.MenuItems => menu_items_refresh(mut st.live.menu_items, host, st.run_mode(), st.query, false, now_epoch_s())
-        ViewMode.CalcHistory => if !st.is_live() && st.calc_history.items.len() == 0 {
+        ViewMode.CalcHistory => if !st.is_live() && st.overrides.record_calc_history && st.calc_history.items.len() == 0 {
             st.calc_history = CalcHistory.demo(now_epoch_s())
         }
         ViewMode.Dictionary => if !st.is_live() && st.dict.query.len() == 0 {
@@ -406,7 +410,7 @@ priv fn app_enter_mode(mut st: LauncherState, mut vs: LauncherViewState, host: H
             st.chat.configured_model = st.overrides.ai_model.clone()
             st.chat.picker = OcModelPicker {}
             st.chat.file_picker = ChatFilePicker {}
-            if st.is_live() { st.live.http.oc_pending_probe = true }
+            if st.is_live() && st.overrides.opencode_enabled { st.live.http.oc_pending_probe = true }
             if !st.demo && st.chat.turns.len() > 0 { ChatState.follow(mut st.chat, chat_viewport_h(st.chat)) }
         }
         ViewMode.Contacts => app_contacts_on_enter(mut st, host)
@@ -467,9 +471,7 @@ priv fn app_hide(mut st: LauncherState, host: HostHandle) needs { AppServices, s
         st.mode = ViewMode.Root
         app_sync_panel_resizable(st, host)
     }
-    st.live.windows.cmd_tab_hold = false
-    st.live.windows.pending_step = 0
-    st.live.windows.commit_on_ready = false
+    windows_clear_hold(mut st.live.windows)
     st.live.windows.same_app_pid = 0
     st.panel.blur_deferred = false
     st.panel.pending_show = false
@@ -694,7 +696,7 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
         SystemAction.JoinNextMeeting => app_join_next_meeting(mut st, mut vs, host, now_ns)
         SystemAction.CreateEvent => app_stage_create_event(mut st, mut vs, host, now_ns)
         SystemAction.OpenContacts => if st.platform.is_linux() { app_set_toast(mut st, "Unavailable on Linux", now_ns) } else { app_enter_mode(mut st, mut vs, host, ViewMode.Contacts) }
-        SystemAction.OpenChat => app_enter_mode(mut st, mut vs, host, ViewMode.Chat)
+        SystemAction.OpenChat => if st.overrides.opencode_enabled { app_enter_mode(mut st, mut vs, host, ViewMode.Chat) } else { app_set_toast(mut st, OC_DISABLED_TOAST, now_ns) }
         SystemAction.OpenAudio => app_enter_mode(mut st, mut vs, host, ViewMode.Audio)
         SystemAction.OpenBluetooth => app_enter_mode(mut st, mut vs, host, ViewMode.Bluetooth)
         SystemAction.AudioToggleMute | SystemAction.AudioVolumeUp | SystemAction.AudioVolumeDown => app_run_audio_command(mut st, host, act, now_ns)
@@ -703,14 +705,14 @@ priv fn app_run_system_action(mut st: LauncherState, mut vs: LauncherViewState, 
         SystemAction.ScreenOcr => app_start_screen_ocr(mut st, host, now_ns)
         SystemAction.OpenSnippets => app_enter_mode(mut st, mut vs, host, ViewMode.Snippets)
         SystemAction.CreateSnippet => app_snippet_from_root(mut st, mut vs, host, .None)
-        SystemAction.EditAiModel => {
+        SystemAction.EditAiModel => if !st.overrides.opencode_enabled { app_set_toast(mut st, OC_DISABLED_TOAST, now_ns) } else {
             app_return_to_settings(mut st, mut vs, host, SettingRow.AiCommandsModel)
             app_open_ai_model_page(mut st)
         }
         SystemAction.OpenSettings => app_enter_mode(mut st, mut vs, host, ViewMode.Settings)
         SystemAction.OpenAppIconStudio => app_enter_mode(mut st, mut vs, host, ViewMode.AppIcon)
         SystemAction.OpenOnboarding => app_enter_mode(mut st, mut vs, host, ViewMode.Onboarding)
-        SystemAction.OpenWhatsNew => app_whats_new_open(mut st, mut vs, host, now_ns)
+        SystemAction.OpenWhatsNew => app_whats_new_open(mut st, host)
         SystemAction.CheckUpdates => app_check_updates(mut st, host, now_ns)
         SystemAction.InstallUpdate => app_install_update(mut st, host, now_ns)
         SystemAction.SendFeedback => app_send_feedback(mut st, host, now_ns)

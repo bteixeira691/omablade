@@ -70,6 +70,8 @@ pub const MENU_HTTP_READY: i32 = 414
 pub const MENU_FILES_DROPPED: i32 = 415
 /// Async Ask AI screen capture finished (`SWITCHBLADE_MENU_SCREEN_CAPTURE_READY`).
 pub const MENU_SCREEN_CAPTURE_READY: i32 = 416
+/// Async offline Apple Translation finished (`SWITCHBLADE_MENU_TRANSLATE_READY`).
+pub const MENU_TRANSLATE_READY: i32 = 417
 
 /// Flags bitmask for `DesktopHost.http_send` (`SWITCHBLADE_HTTP_*` in `mac/switchblade_abi.h`).
 pub const HTTP_NO_REDIRECT: u64 = 1
@@ -77,6 +79,10 @@ pub const HTTP_STREAM: u64 = 2
 pub const HTTP_STOP_HEAD: u64 = 4
 pub const HTTP_PUBLIC_ONLY: u64 = 8
 pub const HTTP_RETAIN_METRICS: u64 = 16
+
+/// Config bits for `DesktopHost.set_cmd_tab_switcher` (`SWITCHBLADE_CMD_TAB_*` in `mac/switchblade_abi.h`).
+pub const CMD_TAB_ON: u64 = 1
+pub const CMD_TAB_GRAVE: u64 = 2
 
 /// Hyperkey config bits for `DesktopHost.hyperkey_set` (`SWITCHBLADE_HYPERKEY_*` in `mac/switchblade_abi.h`).
 pub const HYPERKEY_ON: u64 = 1
@@ -116,9 +122,9 @@ pub struct SwitchbladeGlassKnobs {
     pub pill_rim: f32
     /// Bits 0..7 preset id (1..9, 0 custom); bits 8..13 custom-slot occupancy mask.
     pub preset_id: u32
-    /// `0x00RRGGBB` glass tint and fill, 0 for the default.
+    /// `0x01RRGGBB` glass tint and fill (bit 24 marks set so `#000000` is distinct), 0 for the default.
     pub fill_rgb: u32
-    /// `0x00RRGGBB` rim and edge glow, 0 for the default.
+    /// `0x01RRGGBB` rim and edge glow (bit 24 marks set so `#000000` is distinct), 0 for the default.
     pub rim_rgb: u32
 }
 
@@ -230,6 +236,12 @@ pub extern service DesktopHost {
     fn dict_lookup(query: [u8], mut buf: [u8]) -> u64 = "switchblade_mac_dict_lookup"
     fn dict_request(host: u64, query: [u8]) -> u64 = "switchblade_mac_dict_request"
     fn dict_read(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_dict_read"
+    /// True (1) when offline on-device Apple Translation is available (macOS 26+).
+    fn translate_available() -> u64 = "switchblade_mac_translate_available"
+    /// Start or cancel (seq == 0) an async offline on-device translation; posts MENU_TRANSLATE_READY.
+    fn translate_request(host: u64, seq: u64, src: [u8], dst: [u8], text: [u8]) -> u64 = "switchblade_mac_translate_request"
+    /// Consume the latest offline translation TR_V1 payload into buf; 0 when none is ready.
+    fn translate_read(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_translate_read"
 
     fn notify_ask(host: u64) -> u64 = "switchblade_mac_notify_ask"
     fn notify(host: u64, title: [u8], body: [u8]) -> u64 = "switchblade_mac_notify"
@@ -284,6 +296,7 @@ pub extern service DesktopHost {
     fn stdin_readline(mut buf: [u8]) -> u64 = "switchblade_mac_stdin_readline"
 
     fn audio_read(mut buf: [u8]) -> u64 = "switchblade_mac_audio_read"
+    fn audio_read_passive(mut buf: [u8]) -> u64 = "switchblade_mac_audio_read_passive"
     fn audio_set_default(device_id: u64, is_input: u64) -> u64 = "switchblade_mac_audio_set_default"
     fn audio_set_volume(pct: u64) -> u64 = "switchblade_mac_audio_set_volume"
     fn audio_set_mute(muted: u64) -> u64 = "switchblade_mac_audio_set_mute"
@@ -380,9 +393,9 @@ pub extern service DesktopHost {
     fn read_summon_hotkey(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_read_summon_hotkey"
     /// Desktop-assigned hotkey label for `id` (1 = summon, >= 100 = custom); bytes written, 0 when none.
     fn read_hotkey_trigger(host: u64, id: u64, mut buf: [u8]) -> u64 = "switchblade_mac_read_hotkey_trigger"
-    /// Opt-in app-switcher interception (Cmd+Tab / Cmd+` on macOS, plain Alt+Tab / Alt+Shift+Tab on
-    /// Windows); 1 while the native hook is live.
-    fn set_cmd_tab_switcher(host: u64, enabled: u64) -> u64 = "switchblade_mac_set_cmd_tab_switcher"
+    /// Opt-in app-switcher interception (`CMD_TAB_*` bits; 0 disables; Cmd+Tab and optional Cmd+` on
+    /// macOS, plain Alt+Tab / Alt+Shift+Tab on Windows); 1 while the native hook is live.
+    fn set_cmd_tab_switcher(host: u64, flags: u64) -> u64 = "switchblade_mac_set_cmd_tab_switcher"
     /// Hyperkey (`HYPERKEY_*` config bits): macOS arms F18 -> ⌃⌥⌘ (⇧) on the HID tap and verifies
     /// the applied HID mapping; Windows installs its low-level keyboard hook and ignores the remap
     /// documents. On macOS poll while pending, then submit documents over the ready baseline.

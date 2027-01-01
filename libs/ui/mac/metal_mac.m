@@ -61,6 +61,8 @@ _Static_assert(MAX_CLIPS == UI_CLIP_CAP, "MAX_CLIPS must match ui_clips.h UI_CLI
 #define GLYPH_SINGLE_BIN_PX 128
 #define GLYPH_FALLBACK    (LARGE_GLYPH_CAP + 1)
 #define ICON_ATLAS_SIZE   2048
+// Keep up to 4 MiB (2048 x 512 BGRA8) warm across hides; drop larger atlases on trim.
+#define ICON_ATLAS_TRIM_ROWS 512u
 #define GLYPH_HASH_SIZE   32768
 #define ICON_HASH_SIZE    2048
 #define ICON_READY_CAP    256
@@ -301,6 +303,7 @@ struct UiMetal {
     float                      scale;
     bool                       headless;
     atomic_bool                offscreen_fresh;
+    atomic_uint                readback_depth;
     bool                       capturing_offscreen;
     UiLastFrame                last_frame;
 
@@ -1302,6 +1305,8 @@ uint64_t ui_metal_test_frame_builds(UiMetal *m) { return m->txb_frame_builds; }
 uint64_t ui_metal_test_label_builds(UiMetal *m) { return m->label_builds; }
 uint64_t ui_metal_test_label_trunc_builds(UiMetal *m) { return m->label_trunc_builds; }
 uint64_t ui_metal_test_raster_grows(UiMetal *m) { return m->txb_raster_grows; }
+uint32_t ui_metal_test_icon_atlas_height(UiMetal *m) { return (m && m->icon_atlas_tex) ? (uint32_t)m->icon_atlas_tex.height : 0u; }
+dispatch_semaphore_t ui_metal_test_inflight(UiMetal *m) { return m ? m->inflight : nil; }
 bool ui_metal_test_cached_frame_probe(UiMetal *m, double *out_trunc_w) {
     if (!m || !out_trunc_w) return false;
     *out_trunc_w = 0.0;
@@ -3489,6 +3494,7 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
     m->shelf_x = 1; m->shelf_y = 1; m->shelf_h = 0;
     m->icon_shelf_x = 2; m->icon_shelf_y = 2; m->icon_shelf_h = 0;
     atomic_init(&m->offscreen_fresh, false);
+    atomic_init(&m->readback_depth, 0u);
     atomic_init(&m->icon_shutdown, false);
     atomic_init(&m->shader_shutdown, false);
     if (pthread_mutex_init(&m->icon_mu, NULL) != 0) { free(m); return NULL; }
@@ -3586,15 +3592,18 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
 }
 
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
-static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *premul) {
-    *premul = 0u;
+static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *texels) {
+    *texels = 0u;
     if ((img & UI_IMAGE_EXTERNAL) != 0u) {
         uint32_t slot = img & ~UI_IMAGE_EXTERNAL;
         if (slot < 1 || slot > UI_MAX_EXTERNAL) return nil;
-        *premul = m->ext_premul[slot - 1] ? 1u : 0u;
+        *texels = m->ext_premul[slot - 1] ? 1u : 0u;
         return m->externals[slot - 1];
     }
-    return (img >= 1 && img <= MAX_IMAGES) ? m->images[img - 1] : nil;
+    if (img < 1 || img > MAX_IMAGES) return nil;
+    // blood_ui_image uploads straight-alpha sRGB RGBA8; image_fs converts to Display P3.
+    *texels = 2u;
+    return m->images[img - 1];
 }
 
 // Draws `count` image instances from `first` in `buf`, one draw per run of instances naming the
@@ -4460,7 +4469,10 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
 
 bool ui_metal_screenshot(UiMetal *m, const char *path) {
     if (!m || !path || !path[0]) return false;
-    return ensure_offscreen_rendered(m) ? ui_metal_save_png(m, path) : false;
+    atomic_fetch_add_explicit(&m->readback_depth, 1u, memory_order_acq_rel);
+    bool ok = ensure_offscreen_rendered(m) ? ui_metal_save_png(m, path) : false;
+    atomic_fetch_sub_explicit(&m->readback_depth, 1u, memory_order_acq_rel);
+    return ok;
 }
 
 uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap) {
@@ -4470,16 +4482,86 @@ uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap) {
         uint32_t ph = m->offscreen_tex ? (uint32_t)m->offscreen_tex.height : clamp_tex_dim(m->height_pt, m->scale);
         return ((uint64_t)pw << 32) | (uint64_t)ph;
     }
-    if (!dst || !ensure_offscreen_rendered(m)) return 0uLL;
-    NSUInteger w = m->offscreen_tex.width;
-    NSUInteger h = m->offscreen_tex.height;
-    if (w == 0 || h == 0 || (uint64_t)w > UINT64_MAX / 4uLL) return 0uLL;
-    uint64_t bpr = (uint64_t)w * 4uLL;
-    if ((uint64_t)h > UINT64_MAX / bpr) return 0uLL;
-    uint64_t total = bpr * (uint64_t)h;
-    if (dst_cap < total || total > (uint64_t)SIZE_MAX) return 0uLL;
-    [m->offscreen_tex getBytes:dst bytesPerRow:(NSUInteger)bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
-    return total;
+    if (!dst) return 0uLL;
+    atomic_fetch_add_explicit(&m->readback_depth, 1u, memory_order_acq_rel);
+    uint64_t out = 0uLL;
+    if (ensure_offscreen_rendered(m)) {
+        NSUInteger w = m->offscreen_tex.width;
+        NSUInteger h = m->offscreen_tex.height;
+        if (w > 0 && h > 0 && (uint64_t)w <= UINT64_MAX / 4uLL) {
+            uint64_t bpr = (uint64_t)w * 4uLL;
+            if ((uint64_t)h <= UINT64_MAX / bpr) {
+                uint64_t total = bpr * (uint64_t)h;
+                if (dst_cap >= total && total <= (uint64_t)SIZE_MAX) {
+                    [m->offscreen_tex getBytes:dst bytesPerRow:(NSUInteger)bpr fromRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0];
+                    out = total;
+                }
+            }
+        }
+    }
+    atomic_fetch_sub_explicit(&m->readback_depth, 1u, memory_order_acq_rel);
+    return out;
+}
+
+// Release lazily recreated transient textures, per-ring upload staging buffers, and an icon atlas
+// that grew past ICON_ATLAS_TRIM_ROWS once a non-headless window has stayed hidden and the GPU is
+// already idle. Never blocks on in-flight GPU work; returns false when skipped.
+bool ui_metal_trim(UiMetal *m) {
+    if (!m || m->headless || !m->inflight || m->capturing_offscreen) return false;
+    if (atomic_load_explicit(&m->readback_depth, memory_order_acquire) != 0u) return false;
+    uint32_t held = 0;
+    while (held < RING_COUNT && dispatch_semaphore_wait(m->inflight, DISPATCH_TIME_NOW) == 0) held++;
+    if (held < RING_COUNT) {
+        for (uint32_t i = 0; i < held; i++) dispatch_semaphore_signal(m->inflight);
+        return false;
+    }
+    bool trimmed = false;
+    if (atomic_load_explicit(&m->readback_depth, memory_order_acquire) == 0u && !m->capturing_offscreen) {
+        trimmed = true;
+        @autoreleasepool {
+            m->scroll_tex = nil;
+            m->blur_tex_a = nil;
+            m->blur_tex_b = nil;
+            m->blur_w = 0;
+            m->blur_h = 0;
+            atomic_store(&m->offscreen_fresh, false);
+            m->offscreen_tex = nil;
+            for (uint32_t i = 0; i < RING_COUNT; i++) {
+                m->icon_stage[i] = nil;
+                m->glyph_stage[i] = nil;
+            }
+            m->icon_stage_dst = NULL;
+            m->icon_stage_used = 0;
+            m->glyph_stage_dst = NULL;
+            m->glyph_stage_used = 0;
+            // Leave icon_upload_n and glyph_blit_n intact unless the atlas resets below: a non-zero
+            // count marks a prior frame that dropped before commit and triggers a reset next frame.
+            if (m->icon_atlas_tex && m->icon_atlas_tex.height > (NSUInteger)ICON_ATLAS_TRIM_ROWS) {
+                m->icon_atlas_tex = nil;
+                memset(m->icon_map, 0, sizeof(m->icon_map));
+                memset(m->icon_key_hashes, 0, sizeof(m->icon_key_hashes));
+                m->icon_shelf_x = 2;
+                m->icon_shelf_y = 2;
+                m->icon_shelf_h = 0;
+                m->icon_upload_n = 0;
+                m->icon_stage_short = false;
+                if (m->icon_mu_init) {
+                    pthread_mutex_lock(&m->icon_mu);
+                    for (uint32_t i = 0; i < m->ready_count; i++) {
+                        free(m->ready_icons[i].rgba);
+                        m->ready_icons[i].rgba = NULL;
+                    }
+                    m->ready_count = 0;
+                    m->inflight_icon_count = 0;
+                    pthread_mutex_unlock(&m->icon_mu);
+                }
+                m->icon_atlas_full = false;
+                m->last_frame.valid = false;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < RING_COUNT; i++) dispatch_semaphore_signal(m->inflight);
+    return trimmed;
 }
 
 void ui_metal_destroy(UiMetal *m) {
