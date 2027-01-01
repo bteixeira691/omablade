@@ -86,6 +86,144 @@ priv fn conv_data_counterpart(label: str, value: f64) -> Option<ConvUnit> {
     }
 }
 
+/// Partial target unit prefixes for `ConvKind.Angle`.
+priv const CONV_PFX_ANGLE: [(str, str); 4] = [
+    ("degrees", "deg"), ("deg", "deg"), ("radians", "rad"), ("rad", "rad"),
+]
+
+/// Partial target unit prefixes for `ConvKind.Energy`.
+priv const CONV_PFX_ENERGY: [(str, str); 7] = [
+    ("joules", "j"), ("kilojoules", "kj"), ("kj", "kj"),
+    ("kilocalories", "kcal"), ("kcal", "kcal"), ("calories", "cal"), ("cal", "cal"),
+]
+
+/// Partial target unit prefixes for `ConvKind.Area`.
+priv const CONV_PFX_AREA: [(str, str); 26] = [
+    ("acres", "acre"), ("hectares", "ha"), ("ha", "ha"),
+    ("sqm", "sqm"), ("sq m", "sqm"), ("m2", "sqm"), ("m²", "sqm"),
+    ("square meters", "sqm"), ("square metres", "sqm"),
+    ("sqkm", "sqkm"), ("sq km", "sqkm"), ("km2", "sqkm"), ("km²", "sqkm"),
+    ("square kilometers", "sqkm"), ("square kilometres", "sqkm"),
+    ("sqft", "sqft"), ("sq ft", "sqft"), ("ft2", "sqft"), ("ft²", "sqft"),
+    ("square feet", "sqft"), ("square foot", "sqft"),
+    ("sqmi", "sqmi"), ("sq mi", "sqmi"), ("mi2", "sqmi"), ("mi²", "sqmi"),
+    ("square miles", "sqmi"),
+]
+
+/// Allocation-free lookup for angle, energy, area, short/long ton, and data units.
+/// `cal` is the thermochemical small calorie (4.184 J); `kcal` is the food Calorie (4184 J).
+/// Bare `ton` stays absent so it remains rejected as ambiguous and does not shadow `TON` FX codes.
+@budget(max_heap_allocs: 0)
+priv fn conv_match_extra(name: str) -> Option<ConvUnit> {
+    match name {
+        "deg" | "degree" | "°" => .Some(conv_scale(ConvKind.Angle, CALC_PI / 180.0, "deg"))
+        "rad" | "radian" => .Some(conv_scale(ConvKind.Angle, 1.0, "rad"))
+        "j" | "joule" => .Some(conv_scale(ConvKind.Energy, 1.0, "J"))
+        "kj" | "kilojoule" => .Some(conv_scale(ConvKind.Energy, 1_000.0, "kJ"))
+        "cal" | "calorie" => .Some(conv_scale(ConvKind.Energy, 4.184, "cal"))
+        "kcal" | "kilocalorie" => .Some(conv_scale(ConvKind.Energy, 4_184.0, "kcal"))
+        "sqm" | "sq m" | "m2" | "m²" | "square meter" | "square metre" => .Some(conv_scale(ConvKind.Area, 1.0, "m²"))
+        "sqkm" | "sq km" | "km2" | "km²" | "square kilometer" | "square kilometre" => .Some(conv_scale(ConvKind.Area, 1_000_000.0, "km²"))
+        "sqft" | "sq ft" | "ft2" | "ft²" | "square foot" | "square feet" => .Some(conv_scale(ConvKind.Area, 0.09290304, "ft²"))
+        "sqmi" | "sq mi" | "mi2" | "mi²" | "square mile" => .Some(conv_scale(ConvKind.Area, 2_589_988.110336, "mi²"))
+        "acre" => .Some(conv_scale(ConvKind.Area, 4_046.8564224, "acre"))
+        "ha" | "hectare" => .Some(conv_scale(ConvKind.Area, 10_000.0, "ha"))
+        "short ton" | "us ton" => .Some(conv_scale(ConvKind.Mass, 907_184.74, "short ton"))
+        "long ton" | "imperial ton" | "uk ton" => .Some(conv_scale(ConvKind.Mass, 1_016_046.9088, "long ton"))
+        _ => conv_match_data(name)
+    }
+}
+
+/// Natural default counterpart for angle, energy, area, short/long ton, and data units.
+@budget(max_heap_allocs: 0)
+priv fn conv_extra_counterpart(label: str, value: f64) -> Option<ConvUnit> {
+    match label {
+        "deg" => conv_match_extra("rad")
+        "rad" => conv_match_extra("deg")
+        "J" => conv_match_extra("cal")
+        "cal" => conv_match_extra("j")
+        "kJ" => conv_match_extra("kcal")
+        "kcal" => conv_match_extra("kj")
+        "m²" => conv_match_extra("sqft")
+        "ft²" => conv_match_extra("sqm")
+        "km²" => conv_match_extra("sqmi")
+        "mi²" => conv_match_extra("sqkm")
+        "acre" => conv_match_extra("ha")
+        "ha" => conv_match_extra("acre")
+        "short ton" | "long ton" => conv_match("kg")
+        _ => conv_data_counterpart(label, value)
+    }
+}
+
+/// True when `query[lead..]` begins with a standalone `pi`, `tau`, `π`, or `τ` constant so
+/// expression conversions such as `pi rad to deg` and `pi/2 rad to deg` enter `eval_convert_in`.
+@budget(max_heap_allocs: 0)
+priv fn conv_const_start(query: str, lead: u64) -> bool {
+    let n = query.len()
+    let b = query.byte(lead)
+    if b == 0xCF && lead + 1 < n && (query.byte(lead + 1) == 0x80 || query.byte(lead + 1) == 0x84) {
+        return lead + 2 == n || !std.text.is_ascii_alnum(query.byte(lead + 2))
+    }
+    let lo = std.text.ascii_lower(b)
+    if lo == 'p' && lead + 2 <= n && std.text.ascii_lower(query.byte(lead + 1)) == 'i' {
+        return lead + 2 == n || !std.text.is_ascii_alnum(query.byte(lead + 2))
+    }
+    if lo == 't' && lead + 3 <= n && std.text.ascii_lower(query.byte(lead + 1)) == 'a'
+        && std.text.ascii_lower(query.byte(lead + 2)) == 'u' {
+        return lead + 3 == n || !std.text.is_ascii_alnum(query.byte(lead + 3))
+    }
+    false
+}
+
+/// True when `w` can introduce a two-word unit name (`fl oz`, `sq mi`, `square feet`, `short ton`,
+/// `long ton`, `deg c`, `deg f`).
+@budget(max_heap_allocs: 0)
+priv fn conv_is_two_word_head(w: str) -> bool {
+    match w {
+        "fl" | "sq" | "square" | "short" | "us" | "long" | "imperial" | "uk" | "deg" => true
+        _ => false
+    }
+}
+
+/// Parse the second word (including in-progress target prefixes) of a two-word unit starting with
+/// `first` in lowercase `lower`. Returns `.None` when the following word cannot complete `first`.
+priv fn conv_parse_two_word_unit(first: str, lower: str, after_first: u64) -> Option<ConvToken> {
+    if !conv_is_two_word_head(first) { return .None }
+    let next = skip_spaces(lower, after_first)
+    if next <= after_first { return .None }
+    let end = std.text.skip_bytes(lower, next, std.text.is_ascii_alpha)
+    if end == next { return .None }
+    let tail = lower[next..end]
+    match first {
+        "fl" => if tail == "oz" { .Some(ConvToken { text: "fl oz", end }) }
+            else if tail == "o" { .Some(ConvToken { text: "fl o", end }) }
+            else { .None }
+        "deg" => if tail == "c" { .Some(ConvToken { text: "c", end }) }
+            else if tail == "f" { .Some(ConvToken { text: "f", end }) }
+            else { .None }
+        "sq" => if std.text.starts_with("m", tail) || std.text.starts_with("km", tail)
+            || std.text.starts_with("ft", tail) || std.text.starts_with("mi", tail) {
+            .Some(ConvToken { text: "sq $tail", end })
+        } else { .None }
+        "square" => if std.text.starts_with("meters", tail) || std.text.starts_with("metres", tail)
+            || std.text.starts_with("kilometers", tail) || std.text.starts_with("kilometres", tail)
+            || std.text.starts_with("foot", tail) || std.text.starts_with("feet", tail)
+            || std.text.starts_with("miles", tail) {
+            .Some(ConvToken { text: "square $tail", end })
+        } else { .None }
+        "short" | "us" | "long" | "imperial" | "uk" => if std.text.starts_with("tons", tail) {
+            .Some(ConvToken { text: "$first $tail", end })
+        } else { .None }
+        _ => .None
+    }
+}
+
+/// True when `w` is a base length symbol that accepts a trailing `2` or `²` area suffix.
+@budget(max_heap_allocs: 0)
+priv fn conv_is_area_base(w: str) -> bool {
+    w == "m" || w == "km" || w == "ft" || w == "mi"
+}
+
 /// Parse compound imperial height like `"5ft 10in"` or `"5'10\""`, optionally followed by a
 /// connector and target length unit (e.g. `"5 ft 11 in to cm"`, `"5'11\" -> mm"`). Bare and
 /// half-typed connector tails keep the rounded-centimetre height card; an explicit target

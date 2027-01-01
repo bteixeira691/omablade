@@ -19,11 +19,24 @@ priv struct CalcParser { tokens: Vec<CalcTok>, pos: u64, depth: u64 }
 
 priv const MAX_CALC_DEPTH: u64 = 128
 
+@budget(max_heap_allocs: 0)
+priv fn calc_tok_ends_val(tokens: Vec<CalcTok>) -> bool {
+    if tokens.len() == 0 { return false }
+    match tokens[tokens.len() - 1] {
+        CalcTok.Num { value: _ } | CalcTok.Const { value: _ }
+        | CalcTok.Close | CalcTok.Bang | CalcTok.Squared | CalcTok.Cubed => true,
+        _ => false,
+    }
+}
+
 priv fn is_bare_tokens(tokens: Vec<CalcTok>) -> bool {
     let n: u64 = tokens.len()
-    n == 0
-        || (n == 1 && tokens[0] is CalcTok.Num { value: _ })
-        || (n == 2 && (tokens[0] is CalcTok.Plus || tokens[0] is CalcTok.Minus) && tokens[1] is CalcTok.Num { value: _ })
+    if n == 0 { return true }
+    let i: u64 = if tokens[0] is CalcTok.Plus || tokens[0] is CalcTok.Minus { 1 } else { 0 }
+    if i >= n { return false }
+    let trailing_angle = i + 2 == n && (tokens[i + 1] is CalcTok.Deg || tokens[i + 1] is CalcTok.Rad)
+    if tokens[i] is CalcTok.Num { value: _ } { return i + 1 == n || trailing_angle }
+    tokens[i] is CalcTok.Const { value: _ } && trailing_angle
 }
 
 priv fn parse_expr_val(mut p: CalcParser) -> Option<CalcVal> {
@@ -84,10 +97,22 @@ priv fn parse_term(mut p: CalcParser) -> Option<CalcVal> {
     let acc: f64 = first.value
     let scale: f64 = calc_val_scale(first)
     let prev_pct: bool = first.from_pct
+    let prev_angle: bool = false
     let ok: bool = true
     while p.pos < p.tokens.len() {
         let tok: CalcTok = p.tokens[p.pos]
-        if tok is CalcTok.Of || tok is CalcTok.Off || tok is CalcTok.On {
+        if tok is CalcTok.Deg || tok is CalcTok.Rad {
+            if prev_angle || prev_pct {
+                ok = false
+                break ()
+            }
+            p.pos = p.pos + 1
+            if tok is CalcTok.Deg {
+                acc = acc * (CALC_PI / 180.0)
+                scale = scale * (CALC_PI / 180.0)
+            }
+            prev_angle = true
+        } else if tok is CalcTok.Of || tok is CalcTok.Off || tok is CalcTok.On {
             if !prev_pct {
                 ok = false
                 break ()
@@ -158,7 +183,13 @@ priv fn parse_unary(mut p: CalcParser) -> Option<CalcVal> {
     }
     if tok is CalcTok.Func { kind: fk } && (p.pos + 1 >= p.tokens.len() || !(p.tokens[p.pos + 1] is CalcTok.Open)) {
         let v = parse_unary_next(mut p) ?? return .None
-        let out = calc_apply_fn(fk, v.value) ?? return .None
+        let arg = v.value
+        if p.pos < p.tokens.len() && (p.tokens[p.pos] is CalcTok.Deg || p.tokens[p.pos] is CalcTok.Rad) {
+            if v.from_pct { return .None }
+            if p.tokens[p.pos] is CalcTok.Deg { arg = arg * (CALC_PI / 180.0) }
+            p.pos = p.pos + 1
+        }
+        let out = calc_apply_fn(fk, arg) ?? return .None
         return .Some(CalcVal { value: out, from_pct: false })
     }
     parse_power(mut p)

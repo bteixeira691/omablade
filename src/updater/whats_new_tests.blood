@@ -107,8 +107,8 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
 
     // Embedded release notes are Omablade's own, sorted newest-first, and keep literal dollar signs.
     let real = embedded_changelog_entries()
-    assert real.len() == 5
-    assert real[0].version == "0.1.4" && real[1].version == "0.1.3" && real[2].version == "0.1.2" && real[3].version == "0.1.1" && real[4].version == "0.1.0"
+    assert real.len() == 6
+    assert real[0].version == "0.1.5" && real[1].version == "0.1.4" && real[2].version == "0.1.3" && real[3].version == "0.1.2" && real[4].version == "0.1.1" && real[5].version == "0.1.0"
     assert whats_new_semver_cmp(real[0].version, real[1].version) == .Some(1)
     let dollar_b: u8 = '$'
     let dollar = std.text.from_scalar(dollar_b.to_u32())
@@ -116,15 +116,17 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
     for e in real {
         assert release_is_valid_semver(e.version) && e.body.len() > 0
     }
-    assert std.text.contains(real[0].body, "Inline interactive terminal")
-    assert std.text.contains(real[0].body, "Switchblade sync through v0.1.40")
-    assert std.text.contains(real[1].body, "Switchblade sync through v0.1.39")
-    assert std.text.contains(real[1].body, "Automatic Omarchy integration")
-    assert std.text.contains(real[2].body, "Switchblade through v0.1.29")
-    assert std.text.contains(real[2].body, "In-launcher file preview")
-    assert std.text.contains(real[3].body, "Send Feedback targets Omablade")
-    assert std.text.contains(real[3].body, want_state)
-    assert !std.text.contains(real[3].body, "Signed Windows builds")
+    assert std.text.contains(real[0].body, "Switchblade sync through v0.1.42")
+    assert std.text.contains(real[0].body, "Inline terminal sessions in a terminal window")
+    assert std.text.contains(real[1].body, "Inline interactive terminal")
+    assert std.text.contains(real[1].body, "Switchblade sync through v0.1.40")
+    assert std.text.contains(real[2].body, "Switchblade sync through v0.1.39")
+    assert std.text.contains(real[2].body, "Automatic Omarchy integration")
+    assert std.text.contains(real[3].body, "Switchblade through v0.1.29")
+    assert std.text.contains(real[3].body, "In-launcher file preview")
+    assert std.text.contains(real[4].body, "Send Feedback targets Omablade")
+    assert std.text.contains(real[4].body, want_state)
+    assert !std.text.contains(real[4].body, "Signed Windows builds")
 }
 
 test "whats_new release links point at Omablade releases" {
@@ -133,6 +135,144 @@ test "whats_new release links point at Omablade releases" {
     assert whats_new_release_url("0.1.0") == "https://github.com/bteixeira691/omablade/releases"
     assert whats_new_release_url("0.1.2-dev.1") == "https://github.com/bteixeira691/omablade/releases"
     assert !std.text.contains(url, "anomalyco/switchblade")
+}
+
+test "whats_new_format_date formats ISO dates and safely leaves invalid or non-ASCII strings alone" {
+    assert whats_new_format_date("2027-01-01") == "Jan 1, 2027"
+    assert whats_new_format_date("2026-12-29") == "Dec 29, 2026"
+    assert whats_new_format_date("2025-07-09") == "Jul 9, 2025"
+    assert whats_new_format_date("") == ""
+    assert whats_new_format_date("2027-1-1") == "2027-1-1"
+    assert whats_new_format_date("2027/01/01") == "2027/01/01"
+    assert whats_new_format_date("2027-00-01") == "2027-00-01"
+    assert whats_new_format_date("2027-13-01") == "2027-13-01"
+    assert whats_new_format_date("2027-01-00") == "2027-01-00"
+    assert whats_new_format_date("2027-01-32") == "2027-01-32"
+    assert whats_new_format_date("2027-01-01T00:00Z") == "2027-01-01T00:00Z"
+    assert whats_new_format_date("abcd-ef-gh") == "abcd-ef-gh"
+    // Exactly 10 UTF-8 bytes with multi-byte scalars crossing ASCII slice boundaries.
+    assert whats_new_format_date("2027-01-é") == "2027-01-é"
+    assert whats_new_format_date("202é-01-1") == "202é-01-1"
+    assert whats_new_format_date("日本語a") == "日本語a"
+}
+
+test "whats_new_build_markdown formats dates, skips other-OS-only entries, and reserves summary for empty bodies" {
+    let entries: Vec<ChangelogEntry> = [
+        ChangelogEntry {
+            version: "0.2.1",
+            date: "2027-01-01",
+            summary: "Windows-only fix summary.",
+            body: "## Fixed\n\n### Windows\n\n- Fixed taskbar focus.",
+        },
+        ChangelogEntry {
+            version: "0.2.0",
+            date: "2026-12-05",
+            summary: "Duplicate summary line.",
+            body: "## New\n\n- Added quick copy pill.",
+        },
+        ChangelogEntry {
+            version: "0.1.9",
+            date: "2026-11-30",
+            summary: "Summary-only release.",
+            body: "   \n",
+        },
+    ]
+
+    // (a) Empty original body falls back to summary; (b) Windows-only 0.2.1 is skipped on macOS
+    // with no dangling heading or leading divider, while 0.2.0 omits its duplicate summary.
+    let mac_multi = whats_new_build_markdown(entries, "", "0.2.1", Platform.MacOS)
+    assert mac_multi == "# v0.2.0 · Dec 5, 2026\n\n## New\n\n- Added quick copy pill.\n\n---\n\n# v0.1.9 · Nov 30, 2026\n\nSummary-only release."
+
+    // Upgrading 0.1.9 -> 0.2.1 where 0.2.1 is Windows-only keeps 0.2.0's header (since the top bar
+    // says "What's New in 0.2.1"), with no 0.2.1 heading or divider.
+    let mac_upgrade_older = whats_new_build_markdown(entries, "0.1.9", "0.2.1", Platform.MacOS)
+    assert mac_upgrade_older == "# v0.2.0 · Dec 5, 2026\n\n## New\n\n- Added quick copy pill."
+
+    // Standalone view where skipping 0.2.1 leaves only 0.2.0 omits the header (top bar names 0.2.0).
+    let two: Vec<ChangelogEntry> = [entries[0].clone(), entries[1].clone()]
+    let mac_one_kept = whats_new_build_markdown(two, "", "0.2.1", Platform.MacOS)
+    assert mac_one_kept == "## New\n\n- Added quick copy pill."
+
+    // (c) Single Windows-only release on macOS shows an honest fallback instead of the Windows summary.
+    let mac_empty = whats_new_build_markdown(entries, "0.2.0", "0.2.1", Platform.MacOS)
+    assert mac_empty == "No changes for macOS in 0.2.1.\n\nPress Return to view full release notes on GitHub."
+
+    // On Windows, 0.2.1 has a non-empty body so its summary is omitted.
+    let win_md = whats_new_build_markdown(entries, "0.2.0", "0.2.1", Platform.Windows)
+    assert std.text.contains(win_md, "Fixed taskbar focus.")
+    assert !std.text.contains(win_md, "Windows-only fix summary.")
+
+    // Single-entry overlay subtitle formats the ISO date for the oldest embedded release.
+    let real = embedded_changelog_entries()
+    let oldest = real[real.len() - 1]
+    provide { std.sys.Host, AppTest } {
+        let st = test_launcher(ViewMode.Root, true)
+        st.rt.updater.version = oldest.version.clone()
+        app_whats_new_open(mut st, HostHandle { raw: 0 })
+        assert st.overlay.whats_new.subtitle == whats_new_format_date(oldest.date)
+    }
+}
+
+test "whats_new_build_doc renders distinct version and date headers only for multi-release views" {
+    provide { TextMeasure.Proportional } {
+        let releases: Vec<WhatsNewRelease> = [
+            WhatsNewRelease { version: "0.2.1", date: "2027-01-01", body: "## New\n\n- First change." },
+            WhatsNewRelease { version: "0.2.0", date: "2026-12-05", body: "## Fixed\n\n- Second change." },
+        ]
+        let doc = whats_new_build_doc(releases, true, "", "0.2.1", "0.2.1", Platform.MacOS, "What's New", whats_new_pane_rect().w)
+        let saw_ver = false
+        let saw_date = false
+        let saw_latest = false
+        let saw_glued = false
+        for it in doc.body {
+            if it is .Text { text, style, align, .. } {
+                if text == "v0.2.1" && style.size == TYPE_SEARCH && style.weight == 2 && style.ink is Ink.Title && align == 0 {
+                    saw_ver = true
+                }
+                if text == "Jan 1, 2027" && style.size == TYPE_UI && style.weight == WEIGHT_TABULAR && style.ink is Ink.Faint && align == 2 {
+                    saw_date = true
+                }
+                if text == "Latest" { saw_latest = true }
+                if std.text.contains(text, "v0.2.1 ·") { saw_glued = true }
+            }
+        }
+        assert saw_ver && saw_date && saw_latest && !saw_glued
+
+        // Single-release view relies on the overlay top bar and omits the duplicate release header.
+        let one: Vec<WhatsNewRelease> = [
+            WhatsNewRelease { version: "0.2.1", date: "2027-01-01", body: "## New\n\n- First change." },
+        ]
+        let single_doc = whats_new_build_doc(one, true, "0.2.0", "0.2.1", "0.2.1", Platform.MacOS, "What's New in 0.2.1", whats_new_pane_rect().w)
+        for it in single_doc.body {
+            if it is .Text { text, .. } {
+                assert text != "v0.2.1" && text != "Latest"
+            }
+        }
+
+        // Upgrading A (0.1.9) -> C (0.2.1) where C is Windows-only and only B (0.2.0) remains on
+        // macOS keeps B's version/date header without falsely tagging B as Latest.
+        let upgrade_entries: Vec<ChangelogEntry> = [
+            ChangelogEntry { version: "0.2.1", date: "2027-01-01", summary: "Windows fix.", body: "## Fixed\n\n### Windows\n\n- Taskbar." },
+            ChangelogEntry { version: "0.2.0", date: "2026-12-05", summary: "Mac change.", body: "## New\n\n### macOS\n\n- Floating timer." },
+            ChangelogEntry { version: "0.1.9", date: "2026-11-30", summary: "Older.", body: "## Fixed\n\n- Older fix." },
+        ]
+        let chosen = whats_new_select_entries(upgrade_entries, "0.1.9", "0.2.1")
+        let kept = whats_new_filter_releases(chosen, Platform.MacOS)
+        assert kept.len() == 1 && kept[0].version == "0.2.0"
+        let up_doc = whats_new_build_doc(kept, true, "0.1.9", "0.2.1", "0.2.1", Platform.MacOS, "What's New in 0.2.1", whats_new_pane_rect().w)
+        let saw_b_ver = false
+        let saw_b_date = false
+        let saw_b_latest = false
+        for it in up_doc.body {
+            if it is .Text { text, .. } {
+                if text == "v0.2.0" { saw_b_ver = true }
+                if text == "Dec 5, 2026" { saw_b_date = true }
+                if text == "Latest" { saw_b_latest = true }
+                assert text != "v0.2.1"
+            }
+        }
+        assert saw_b_ver && saw_b_date && !saw_b_latest
+    }
 }
 
 test "whats_new persistence: demo never writes, fresh install stays quiet, upgrade shows once until dismissed or opened" {

@@ -133,6 +133,12 @@ test "offline Apple Translation ABI code and symbols match across macOS, Linux, 
     }
 }
 
+priv fn lock_screen_abi_codes() -> Vec<AbiCode> {
+    [
+        AbiCode { name: "SWITCHBLADE_SYS_OP_LOCK_SCREEN", code: switchblade_host.SYS_OP_LOCK_SCREEN.to_i32() },
+    ]
+}
+
 priv fn floating_timer_abi_codes() -> Vec<AbiCode> {
     [
         AbiCode { name: "SWITCHBLADE_MENU_FLOATING_TIMER_TOGGLE", code: MENU_FLOATING_TIMER_TOGGLE },

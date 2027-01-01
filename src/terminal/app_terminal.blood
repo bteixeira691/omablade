@@ -87,20 +87,70 @@ pub fn app_terminal_close(mut st: LauncherState, mut vs: LauncherViewState, host
     st.dirty = true
 }
 
-/// Encode one key event into the bytes a PTY expects and queue them for the next tick.
+/// Open a Root `> command` directly in a terminal window, without the inline card.
+pub fn app_terminal_open_external(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, command: str, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    if command.len() == 0 { return }
+    let helper = terminal_helper_path(st)
+    let started = Shell.run_process(helper, [
+        "terminal".clone(),
+        "start".clone(),
+        "--cols".clone(),
+        "${TERM_COLS}",
+        "--rows".clone(),
+        "${TERM_ROWS}",
+        "--".clone(),
+        command.clone(),
+    ])
+    if !started {
+        app_set_toast(mut st, "Couldn't open terminal", now_ns)
+        return
+    }
+    if !Shell.run_process(helper, ["terminal".clone(), "open".clone()]) {
+        let _ = Shell.run_process(helper, ["terminal".clone(), "stop".clone()])
+        app_set_toast(mut st, "Couldn't open terminal", now_ns)
+        return
+    }
+    if st.overlay.card is PanelCard.Terminal { app_close_card(mut st) }
+    st.term = TerminalState {}
+    app_set_query_plain(mut st, "")
+    st.panel.reset_to_root_on_show = true
+    app_refresh_results(mut st, mut vs, host)
+    app_hide(mut st, host)
+}
+
+/// Move the live inline session into a terminal window, keeping its scrollback and process.
+pub fn app_terminal_migrate(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    let helper = terminal_helper_path(st)
+    if !Shell.run_process(helper, ["terminal".clone(), "open".clone()]) {
+        app_set_toast(mut st, "Couldn't open terminal", now_ns)
+        return
+    }
+    if st.overlay.card is PanelCard.Terminal { app_close_card(mut st) }
+    st.term = TerminalState {}
+    app_set_query_plain(mut st, "")
+    st.panel.reset_to_root_on_show = true
+    app_refresh_results(mut st, mut vs, host)
+    app_hide(mut st, host)
+}
+
 pub fn app_terminal_handle_card_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    let m = KeyMods.from_bits(mods)
     if key == KEY_ESCAPE {
         app_terminal_close(mut st, mut vs, host, now_ns)
-    } else if KeyMods.from_bits(mods).only_cmd() && key == 'q' {
+    } else if m.only_cmd() && key == 'k' {
+        app_terminal_migrate(mut st, mut vs, host, now_ns)
+    } else if m.only_cmd() && key == 'q' {
         st.should_quit = true
     } else {
         app_terminal_key(mut st, key, mods)
     }
 }
 
-pub fn terminal_key_sequence(key: u32, mods: u32) -> str {
+pub fn terminal_key_sequence(key: u32, mods: u32, platform: Platform) -> str {
     let m = KeyMods.from_bits(mods)
-    if m.ctrl && key >= 'a' && key <= 'z' {
+    // On Linux and Windows physical Ctrl arrives as the cmd bit; on macOS Control is the ctrl bit.
+    let ctrl = if platform.is_macos() { m.ctrl } else { m.cmd }
+    if ctrl && key >= 'a' && key <= 'z' {
         std.text.from_scalar(key - 'a' + 1)
     } else if key == KEY_RETURN {
         "\r".clone()
@@ -134,7 +184,7 @@ pub fn terminal_key_sequence(key: u32, mods: u32) -> str {
 }
 
 pub fn app_terminal_key(mut st: LauncherState, key: u32, mods: u32) {
-    let seq = terminal_key_sequence(key, mods)
+    let seq = terminal_key_sequence(key, mods, st.platform)
     if seq.len() > 0 && st.term.started { st.term.pending_input.push(seq) }
 }
 
@@ -165,17 +215,19 @@ pub fn app_terminal_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) n
 
 priv fn terminal_poll_output(mut st: LauncherState) needs { std.sys.Fs } {
     let path = terminal_out_path(st)
-    let meta = match (try std.sys.Fs.stat(path)).ok() {
-        .Some(m) => m
-        .None => return
-    }
-    if meta.len <= st.term.read_offset { return }
-    let want = std.num.min(meta.len - st.term.read_offset, 524288)
     let fd = match (try std.sys.Fs.open(path, std.sys.OpenHow.Read)).ok() {
         .Some(f) => f
         .None => return
     }
     defer std.sys.Fs.close_quiet(move fd)
+    // Stat the opened file, not the symlink: helper keeps `out` as a symlink to the active session,
+    // and lstat-style metadata would report the link target's short path length as the file size.
+    let meta = match (try std.sys.Fs.stat_fd(fd)).ok() {
+        .Some(m) => m
+        .None => return
+    }
+    if meta.len <= st.term.read_offset { return }
+    let want = std.num.min(meta.len - st.term.read_offset, 524288)
     let buf = std.bytes.Bytes.with_capacity(want + 1)
     let n = match (try std.sys.Fs.read_at(fd, st.term.read_offset, want, mut buf)).ok() {
         .Some(count) => count

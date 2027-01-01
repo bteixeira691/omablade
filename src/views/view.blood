@@ -276,7 +276,7 @@ priv fn view_emit_root_row(
     view_emit_row_frame(mut vs, glass, ry, list_clip, row: row_idx, selected: is_sel, actions_open: actions_open, pill: false, h: row_h)
     let show_cmd_num = cmd_held && row_idx < 9 && !actions_open && !vs.card_open
     if row_h > ROOT_ROW_H {
-        view_emit_calc_preview(mut vs, row, ry, is_sel, ov, list_clip)
+        view_emit_calc_preview(mut vs, row, ry, is_sel, show_cmd_num, ov, list_clip)
         if show_cmd_num {
             let _ = view_emit_mini_keycaps(mut vs, PANEL_W - SPINE_X, ry + PAD_INNER, "⌘${row_idx + 1}", list_clip, layer, is_sel)
         }
@@ -455,17 +455,7 @@ priv fn view_emit_root_body(
         let is_ask_tab = tab_target == RootTabTarget.AskStage || tab_target == RootTabTarget.AskSubmit
         let show_ask = is_ask_tab && !top_is_ans && !actions.open && !vs.card_open && opts.scope is SearchScope.Root && should_show_ask_hint(query, rows.len())
         let input_w = if show_ask { PANEL_W - SPINE_X * 2.0 - view_ask_hint_w_for(vs.linux_keys) - 16.0 } else { PANEL_W - SPINE_X * 2.0 }
-        let ghost = if opts.inline_ghost && !opts.query_sel_all && opts.cursor_at_end && query.len() > 0 && rows.len() > 0 && !top_is_ans {
-            if tab_target is RootTabTarget.BrowserComplete && selected < rows.len() {
-                if browser_app_completion(st.catalog.cat, rows[selected], query) is .Some(comp) {
-                    browser_completion_ghost(query, comp)
-                } else { "" }
-            } else {
-                inline_ghost_suffix(query, rows[0].title)
-            }
-        } else {
-            ""
-        }
+        let ghost = root_inline_ghost_suffix(st, query, rows, opts.inline_ghost, opts.cursor_at_end, opts.query_sel_all, vs.query_preedit.marked.len() > 0)
         let root_sopts = SearchInputOptions { sel_all: sopts.sel_all, hide_caret: sopts.hide_caret, ghost }
         view_emit_search_input(mut vs, query, query_w_pt, ROOT_SEARCH_PLACEHOLDER, SPINE_X, input_w, root_sopts, full_clip)
         if show_ask { view_emit_ask_hint(mut vs, full_clip) }

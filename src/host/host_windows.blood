@@ -31,8 +31,9 @@ priv fn host_set_cmd_tab_switcher(host: HostHandle, enabled: bool, grave: bool) 
     Windows.set_cmd_tab_switcher(host, enabled, grave)
 }
 
-/// Queue a background enumeration of open windows; posts `MENU_WINDOWS_READY` when ready.
-priv fn host_windows_request(host: HostHandle) -> bool needs { Windows } {
+/// Queue a background enumeration of open windows; returns its non-zero sequence tag (echoed in
+/// `MENU_WINDOWS_READY`'s `ev.b`) or 0 when rejected/unsupported.
+priv fn host_windows_request(host: HostHandle) -> u64 needs { Windows } {
     Windows.request(host)
 }
 

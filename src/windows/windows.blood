@@ -27,6 +27,10 @@ priv const WIN_SYNTHETIC_WID_BASE: u64 = 0x8000_0000
 /// (also kept when the active app has no listed windows so other apps never leak through).
 priv const WINDOWS_SAME_APP_PENDING: u64 = 1
 
+/// Positive `i32` tag space (`1..=INT32_MAX`) carried by `MENU_WINDOWS_READY`'s `ev.b`.
+priv const WINDOWS_SEQ_TAG_MAX: u64 = 0x7fff_ffff
+priv const WINDOWS_SEQ_TAG_HALF: u64 = 0x3fff_ffff
+
 pub struct OpenWindow {
     pub wid: u64 = 0
     pub pid: u64 = 0
@@ -65,6 +69,9 @@ pub struct WindowsState {
     pub committed_steps: Vec<i64> = []
     /// True while a live `host_windows_request` is in flight awaiting `MENU_WINDOWS_READY`.
     pub refresh_pending: bool = false
+    /// Latest host scan sequence tag (`1..=0x7fff_ffff`) requested or accepted, or 0 before any
+    /// tagged live scan. Older `MENU_WINDOWS_READY` replies are ignored.
+    pub request_seq: u64 = 0
     /// Pending live macOS/Windows Close/Quit request awaiting confirmation from the next `WINS_V1` snapshot.
     pub pending_action: PendingWindowAction = PendingWindowAction.None
     /// Save-layout naming editor over the Switch Window list (macOS ⌘K).
@@ -281,6 +288,35 @@ priv fn windows_clear_hold(mut w: WindowsState) {
     w.pending_step = .None
     w.commit_on_ready = false
     w.committed_steps = []
+}
+
+/// Normalize a non-zero host scan sequence into the positive `i32` `HostEvent.b` tag range
+/// (`1..=0x7fff_ffff`), returning 0 for 0.
+@budget(max_heap_allocs: 0)
+priv fn windows_seq_tag(seq: u64) -> u64 {
+    if seq == 0 { return 0 }
+    ((seq - 1) % WINDOWS_SEQ_TAG_MAX) + 1
+}
+
+/// Return true and advance `w.request_seq` when a `MENU_WINDOWS_READY` tag is at least as new as
+/// the latest requested or accepted scan (wrap-safe across `1..=0x7fff_ffff`). Rejects non-positive
+/// and superseded tags, as well as any reply arriving after a rejected refresh until a new scan is
+/// queued, so an older overlapping scan cannot consume `pending_step` or restore stale rows.
+@budget(max_heap_allocs: 0)
+priv fn windows_accept_ready_seq(mut w: WindowsState, seq: i32) -> bool {
+    if seq <= 0 || (w.status is WindowsStatus.Unsupported) { return false }
+    let reply = seq.to_u64()
+    let expected = windows_seq_tag(w.request_seq)
+    if expected != 0 {
+        let forward = if reply >= expected {
+            reply - expected
+        } else {
+            WINDOWS_SEQ_TAG_MAX - (expected - reply)
+        }
+        if forward > WINDOWS_SEQ_TAG_HALF { return false }
+    }
+    w.request_seq = reply
+    true
 }
 
 /// Resolve `delta` after replaying any earlier `committed` switcher gestures that completed while

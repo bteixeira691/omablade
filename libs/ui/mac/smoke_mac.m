@@ -410,6 +410,130 @@ static bool verify_glyph_blur_specialization(void) {
     return ok;
 }
 
+// Flat inset scroll-edge frost bands (h <= 28, radius == 0) share a hard AABB clip edge with
+// scrolled content. The boundary physical pixel row must keep full 1.0 coverage across integer
+// and fractional scales without leaking sharp ink, while preserving the soft fade and rounded
+// frost overlays.
+static bool verify_inset_frost_seam(void) {
+    static const float scales[] = { 1.0f, 1.25f, 1.33f, 1.5f, 1.75f, 2.0f, 3.0f };
+    static const float tops[] = { 24.0f, 25.0f };
+    static const uint8_t label[] = "MMMM";
+    const uint32_t W = 120, H = 120;
+    for (size_t si = 0; si < sizeof(scales) / sizeof(scales[0]); si++) {
+        float sc = scales[si];
+        uint32_t pw = (uint32_t)llround((double)W * (double)sc);
+        uint32_t ph = (uint32_t)llround((double)H * (double)sc);
+        size_t bytes = (size_t)pw * ph * 4u;
+        uint8_t *px = calloc(bytes, 1u);
+        UiMetal *m = ui_metal_create(NULL, W, H, sc, true);
+        if (!px || !m) { free(px); if (m) ui_metal_destroy(m); return false; }
+
+        for (size_t ti = 0; ti < sizeof(tops) / sizeof(tops[0]); ti++) {
+            float top_y = tops[ti];
+            float bot_y = 90.0f + (float)ti;
+            QuadInst bg = quad(0, 0, (float)W, (float)H, 0.01f, 0.01f, 0.01f);
+            bg.radii = (blood_f16x4){ 0, 0, 0, 0 };
+
+            // Upward inset band (22 pt) over a bright quad and text clipped flush to top_y.
+            QuadInst bar_up = quad(24, top_y - 10, 32, 40, 1.0f, 1.0f, 1.0f);
+            bar_up.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            bar_up.clip = (blood_f32x4){ 24, top_y, 32, 40 };
+            QuadInst frost_up = quad(2, top_y, 116, 22, 0, 0, 0);
+            frost_up.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            frost_up.fill = (blood_f16x4){ 0, 0, 0, 0 };
+            frost_up.flags = 4u | 16u | 512u;
+            frost_up.border = (blood_f16x4){ 0, 0, 0, 1 };
+
+            // Downward inset band (20 pt) over a bright quad clipped flush to bot_y.
+            QuadInst bar_dn = quad(24, bot_y - 30, 72, 40, 1.0f, 1.0f, 1.0f);
+            bar_dn.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            bar_dn.clip = (blood_f32x4){ 24, bot_y - 30, 72, 30 };
+            QuadInst frost_dn = quad(2, bot_y - 20, 116, 20, 0, 0, 0);
+            frost_dn.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            frost_dn.fill = (blood_f16x4){ 0, 0, 0, 0 };
+            frost_dn.flags = 4u | 16u | 256u;
+            frost_dn.border = (blood_f16x4){ 0, 0, 0, 1 };
+
+            QuadInst qs[5] = { bg, bar_up, bar_dn, frost_up, frost_dn };
+            TextRun tr = run(60, top_y - 8, 44, 24, 0, 4, 18, 0);
+            tr.clip = (blood_f32x4){ 60, top_y, 44, 30 };
+            tr.rgba[0] = 255; tr.rgba[1] = 255; tr.rgba[2] = 255; tr.rgba[3] = 255;
+
+            if (ui_metal_render(m, qs, 5, &tr, 1, label, 4, NULL, 0, NULL, 0, false, 0) == 0 ||
+                ui_metal_read_pixels(m, px, bytes) != bytes) {
+                free(px); ui_metal_destroy(m); return false;
+            }
+            int bg_g = px[((size_t)(10.0f * sc) * pw + (size_t)(10.0f * sc)) * 4u + 1u];
+            uint32_t x0 = (uint32_t)ceilf(28.0f * sc), x1 = (uint32_t)floorf(94.0f * sc);
+            // Check every row across the top seam (1 pt above to 1.5 pt inside, where veil == 1)
+            // and across the bottom seam (1.5 pt inside to 1 pt below, where veil == 1).
+            for (uint32_t py = 0; py < ph; py++) {
+                float y_pt = ((float)py + 0.5f) * ((float)H / (float)ph);
+                bool in_top_seam = (y_pt >= top_y - 1.5f && y_pt <= top_y + 1.8f);
+                bool in_bot_seam = (y_pt >= bot_y - 1.8f && y_pt <= bot_y + 1.5f);
+                if (!in_top_seam && !in_bot_seam) continue;
+                for (uint32_t x = x0; x < x1; x++) {
+                    int g = px[((size_t)py * pw + x) * 4u + 1u];
+                    if (abs(g - bg_g) > 1) {
+                        fprintf(stderr, "frost_seam: bleed sc=%.2f top=%.1f py=%u x=%u g=%d bg=%d\n",
+                                sc, top_y, py, x, g, bg_g);
+                        free(px); ui_metal_destroy(m); return false;
+                    }
+                }
+            }
+            // Soft fade stays intact: mid-band is between bg and the bright unblurred end.
+            uint32_t xm = (uint32_t)floorf(40.0f * sc);
+            int up_mid = px[((size_t)floorf((top_y + 11.0f) * sc) * pw + xm) * 4u + 1u];
+            int up_end = px[((size_t)floorf((top_y + 21.0f) * sc) * pw + xm) * 4u + 1u];
+            int dn_mid = px[((size_t)floorf((bot_y - 10.0f) * sc) * pw + xm) * 4u + 1u];
+            int dn_end = px[((size_t)floorf((bot_y - 19.0f) * sc) * pw + xm) * 4u + 1u];
+            if (!(up_mid > bg_g + 10 && up_mid < up_end && up_end > 200 &&
+                  dn_mid > bg_g + 10 && dn_mid < dn_end && dn_end > 200)) {
+                fprintf(stderr, "frost_seam: fade sc=%.2f bg=%d up=%d/%d dn=%d/%d\n",
+                        sc, bg_g, up_mid, up_end, dn_mid, dn_end);
+                free(px); ui_metal_destroy(m); return false;
+            }
+        }
+
+        // Rounded frost overlay keeps its rounded corner un-frosted, and a rounded inset band
+        // retains its original antialiased edge coverage.
+        if (sc == 2.0f) {
+            QuadInst bg = quad(0, 0, (float)W, (float)H, 0.01f, 0.01f, 0.01f);
+            bg.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            QuadInst dot = quad(20, 60, 4, 4, 1.0f, 1.0f, 1.0f);
+            dot.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            QuadInst rpanel = quad(20, 60, 80, 40, 0, 0, 0);
+            rpanel.radii = (blood_f16x4){ 16, 16, 16, 16 };
+            rpanel.fill = (blood_f16x4){ 0, 0, 0, 0 };
+            rpanel.flags = 1u | 4u | 16u;
+            rpanel.border = (blood_f16x4){ 0, 0, 0, 1 };
+            QuadInst bar = quad(24, 14, 32, 40, 1.0f, 1.0f, 1.0f);
+            bar.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            bar.clip = (blood_f32x4){ 24, 24, 32, 40 };
+            QuadInst rband = quad(2, 24, 116, 22, 0, 0, 0);
+            rband.radii = (blood_f16x4){ 10, 10, 10, 10 };
+            rband.fill = (blood_f16x4){ 0, 0, 0, 0 };
+            rband.flags = 4u | 16u | 512u;
+            rband.border = (blood_f16x4){ 0, 0, 0, 1 };
+            QuadInst rqs[5] = { bg, dot, bar, rpanel, rband };
+            if (ui_metal_render(m, rqs, 5, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+                ui_metal_read_pixels(m, px, bytes) != bytes) {
+                free(px); ui_metal_destroy(m); return false;
+            }
+            int bg_g = px[(20u * pw + 20u) * 4u + 1u];
+            int corner_g = px[(122u * pw + 42u) * 4u + 1u];
+            int rband_edge_g = px[(48u * pw + 80u) * 4u + 1u];
+            if (!(corner_g > 200 && rband_edge_g > bg_g + 40)) {
+                fprintf(stderr, "frost_seam: rounded bg=%d corner=%d edge=%d\n", bg_g, corner_g, rband_edge_g);
+                free(px); ui_metal_destroy(m); return false;
+            }
+        }
+        free(px);
+        ui_metal_destroy(m);
+    }
+    return true;
+}
+
 // The same text bytes can be lent at a new address, overwritten in place,
 // truncated to a new width or drawn with a different binding of the same face.
 static bool label_pixels(UiMetal *m, const TextRun *t, const uint8_t *text, uint8_t *pixels, size_t bytes) {
@@ -1479,7 +1603,7 @@ int main(int argc, char **argv) {
 #ifdef UI_METAL_TEST
     if (argc == 2 && strcmp(argv[1], "--metal-startup") == 0) {
         @autoreleasepool {
-            bool shaders = verify_shader_startup() && verify_glyph_blur_specialization();
+            bool shaders = verify_shader_startup() && verify_glyph_blur_specialization() && verify_inset_frost_seam();
             bool growth = verify_instance_growth();
             bool atlas = verify_atlas_growth();
             printf("atlas_growth=%s\n", atlas ? "ok" : "FAILED");

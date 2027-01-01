@@ -599,6 +599,7 @@ priv fn app_deep_link_rebuild_root_local(mut st: LauncherState, mut vs: Launcher
     inject_root_project_hits(mut st.rows, st.live.projects, st.catalog.usage, st.query, now_s, MAX_RESULTS)
     st.live.plugin_root.inline_pending_query = ""
     st.live.plugin_root.inline_due_ns = 0
+    app_terminal_apply_query(mut st)
     app_sync_live_widgets(mut st, now_s)
     st.live.strip_sel = .None
     st.selected = 0

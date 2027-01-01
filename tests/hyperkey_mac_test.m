@@ -239,12 +239,12 @@ static bool marked(void) { return [NSFileManager.defaultManager fileExistsAtPath
 // In-memory events only. Exercise each real HID mapping and both tap representations
 // of F18, through the exact panel conversion and the modifier bits registered on save.
 static void test_recorder(void) {
-    uint64_t usages[] = { 0x700000039, 0x7000000E7, 0x7000000E6, 0x7000000E5 };
-    assert(hk_source(4) == nil);
-    NSArray *leftShift = @[@{ @"HIDKeyboardModifierMappingSrc": @0x7000000E1,
-                              @"HIDKeyboardModifierMappingDst": @0x70000006D }];
-    assert(!hk_matches(leftShift, @[], 3) && !hk_replaceable(leftShift, @[]));
-    for (unsigned key = 0; key < 4; key++) {
+    uint64_t usages[] = { 0x700000039, 0x7000000E7, 0x7000000E6, 0x7000000E5, 0x7000000E0, 0x7000000E4, 0x7000000E3, 0x7000000E2, 0x7000000E1 };
+    assert(hk_source(9) == nil);
+    NSArray *f1Map = @[@{ @"HIDKeyboardModifierMappingSrc": @0x70000003A,
+                          @"HIDKeyboardModifierMappingDst": @0x70000006D }];
+    assert(!hk_matches(f1Map, @[], 3) && !hk_replaceable(f1Map, @[]));
+    for (unsigned key = 0; key < 9; key++) {
         NSArray *map = @[@{ @"HIDKeyboardModifierMappingSrc": @(usages[key]),
                              @"HIDKeyboardModifierMappingDst": @0x70000006D }];
         assert(hk_matches(map, @[], key));
@@ -314,6 +314,14 @@ static void test_options_and_hardware(void) {
     int rshiftWrites = attempts;
     assert(finish(rshiftCfg | SWITCHBLADE_HYPERKEY_SHIFT, nil, nil) == SWITCHBLADE_HYPERKEY_ACTIVE && shiftOn && attempts == rshiftWrites);
     assert(finish(rshiftCfg, nil, nil) == SWITCHBLADE_HYPERKEY_ACTIVE && !shiftOn && attempts == rshiftWrites);
+    // Switch to Left Ctrl (key 4, 0x7000000E0) and Left Shift (key 8, 0x7000000E1): stays clear of POLL (bit 8).
+    NSString *lctrl = @"{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":0x700000039,\"HIDKeyboardModifierMappingDst\":0x700000029},{\"HIDKeyboardModifierMappingSrc\":0x7000000E0,\"HIDKeyboardModifierMappingDst\":0x70000006D}]}";
+    uint64_t lctrlCfg = SWITCHBLADE_HYPERKEY_ON | (4uLL << 4);
+    assert(finish(lctrlCfg, nil, nil) == SWITCHBLADE_HYPERKEY_READY && finish(lctrlCfg, lctrl, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && [current isEqual:hk_decode(lctrl)]);
+    NSString *lshift = @"{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":0x700000039,\"HIDKeyboardModifierMappingDst\":0x700000029},{\"HIDKeyboardModifierMappingSrc\":0x7000000E1,\"HIDKeyboardModifierMappingDst\":0x70000006D}]}";
+    uint64_t lshiftCfg = SWITCHBLADE_HYPERKEY_ON | (8uLL << 4);
+    assert(finish(lshiftCfg, nil, nil) == SWITCHBLADE_HYPERKEY_READY && finish(lshiftCfg, lshift, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && [current isEqual:hk_decode(lshift)]);
+    assert(finish(rshiftCfg, rshift, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && [current isEqual:hk_decode(rshift)]);
     assert(guards == 1);
     // A fresh keyboard has no map; recheck must inspect it as well as the first.
     second = @[];
@@ -576,10 +584,10 @@ static void test_unrelated_external_remaps(void) {
     assert(finish(0, nil, nil) == 0 && !armed && !marked());
     assert([current isEqual:[hk_decode(restore) arrayByAddingObjectsFromArray:isoSwap]]);
 
-    // Crash recovery also infers and restores a stale Right Shift -> F18 mapping.
-    NSString *rshift = @"{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":0x700000039,\"HIDKeyboardModifierMappingDst\":0x700000029},{\"HIDKeyboardModifierMappingSrc\":0x7000000E5,\"HIDKeyboardModifierMappingDst\":0x70000006D}]}";
+    // Crash recovery also infers and restores a stale Left Ctrl (key 4) -> F18 mapping.
+    NSString *rshift = @"{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":0x700000039,\"HIDKeyboardModifierMappingDst\":0x700000029},{\"HIDKeyboardModifierMappingSrc\":0x7000000E0,\"HIDKeyboardModifierMappingDst\":0x70000006D}]}";
     current = hk_decode(restore);
-    assert(finish(SWITCHBLADE_HYPERKEY_ON | (3uLL << 4), rshift, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && armed);
+    assert(finish(SWITCHBLADE_HYPERKEY_ON | (4uLL << 4), rshift, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && armed);
     current = [hk_decode(rshift) arrayByAddingObjectsFromArray:isoSwap];
     dispatch_sync(hk_queue(), ^{
         g_hk_apply = g_hk_restore = nil;

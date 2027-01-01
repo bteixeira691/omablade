@@ -85,7 +85,8 @@ priv fn conv_expr_is_signed_bare(tokens: Vec<CalcTok>) -> bool {
     while i < tokens.len() && (tokens[i] is CalcTok.Plus || tokens[i] is CalcTok.Minus) {
         i = i + 1
     }
-    i + 1 == tokens.len() && tokens[i] is CalcTok.Num { value: _ }
+    if i >= tokens.len() || !(tokens[i] is CalcTok.Num { value: _ }) { return false }
+    i + 1 == tokens.len() || (i + 2 == tokens.len() && (tokens[i + 1] is CalcTok.Deg || tokens[i + 1] is CalcTok.Rad))
 }
 
 /// Evaluate a non-trivial, non-percentage scalar expression without embedded `$` signs.
@@ -272,7 +273,8 @@ priv fn conv_parse_post_tail(raw: str, lower: str, rates: RateTable, default_cur
 }
 
 /// Byte offset where a trailing unit token begins in trimmed lowercase `lhs` (currency symbol,
-/// `fl oz`, optional `°`, or ASCII-letter word with at most one `/` segment like `km/h`).
+/// standalone `°`, squared area symbol, two-word unit, optional `°`, or ASCII-letter word with at
+/// most one `/` segment like `km/h`).
 priv fn conv_expr_trailing_unit_start(lhs: str) -> Option<u64> {
     let n = lhs.len()
     for k in 0..CONV_CURRENCY_SYMBOLS.len() {
@@ -281,19 +283,33 @@ priv fn conv_expr_trailing_unit_start(lhs: str) -> Option<u64> {
             return .Some(n - sym.len())
         }
     }
-    let i = std.text.rskip_bytes(lhs, n, std.text.is_ascii_alpha)
-    if i == n { return .None }
+    if n >= 2 && lhs.byte(n - 2) == 0xC2 && lhs.byte(n - 1) == 0xB0 {
+        return .Some(n - 2)
+    }
+    let word_end = if n >= 2 && lhs.byte(n - 2) == 0xC2 && lhs.byte(n - 1) == 0xB2 {
+        n - 2
+    } else if n >= 2 && lhs.byte(n - 1) == '2' && std.text.is_ascii_alpha(lhs.byte(n - 2)) {
+        n - 1
+    } else {
+        n
+    }
+    let i = std.text.rskip_bytes(lhs, word_end, std.text.is_ascii_alpha)
+    if i == word_end { return .None }
+    if word_end < n {
+        return if conv_is_area_base(lhs[i..word_end]) { .Some(i) } else { .None }
+    }
     if i > 0 && lhs.byte(i - 1) == '/' {
         let j = std.text.rskip_bytes(lhs, i - 1, std.text.is_ascii_alpha)
         if j < i - 1 { i = j }
     }
     if i >= 2 && lhs.byte(i - 2) == 0xC2 && lhs.byte(i - 1) == 0xB0 {
-        i = i - 2
+        return .Some(i - 2)
     }
-    if lhs[i..n] == "oz" {
-        let sp = std.text.rskip_bytes(lhs, i, std.text.is_ascii_space)
-        if sp < i && sp >= 2 && lhs[(sp - 2)..sp] == "fl" && (sp == 2 || !std.text.is_ascii_alpha(lhs.byte(sp - 3))) {
-            i = sp - 2
+    let sp = std.text.rskip_bytes(lhs, i, std.text.is_ascii_space)
+    if sp < i {
+        let p0 = std.text.rskip_bytes(lhs, sp, std.text.is_ascii_alpha)
+        if p0 < sp && conv_parse_two_word_unit(lhs[p0..sp], lhs, sp) is .Some(tw) && tw.end == n {
+            i = p0
         }
     }
     .Some(i)

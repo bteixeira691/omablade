@@ -341,7 +341,7 @@ test "switchblade_abi.h mirrors every Menu, Tick and thread kind the host names"
             AbiCode { name: "SWITCHBLADE_BT_OP_CONNECT", code: switchblade_host.BT_OP_CONNECT.to_i32() },
             AbiCode { name: "SWITCHBLADE_BT_OP_DISCONNECT", code: switchblade_host.BT_OP_DISCONNECT.to_i32() },
         ]
-        for list in [cmd_tab_abi_codes(), hyperkey_abi_codes(), http_abi_codes(), secret_abi_codes(), glass_abi_codes(), floating_timer_abi_codes()] {
+        for list in [cmd_tab_abi_codes(), hyperkey_abi_codes(), http_abi_codes(), secret_abi_codes(), glass_abi_codes(), floating_timer_abi_codes(), lock_screen_abi_codes()] {
             for code in list { codes.push(code.clone()) }
         }
         assert std.text.count(abi, "\n#define SWITCHBLADE_") == codes.len()

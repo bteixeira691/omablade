@@ -5,7 +5,7 @@ namespace switchblade
 /// Window enumeration, switcher hook, focus/lifecycle actions, metrics snapshots, and frame writes.
 pub service Windows {
     fn set_cmd_tab_switcher(host: HostHandle, enabled: bool, grave: bool) -> bool
-    fn request(host: HostHandle) -> bool
+    fn request(host: HostHandle) -> u64
     fn read(host: HostHandle) -> str
     fn focus(host: HostHandle, wid: u64, pid: u64) -> bool
     fn close(host: HostHandle, wid: u64, pid: u64) -> bool
@@ -27,9 +27,9 @@ pub layer Windows.Live: Windows needs { switchblade_host.DesktopHost } {
         switchblade_host.DesktopHost.set_cmd_tab_switcher(host.raw, cmd_tab_switcher_flags(enabled, grave)) != 0
     }
 
-    fn request(host: HostHandle) -> bool {
-        if host.raw == 0 { return false }
-        switchblade_host.DesktopHost.windows_request(host.raw) != 0
+    fn request(host: HostHandle) -> u64 {
+        if host.raw == 0 { return 0 }
+        switchblade_host.DesktopHost.windows_request(host.raw)
     }
 
     fn read(host: HostHandle) -> str {
@@ -98,7 +98,7 @@ pub layer Windows.Live: Windows needs { switchblade_host.DesktopHost } {
 /// Demo `Windows` layer that accepts window actions without touching real windows and returns empty snapshots.
 pub layer Windows.Demo: Windows {
     fn set_cmd_tab_switcher(host: HostHandle, enabled: bool, grave: bool) -> bool { let _ = host; let _ = enabled; let _ = grave; true }
-    fn request(host: HostHandle) -> bool { let _ = host; false }
+    fn request(host: HostHandle) -> u64 { let _ = host; 0 }
     fn read(host: HostHandle) -> str { let _ = host; "" }
     fn focus(host: HostHandle, wid: u64, pid: u64) -> bool { let _ = host; let _ = wid; let _ = pid; true }
     fn close(host: HostHandle, wid: u64, pid: u64) -> bool { let _ = host; let _ = wid; let _ = pid; true }

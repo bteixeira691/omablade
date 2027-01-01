@@ -46,6 +46,7 @@ pub struct DisplayRow {
     pub copy_text: str
     /// What an inline answer came from (`180 °C`, `20% off 150`); Root draws the row as `from → title`.
     pub answer_from: str = ""
+    pub dt_card: Option<DateTimeCard> = .None
     pub uri_key: str = ""
     pub hl_mask64: u64 = 0
     pub rank_key: u64 = 0
@@ -106,6 +107,8 @@ pub struct DisplayRow {
     pub ask_prompt: str = ""
     /// Query a Root Search Files fallback row opens with; "" for every other row.
     pub files_query: str = ""
+    pub cal_card: Option<CalendarCard> = .None
+    pub dict_card: Option<DictCard> = .None
 }
 
 pub struct RootQueryContext {
@@ -303,10 +306,7 @@ priv fn res_collect_inline_answers(
         .None => ()
     }
     match eval_datetime_in(query, ctx.now_s, ctx.tz_offset_s, ctx.dt_target_tz_offset_s, ctx.locale) {
-        .Some(dt) => {
-            let sym = if dt.category == "Date" { "calendar" } else { "clock" }
-            pinned_inline.push(row_inline(DisplayRowKind.DateTime, dt.title, dt.category, dt.copy_text, subtitle: dt.subtitle, sf_symbol: sym))
-        }
+        .Some(dt) => pinned_inline.push(row_from_datetime(dt)),
         .None => ()
     }
     if ctx.platform is Platform.MacOS {
@@ -713,7 +713,7 @@ priv fn build_actions_for_row(
         DisplayRowKind.Quicklink => if row_is_browser_search(row) { build_browser_search_actions(row.subtitle) } else { build_quicklink_actions(row.quicklink_takes_arg) }
         DisplayRowKind.Process => build_process_port_actions(row.proc_port)
         DisplayRowKind.Emoji => build_emoji_actions()
-        DisplayRowKind.Command => if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row_is_typed_url(row) { build_typed_url_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else if row.uri_key == WHATS_NEW_NOTICE_URI_KEY { build_whats_new_notice_actions(platform) } else { build_command_actions(row.run_label) }
+        DisplayRowKind.Command => if row.uri_key == TERM_ROW_URI_KEY { build_terminal_row_actions(row.run_label) } else if row.ask_prompt.len() > 0 { build_ask_ai_fallback_actions() } else if row.files_query.len() > 0 { build_search_files_fallback_actions() } else if row_is_typed_url(row) { build_typed_url_actions() } else if row.uri_key == DIRECT_PATH_URI_KEY { build_direct_path_actions() } else if row.uri_key == WHATS_NEW_NOTICE_URI_KEY { build_whats_new_notice_actions(platform) } else { build_command_actions(row.run_label) }
         DisplayRowKind.Snippet => build_snippet_row_actions()
         DisplayRowKind.Script => build_script_row_actions(ScriptRowSpec { takes_arg: row.script_takes_arg, has_selection: row.script_has_sel })
         DisplayRowKind.Extension => if row.ext_is_menu { build_ext_menu_row_actions() } else { build_ext_row_actions(row.ext_arg_mode()) }
