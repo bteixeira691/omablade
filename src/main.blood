@@ -84,6 +84,7 @@ pub struct LauncherState {
     pub input: SearchInputState = SearchInputState {}
     pub catalog: CatalogRuntimeState = CatalogRuntimeState {}
     pub live: LiveWidgetsState = LiveWidgetsState {}
+    pub term: TerminalState = TerminalState {}
 }
 
 /// Encode `st` into `vs` (`buffers`, `icons`, `text`) using the live CoreText font atlas.
@@ -563,7 +564,8 @@ priv fn app_next_wait_ms(st: LauncherState, vs: LauncherViewState) -> u64 needs 
     let has_toast = st.overlay.toast_until_ns > 0 && st.overlay.toast.len() > 0
     let wall_ns = std.sys.Clock.wall().ns
     let activity = WaitActivity { any_active: vs.any_active, has_toast, wall_subsec_ms: wall_subsec_ms(wall_ns) }
-    app_wait_ms_for(st, activity, wall_ns / 1_000_000_000, std.sys.Clock.now())
+    let wait_ms = app_wait_ms_for(st, activity, wall_ns / 1_000_000_000, std.sys.Clock.now())
+    if st.overlay.card is PanelCard.Terminal { std.num.min(wait_ms, 16) } else { wait_ms }
 }
 
 /// Keep one owner of scan scheduling across the normal and resident dev loops.
@@ -634,6 +636,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
     app_speedtest_tick(mut st, latest_t)
     app_plugin_tick(mut st, host, latest_t)
     app_plugin_images_tick(mut st, host, latest_t)
+    app_terminal_tick(mut st, host, latest_t)
     weather_suggest_tick(mut st, host, latest_t)
     weather_tick(mut st, latest_t)
     app_sysmon_tick(mut st, host, latest_t)
@@ -661,6 +664,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
 
 /// Release application resources; a schema reset retains the native panel and control socket.
 pub fn app_shutdown(host: HostHandle, mut st: LauncherState, vs: LauncherViewState, close_host: bool) needs { AppServices, ui.WindowHost, switchblade_host.DesktopHost, std.os.Libc } {
+    if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) }
     if st.mode is ViewMode.Translate { app_tr_leave(mut st, host) }
     if st.mode is ViewMode.Scratchpad || st.live.scratchpad.dirty { app_scratchpad_leave(mut st, host) }
     app_plugin_hooks_close_all(mut st, host)

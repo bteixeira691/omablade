@@ -701,7 +701,7 @@ pub fn app_dispatch_deep_link(
                     reason: st.platform.unavailable(),
                 })
             }
-            if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
+            if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) } else if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
             if !st.visible { app_summon_mode(mut st, mut vs, host, mode, now_ns) }
             else { app_enter_mode(mut st, mut vs, host, mode) }
             app_clear_root_back(mut st)
@@ -728,7 +728,7 @@ pub fn app_dispatch_deep_link(
                 })
             }
             if !st.visible { app_summon(mut st, mut vs, host, now_ns) }
-            if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
+            if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) } else if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
             if action is SystemAction.CreateEvent {
                 // `open` deep links always open an empty editor, even from a stale Root query.
                 let _ = app_clear_system_confirm(mut st)
@@ -759,7 +759,7 @@ pub fn app_dispatch_deep_link(
                     reason: st.platform.unavailable(),
                 })
             }
-            if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
+            if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) } else if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
             app_deep_link_stage_command(mut st, mut vs, host, action, now_ns)
             .Ok(DeepLinkOutcome.Staged)
         }

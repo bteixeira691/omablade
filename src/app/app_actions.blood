@@ -30,11 +30,7 @@ priv fn app_copy_to_clipboard(mut st: LauncherState, host: HostHandle, text: str
 /// The selected clip's id while the Clipboard view has a selection, so a refilter can follow it.
 @budget(max_heap_allocs: 0)
 priv fn app_selected_clip_id(st: LauncherState) -> Option<ClipId> {
-    if st.mode is ViewMode.Clipboard && clip_selected_item_idx(st) is .Some(ci) {
-        .Some(st.clipboard.items[ci].id)
-    } else {
-        .None
-    }
+    if st.mode is ViewMode.Clipboard && clip_selected_item_idx(st) is .Some(ci) { .Some(st.clipboard.items[ci].id) } else { .None }
 }
 
 priv fn app_apply_clip_indices(mut st: LauncherState, move indices: Vec<u64>, keep: Option<ClipId>) {
@@ -223,6 +219,7 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
                     inject_root_whats_new_row(mut st.rows, st.rt.whats_new_from, st.rt.updater.version, st.query)
                 }
             }
+            app_terminal_apply_query(mut st)
             app_sync_live_widgets(mut st, now_s)
         }
         ViewMode.Clipboard => {
@@ -442,7 +439,7 @@ priv fn app_hide(mut st: LauncherState, host: HostHandle) needs { AppServices, s
     st.live.translator.pending_open_direct = false
     st.live.plugin.pending_launch = .None
     if st.panel.win_quicklook_open { let _ = app_quicklook_close(mut st, host) }
-    if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
+    if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) } else if !(st.overlay.card is PanelCard.None) { app_close_card(mut st) }
     app_settings_flush_clip_limits(mut st)
     app_reset_settings_page(mut st)
     app_emoji_combo_editor_reset(mut st)

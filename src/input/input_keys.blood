@@ -133,6 +133,10 @@ priv fn app_activate_root_row(mut st: LauncherState, mut vs: LauncherViewState, 
     let lv = root_viewport(st)
     let vr = root_viewport_row(st, row_i)
     if vr < lv.count { st.scroll_y = lv.reveal(st.scroll_y, vr) }
+    if row_i < st.rows.len() && st.rows[row_i].uri_key == TERM_ROW_URI_KEY {
+        app_terminal_open(mut st, mut vs, host, st.rows[row_i].subtitle.clone(), now_ns)
+        return ()
+    }
     let act = primary_action_for_row_for(st.rows[row_i], cmd_mod, st.overrides.clip_enter_action)
     if st.rows[row_i].kind is DisplayRowKind.Clipboard && act is RowActionKind.CopyResult {
         app_copy_root_clip_and_hide(mut st, host, row_i, now_ns)

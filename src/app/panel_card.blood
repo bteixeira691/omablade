@@ -13,6 +13,8 @@ pub enum PanelCard {
     OpenWith { shown: u64 },
     /// The in-launcher file preview over `LauncherState.file_preview`.
     FilePreview,
+    /// The inline interactive terminal over `LauncherState.term`.
+    Terminal,
 }
 
 /// What a chord pressed in the recorder becomes.
@@ -52,6 +54,9 @@ priv const CARD_OW_W: f32 = 404.0
 /// The file preview card leaves room for a header and footer inside the 750×460 panel.
 priv const CARD_FP_W: f32 = 716.0
 priv const CARD_FP_H: f32 = 392.0
+/// The inline terminal leaves room for a 24-row monospaced grid plus header and footer.
+priv const CARD_TERM_W: f32 = 716.0
+priv const CARD_TERM_H: f32 = 430.0
 priv const FILE_PREVIEW_BODY_TOP: f32 = 78.0
 priv const FILE_PREVIEW_BODY_BOTTOM: f32 = 46.0
 /// The `Open In…` picker lists at most 7 apps; its height follows the filtered count.
@@ -144,6 +149,7 @@ priv fn panel_card_rect(card: PanelCard) -> ui.Rect {
         PanelCard.AxPrimer { .. } => (CARD_AX_W, CARD_AX_H)
         PanelCard.OpenWith { shown } => (CARD_OW_W, open_with_card_height(shown))
         PanelCard.FilePreview => (CARD_FP_W, CARD_FP_H)
+        PanelCard.Terminal => (CARD_TERM_W, CARD_TERM_H)
     }
     ui.Rect { x: (PANEL_W - w) * 0.5, y: (PANEL_H - h) * 0.5, w, h }
 }
