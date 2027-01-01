@@ -2,7 +2,7 @@
 namespace switchblade
 
 pub const TERM_COLS: u64 = 84
-pub const TERM_ROWS: u64 = 18
+pub const TERM_ROWS: u64 = 24
 pub const TERM_ROW_URI_KEY: str = "term:run"
 pub const TERM_POLL_INTERVAL_NS: u64 = 80_000_000
 pub const TERM_STATUS_INTERVAL_NS: u64 = 500_000_000

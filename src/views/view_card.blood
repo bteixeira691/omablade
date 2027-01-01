@@ -234,13 +234,13 @@ priv fn view_emit_terminal_card(mut vs: LauncherViewState, r: ui.Rect, t: Termin
     let subtitle = if t.command.len() > 0 { "$ ${t.command}" } else { "Interactive terminal" }
     view_ink_text(mut vs, ui.Rect { x: r.x + 52.0, y: r.y + 38.0, w: r.w - 70.0, h: 18.0 }, clip, view_fit_text(subtitle, r.w - 70.0, TYPE_UI, 0), TYPE_UI, 0, 0 | RUN_OV, Ink.Quiet, State.Rest)
 
-    let body = file_preview_body_rect(r)
+    let body = ui.Rect { x: r.x + 18.0, y: r.y + 72.0, w: r.w - 36.0, h: r.h - 106.0 }
     view_card_well(mut vs, body, clip)
-    let inner = body.inset_xy(12.0, 8.0)
+    let inner = body.inset_xy(12.0, 5.0)
     if t.error.len() > 0 && t.lines.len() == 0 {
         view_ink_text(mut vs, ui.Rect { x: inner.x + 4.0, y: inner.y + 6.0, w: inner.w - 8.0, h: 20.0 }, clip, t.error.clone(), TYPE_BODY, 1, 1 | RUN_OV, Ink.Quiet, State.Rest)
     } else {
-        let line_h: f32 = 16.0
+        let line_h: f32 = 13.0
         for i in 0..TERM_ROWS {
             let line = if i < t.lines.len() { t.lines[i].clone() } else { "" }
             if line.len() == 0 { continue }

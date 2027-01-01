@@ -54,7 +54,7 @@ priv const CARD_OW_W: f32 = 404.0
 /// The file preview card leaves room for a header and footer inside the 750×460 panel.
 priv const CARD_FP_W: f32 = 716.0
 priv const CARD_FP_H: f32 = 392.0
-/// The inline terminal leaves room for an 18-row monospaced grid plus header and footer.
+/// The inline terminal leaves room for a 24-row monospaced grid plus header and footer.
 priv const CARD_TERM_W: f32 = 716.0
 priv const CARD_TERM_H: f32 = 430.0
 priv const FILE_PREVIEW_BODY_TOP: f32 = 78.0

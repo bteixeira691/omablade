@@ -90,7 +90,7 @@ test "terminal parser scrolls lines off the top and clamps cursor movement" {
     let lines = term_test_lines(t)
     assert lines.len() == TERM_ROWS
     assert lines[0] == "row3"
-    assert lines[TERM_ROWS - 2] == "row19"
+    assert lines[TERM_ROWS - 2] == "row${TERM_ROWS + 1}"
     assert lines[TERM_ROWS - 1] == ""
 
     let clamp = term_test_state()

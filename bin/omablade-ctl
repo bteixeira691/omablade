@@ -2721,7 +2721,7 @@ cmd_terminal() {
   if (( $# > 0 )); then shift; fi
   case "$sub" in
     start)
-      local cols=84 rows=18 command="" quoted inner marker rc
+      local cols=84 rows=24 command="" quoted inner marker rc
       while (( $# > 0 )); do
         case "$1" in
           --cols) cols="${2:-84}"; shift 2 ;;
@@ -2734,7 +2734,7 @@ cmd_terminal() {
       command="${command%"${command##*[![:space:]]}"}"
       [[ -n $command ]] || die "terminal start requires a command"
       [[ $cols =~ ^[0-9]+$ ]] || cols=84
-      [[ $rows =~ ^[0-9]+$ ]] || rows=18
+      [[ $rows =~ ^[0-9]+$ ]] || rows=24
       (( cols < 20 )) && cols=20
       (( cols > 240 )) && cols=240
       (( rows < 5 )) && rows=5
