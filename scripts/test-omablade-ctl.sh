@@ -9,6 +9,7 @@ REAL_NODE="$(command -v node)"
 TMP_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/omablade-ctl-test.XXXXXX")"
 BASE_PATH="$PATH"
 PIDS=()
+unset SWITCHBLADE_HOME
 
 cleanup() {
   local pid
@@ -56,6 +57,14 @@ mode_of() {
 receipt_field() {
   local file=$1 field=$2
   awk -F= -v key="$field" '$1 == key { print substr($0, length(key) + 2); exit }' "$file"
+}
+
+tsv_field() {
+  local file=$1 tag=$2
+  awk -F'\t' -v want="$tag" '
+    { sub(/\r$/, "") }
+    $1 == want { print $2; exit }
+  ' "$file"
 }
 
 # No-op tools so uninstall/install never talk to the real desktop stack.
@@ -107,6 +116,43 @@ fi
 exit 0
 SH
 chmod 0755 "$STUB_BIN"/*
+
+# Emulate `omablade config set <key> <value>` for stub binaries in install tests.
+STUB_CONFIG_HELPER="$TMP_ROOT/stub-config-set"
+cat > "$STUB_CONFIG_HELPER" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+[[ ${1:-} == config && ${2:-} == set && $# -eq 4 ]] || exit 2
+key=$3 value=$4
+case "$key" in
+  corner_radius) tag=CR ;;
+  font_family) tag=FN ;;
+  *) exit 2 ;;
+esac
+if [[ -n ${SWITCHBLADE_HOME:-} ]]; then
+  cfg_dir="${SWITCHBLADE_HOME%/}/config"
+else
+  cfg_dir="$HOME/.config/switchblade"
+fi
+mkdir -p "$cfg_dir"
+chmod 0700 "$cfg_dir"
+overrides="$cfg_dir/overrides.tsv"
+tmp="$(mktemp "$cfg_dir/.overrides.XXXXXX")"
+{
+  printf '# switchblade-overrides v2\n'
+  if [[ -r $overrides ]]; then
+    while IFS= read -r line || [[ -n $line ]]; do
+      [[ -z $line || $line == '#'* ]] && continue
+      [[ ${line%%$'\t'*} == "$tag" ]] && continue
+      printf '%s\n' "$line"
+    done < "$overrides"
+  fi
+  printf '%s\t%s\n' "$tag" "$value"
+} > "$tmp"
+chmod 0600 "$tmp"
+mv -f "$tmp" "$overrides"
+SH
+chmod 0755 "$STUB_CONFIG_HELPER"
 STUB_PATH="$STUB_BIN:$BASE_PATH"
 TEST_PATH="$STUB_PATH"
 
@@ -134,6 +180,10 @@ write_prebuilt_binary() {
   mkdir -p "${path%/*}"
   cat > "$path" <<SH
 #!/usr/bin/env bash
+if [[ \${1:-} == config && \${2:-} == set ]]; then
+  "$STUB_CONFIG_HELPER" "\$@"
+  exit \$?
+fi
 if [[ \${1:-} == --version ]]; then
   printf 'switchblade $version (omablade)\n'
   exit 0
@@ -164,6 +214,10 @@ repo="\$(cd "\$(dirname "\$0")/.." && pwd)"
 mkdir -p "\$repo/.build"
 cat > "\$repo/.build/switchblade" <<'BIN'
 #!/usr/bin/env bash
+if [[ \${1:-} == config && \${2:-} == set ]]; then
+  "$STUB_CONFIG_HELPER" "\$@"
+  exit \$?
+fi
 if [[ \${1:-} == --version ]]; then
   printf 'switchblade $version (omablade)\n'
   exit 0
@@ -196,12 +250,16 @@ make_release_asset() {
 write_stub_binary() {
   local path=$1 version=${2:-v1}
   mkdir -p "${path%/*}"
-  cat > "$path" <<'STUB'
+  cat > "$path" <<STUB
 #!/usr/bin/env bash
-if [[ -n ${OMABLADE_STUB_MARKER:-} ]]; then
-  printf '%s\n' "$*" >> "$OMABLADE_STUB_MARKER"
+if [[ -n \${OMABLADE_STUB_MARKER:-} ]]; then
+  printf '%s\n' "\$*" >> "\$OMABLADE_STUB_MARKER"
 fi
-if [[ ${1:-} == ctl && ${2:-} == status ]]; then
+if [[ \${1:-} == config && \${2:-} == set ]]; then
+  "$STUB_CONFIG_HELPER" "\$@"
+  exit \$?
+fi
+if [[ \${1:-} == ctl && \${2:-} == status ]]; then
   printf '{"running":true}\n'
   exit 0
 fi
@@ -642,6 +700,72 @@ test_upgrade() {
     || fail "extension backup staging left behind"
   [[ -z "$(find "$ext" -maxdepth 1 -name '.omablade-stage.*' -print -quit)" ]] \
     || fail "extension stage dir left behind"
+  echo "  ok"
+}
+
+# 18. First install seeds Omarchy corner/font defaults without overwriting user config.
+test_install_omarchy_defaults() {
+  echo "== test 18: install seeds Omarchy defaults"
+  new_case test18
+  local h overrides seeded_sha custom_sha sb
+
+  # 18a clean install seeds both Omarchy defaults through the installed binary.
+  new_home defaults-fresh
+  h=$CASE_HOME
+  overrides="$h/.config/switchblade/overrides.tsv"
+  ctl_ok "$h" install --no-plugin
+  [[ -f $overrides ]] || fail "install did not seed overrides.tsv"
+  assert_eq 600 "$(mode_of "$overrides")" "seeded overrides mode"
+  assert_contains "$overrides" '# switchblade-overrides v2' "seeded overrides header"
+  assert_eq omarchy "$(tsv_field "$overrides" CR)" "seeded corner_radius"
+  assert_eq omarchy "$(tsv_field "$overrides" FN)" "seeded font_family"
+
+  # 18b reinstall/upgrade leaves the seeded config untouched.
+  printf '# user note\n' >> "$overrides"
+  seeded_sha="$(sha256 "$overrides")"
+  write_stub_binary "$CASE_REPO/.build/switchblade" v2
+  ctl_ok "$h" install --no-plugin
+  assert_eq "$seeded_sha" "$(sha256 "$overrides")" "reinstall rewrote seeded overrides"
+  assert_eq omarchy "$(tsv_field "$overrides" CR)" "reinstall changed corner_radius"
+  assert_eq omarchy "$(tsv_field "$overrides" FN)" "reinstall changed font_family"
+
+  # 18c explicitly configured values and unrelated rows are preserved.
+  new_home defaults-existing
+  h=$CASE_HOME
+  overrides="$h/.config/switchblade/overrides.tsv"
+  mkdir -p "${overrides%/*}"
+  printf '# switchblade-overrides v2\nP\tSafari\t$0\nA\tgh\thttps://github.com\nCR\t12\nFN\tJetBrains Mono\n' > "$overrides"
+  custom_sha="$(sha256 "$overrides")"
+  ctl_ok "$h" install --no-plugin
+  assert_eq "$custom_sha" "$(sha256 "$overrides")" "install changed existing overrides"
+  assert_eq 12 "$(tsv_field "$overrides" CR)" "existing corner_radius overwritten"
+  assert_eq "JetBrains Mono" "$(tsv_field "$overrides" FN)" "existing font_family overwritten"
+  assert_contains "$overrides" $'P\tSafari\t$0' "existing pin row lost"
+  assert_contains "$overrides" $'A\tgh\thttps://github.com' "existing alias row lost"
+
+  # 18d only the absent key is seeded.
+  new_home defaults-partial
+  h=$CASE_HOME
+  overrides="$h/.config/switchblade/overrides.tsv"
+  mkdir -p "${overrides%/*}"
+  printf '# switchblade-overrides v2\nCR\t4\n' > "$overrides"
+  ctl_ok "$h" install --no-plugin
+  assert_eq 4 "$(tsv_field "$overrides" CR)" "configured corner_radius overwritten"
+  assert_eq omarchy "$(tsv_field "$overrides" FN)" "missing font_family not seeded"
+
+  # 18e SWITCHBLADE_HOME config root is honored for lookup and seeding.
+  new_home defaults-switchblade-home
+  h=$CASE_HOME
+  sb="$CASE_DIR/switchblade-home"
+  mkdir -p "$sb/config"
+  printf '# switchblade-overrides v2\nCR\t8\n' > "$sb/config/overrides.tsv"
+  export SWITCHBLADE_HOME="$sb"
+  ctl_ok "$h" install --no-plugin
+  unset SWITCHBLADE_HOME
+  [[ ! -e $h/.config/switchblade/overrides.tsv ]] \
+    || fail "install seeded overrides outside SWITCHBLADE_HOME"
+  assert_eq 8 "$(tsv_field "$sb/config/overrides.tsv" CR)" "SWITCHBLADE_HOME corner_radius overwritten"
+  assert_eq omarchy "$(tsv_field "$sb/config/overrides.tsv" FN)" "missing SWITCHBLADE_HOME font_family not seeded"
   echo "  ok"
 }
 
@@ -1958,6 +2082,7 @@ test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
 test_upgrade
+test_install_omarchy_defaults
 test_uninstall
 test_uninstall_no_receipt
 test_sync_js

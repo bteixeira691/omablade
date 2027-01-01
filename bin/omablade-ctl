@@ -122,7 +122,9 @@ Setup
   install [--build] [--no-plugin]
                          Install the launcher (verified prebuilt release when
                          available; --build forces a source build), link this
-                         CLI into ~/.local/bin, and enable the Omarchy plugin
+                         CLI into ~/.local/bin, enable the Omarchy plugin, and
+                         seed Omarchy corner_radius/font_family defaults when
+                         those keys are not already in overrides.tsv
   setup hyprland [--yes] [--no-plugin]
                          Bind Omablade in ~/.config/hypr/omablade.lua
   doctor                 Check that the pieces are in place
@@ -260,6 +262,48 @@ field_from_file() {
 
 recorded_field() { field_from_file "$state_file" "$1"; }
 ext_field() { field_from_file "$ext_state_file" "$1"; }
+
+overrides_path() {
+  if [[ -n ${SWITCHBLADE_HOME:-} ]]; then
+    printf '%s/config/overrides.tsv' "${SWITCHBLADE_HOME%/}"
+  else
+    printf '%s/.config/switchblade/overrides.tsv' "$HOME"
+  fi
+}
+
+overrides_has_row() {
+  local file="$1" tag="$2"
+  [[ -r $file ]] || return 1
+  awk -F'\t' -v want="$tag" '
+    { sub(/\r$/, "") }
+    $1 == want && NF >= 2 { found = 1; exit }
+    END { exit !found }
+  ' "$file"
+}
+
+# Seed Omarchy-first corner/font defaults on install. Existing overrides.tsv rows always win,
+# and the installed binary's config command keeps the write locked, atomic and canonical.
+seed_omarchy_defaults() {
+  local overrides key tag out
+  [[ -x $native_bin ]] || return 0
+  overrides="$(overrides_path)"
+  for key in corner_radius font_family; do
+    case "$key" in
+      corner_radius) tag=CR ;;
+      font_family) tag=FN ;;
+    esac
+    if overrides_has_row "$overrides" "$tag"; then
+      continue
+    fi
+    if out="$("$native_bin" config set "$key" omarchy 2>&1)"; then
+      echo "==> Omarchy default $key=omarchy"
+    else
+      out="${out//$'\r'/ }"
+      out="${out//$'\n'/ }"
+      echo "warning: could not set Omarchy default $key=omarchy${out:+: $out}" >&2
+    fi
+  done
+}
 
 recorded_sha() { recorded_field sha256; }
 recorded_path() { recorded_field binary; }
@@ -1354,6 +1398,7 @@ cmd_install() {
   install_extensions
   install_desktop "$native_bin"
   link_cli
+  seed_omarchy_defaults
 
   if (( no_plugin == 0 )) && [[ -d "$HOME/.config/omarchy" ]]; then
     enable_plugin
