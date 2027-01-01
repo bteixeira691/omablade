@@ -137,13 +137,26 @@ When Chat has no authenticated provider (`No models available`), the empty state
 
 ## Updating
 
-For a plugin install:
+Omablade updates itself from its own GitHub releases (`bteixeira691/omablade`), not from the Switchblade release service.
+
+Automatic updates are on by default (**Settings → General → Automatic Updates**). While the Omarchy shell is running, the plugin service checks `https://api.github.com/repos/bteixeira691/omablade/releases/latest` two minutes after load and then every six hours. When a newer `omablade-v<version>` release exists, it downloads `omablade-<version>-linux-x64.tar.gz`, verifies the `.sha256` and GitHub build attestation, installs `~/.local/bin/omablade`, and restarts the daemon. It skips the check while Omablade is open and leaves the current binary in place if the check or verification fails. The last result is written to `~/.local/state/omablade/update.status`.
+
+Run the update path manually whenever you want:
+
+```sh
+omablade-ctl update          # check GitHub and install the latest release if newer
+omablade-ctl update --check  # report only, change nothing
+omablade-ctl update --auto   # run the Automatic Updates path (respects the setting)
+omablade-ctl update --force  # reinstall the latest release even if already current
+```
+
+To update the plugin code itself as well, run:
 
 ```sh
 omarchy plugin update io.github.bteixeira691.omablade
 ```
 
-The updated plugin's service bootstrap detects a changed release or extension pack on the next shell start and installs the matching verified prebuilt release automatically; run `omablade-ctl install` only to force an update immediately.
+The updated plugin's service bootstrap detects a changed release or extension pack on the next shell start and installs the matching verified prebuilt release automatically; run `omablade-ctl install` to install the version in the plugin checkout immediately.
 
 For a development checkout:
 
@@ -199,7 +212,7 @@ hyprctl reload
 
 ## Security and privacy
 
-- **No telemetry; local-first.** Omablade does not include analytics or telemetry. Network requests are made only by optional features: rich link previews for a selected link in Clipboard History (on by default; Settings › Clipboard › Link Previews), Weather lookups for a configured city, online GIF search when you add KLIPY/GIPHY credentials, Ask AI/Translate through your configured OpenCode server (including any file or screen attachments you send), and update checks when enabled on a release-channel build. Local and Omablade-channel builds do not auto-update.
+- **No telemetry; local-first.** Omablade does not include analytics or telemetry. Network requests are made only by optional features: rich link previews for a selected link in Clipboard History (on by default; Settings › Clipboard › Link Previews), Weather lookups for a configured city, online GIF search when you add KLIPY/GIPHY credentials, Ask AI/Translate through your configured OpenCode server (including any file or screen attachments you send), and Omablade release checks at `api.github.com` when Automatic Updates is enabled. The built-in Switchblade release-channel updater is not used by Omablade builds.
 - **Clipboard and history** live in private `0600` files under `~/.local/share/switchblade` (or `$SWITCHBLADE_HOME/share`), readable only by your user, and password managers are skipped by default.
 - **Omarchy integration is read-only for theme and menu state.** Theme and menu sync read `~/.local/state/omarchy/current/theme` and Omarchy's menu files; theme/font/menu actions are executed by Omarchy's own `omarchy-*` commands only when you explicitly run them from the launcher.
 - **No auto-overwrite of configuration.** `omablade-ctl setup hyprland` lists its plan and asks before writing `~/.config/hypr/omablade.lua` and appending `require("hypr.omablade")` to `hyprland.lua`; it never overwrites an existing `omablade.lua`, treats an existing Omablade binding as free, and chooses the first free candidate (`Alt+Space`, `Alt+Shift+Space`, `Super+Shift+Alt+Space`) rather than failing on Omarchy dictation's `Alt+Space` bind. During plugin bootstrap the same integration runs automatically without prompting only when existing files are compatible and every required chord is free; custom conflicts leave Hyprland untouched and are reported by `omablade-ctl doctor`. With `--omarchy-keybindings` it also replaces the standard Omarchy submenu shortcuts only after checking each chord against custom bindings (stock Omarchy submenu bindings are the expected replacements) and refuses to write anything on a conflict. The Omarchy menu entry is a managed `trigger.omablade` block in the user extension file; existing entries/comments are preserved and files that cannot be safely merged are left untouched. `omablade-ctl uninstall` asks before removing the hotkey and removes the managed menu entry.

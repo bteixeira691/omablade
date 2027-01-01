@@ -564,6 +564,9 @@ test "non-replaceable release installs report their real reason while local buil
     let demo_deb = update_init_state_with_build(deb_env, "/home/alex", true, "stable", "stable", 12, 1000, .Demo)
     demo_deb.version = "0.1.21"
     assert demo_deb.off_message() == UPDATE_OFF_MESSAGE && demo_deb.pill_label() == "v0.1.21 · Local"
+    let omablade_deb = update_init_state_with_build(deb_env, "/home/alex", true, "omablade", "omablade", 12, 1000, .Live)
+    omablade_deb.version = "0.1.21"
+    assert !omablade_deb.enabled && omablade_deb.off_message() == UPDATE_OMABLADE_OFF_MESSAGE
 
     // Command subtitle, Check/Install toasts, and Automatic Updates toggle all surface the reason.
     let host = HostHandle { raw: 0 }
