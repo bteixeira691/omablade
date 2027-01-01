@@ -564,7 +564,7 @@ priv fn ui_emit_mode_elements(
         }
         ViewMode.Onboarding => ui_onboarding_elements(st, mut els)
         ViewMode.AppIcon => {
-            els.push(UiElement { ref_id: "studio3d:stage", role: UiRole.Widget, label: "App Icon", value: normalize_app_icon(st.overrides.app_icon), rect: studio3d_stage_rect() })
+            els.push(UiElement { ref_id: "studio3d:stage", role: UiRole.Widget, label: app_icon_picker_title(st.platform), subtitle: app_icon_hidden_note(st.platform, st.overrides.show_dock_icon), value: normalize_app_icon(st.overrides.app_icon), rect: studio3d_stage_rect() })
             let active_ix = app_icon_ix(normalize_app_icon(st.overrides.app_icon)) ?? 0
             for i: u64 in 0..APP_ICON_COUNT {
                 let slug = app_icon_slug(i)

@@ -96,8 +96,14 @@ priv fn app_timers_commit(mut st: LauncherState, host: HostHandle, now_s: i64) -
 
 /// Start a countdown, alarm, reminder, or stopwatch; ask notification auth once for alerting kinds.
 priv fn app_start_timer_entry(mut st: LauncherState, host: HostHandle, entry: TimerEntrySpec, now_s: i64, now_ns: u64) needs { AppServices } {
+    app_start_timer_entry_ms(mut st, host, entry, now_s * 1000, now_ns)
+}
+
+/// Like `app_start_timer_entry`, preserving millisecond precision for stopwatches.
+priv fn app_start_timer_entry_ms(mut st: LauncherState, host: HostHandle, entry: TimerEntrySpec, now_ms: i64, now_ns: u64) needs { AppServices } {
+    let now_s = dt_floor_div(now_ms, 1000)
     if entry.kind != TimerKind.Stopwatch { app_timers_ensure_notify_auth(mut st, host) }
-    let _ = TimersState.start_entry(mut st.live.timers, entry, now_s)
+    let _ = TimersState.start_entry_ms(mut st.live.timers, entry, now_ms)
     if st.mode is ViewMode.Timers {
         st.selected = st.live.timers.selected
         st.scroll_y = timers_reveal_scroll(st.scroll_y, st.live.timers.items.len(), st.live.timers.selected)
@@ -120,7 +126,8 @@ priv fn app_start_timer_spec(mut st: LauncherState, host: HostHandle, spec: Time
 }
 
 priv fn app_exec_timer_action(mut st: LauncherState, host: HostHandle, act: RowActionKind, payload_idx: u64, now_ns: u64) needs { AppServices, std.sys.Clock } {
-    let now_s = now_epoch_s()
+    let now_ms = now_epoch_ms()
+    let now_s = dt_floor_div(now_ms, 1000)
     let sel_id: u32 = if payload_idx > 0 {
         payload_idx.to_u32()
     } else if st.live.timers.items.len() > 0 {
@@ -130,14 +137,14 @@ priv fn app_exec_timer_action(mut st: LauncherState, host: HostHandle, act: RowA
     }
     match act {
         RowActionKind.TimerPause | RowActionKind.TimerResume => {
-            if sel_id > 0 { TimersState.pause_toggle(mut st.live.timers, sel_id, now_s) }
+            if sel_id > 0 { timers_pause_toggle_local_ms(mut st.live.timers, sel_id, now_ms, st.rt.tz_offset_s) }
         }
         RowActionKind.TimerAddMinute => if sel_id > 0 && TimersState.add_seconds(mut st.live.timers, sel_id, 60, now_s) {
             app_set_toast(mut st, "+1 minute", now_ns)
         }
         RowActionKind.TimerLap => if sel_id > 0 {
-            if TimersState.lap(mut st.live.timers, sel_id, now_s) is .Some((n, split)) {
-                app_set_toast(mut st, "Lap $n · ${timer_format_clock(split)}", now_ns)
+            if TimersState.lap_ms(mut st.live.timers, sel_id, now_ms) is .Some((n, split_ms)) {
+                app_set_toast(mut st, "Lap $n · ${stopwatch_format_clock(split_ms)}", now_ns)
             }
         }
         RowActionKind.TimerCopy | RowActionKind.TimerCopyLaps => {
@@ -146,7 +153,7 @@ priv fn app_exec_timer_action(mut st: LauncherState, host: HostHandle, act: RowA
                 for it in st.live.timers.items {
                     if it.id == sel_id && it.kind == TimerKind.Stopwatch {
                         let with_laps = act is RowActionKind.TimerCopyLaps && it.laps.len() > 0
-                        let text = if with_laps { stopwatch_format_laps(it, now_s) } else { timer_format_clock(timer_item_elapsed(it, now_s)) }
+                        let text = if with_laps { stopwatch_format_laps_ms(it, now_ms) } else { stopwatch_format_clock(stopwatch_elapsed_ms(it, now_ms)) }
                         let msg = if with_laps { "Copied stopwatch laps" } else { "Copied $text" }
                         copied = .Some((text, msg))
                         break ()
@@ -206,6 +213,10 @@ priv fn app_exec_tab_action(mut st: LauncherState, host: HostHandle, act: RowAct
                 }
             }
             RowActionKind.TabClose => {
+                if live_io && !tab.stable_id && st.live.tabs.status is TabsStatus.Loading {
+                    app_set_toast(mut st, "Refreshing tabs · Try again", now_ns)
+                    return ()
+                }
                 if live_io && !host_tab_close(host, tab.bundle, tab.win_idx, tab.tab_idx) {
                     app_set_toast(mut st, "Tab unavailable · Refresh the list", now_ns)
                     return ()
@@ -235,7 +246,8 @@ priv fn app_exec_tab_action(mut st: LauncherState, host: HostHandle, act: RowAct
 
 priv fn app_timers_handle_key(mut st: LauncherState, host: HostHandle, key: u32, mods: KeyMods, now_ns: u64) needs { AppServices, std.sys.Clock } {
     let cmd = mods.cmd
-    let now_s = now_epoch_s()
+    let now_ms = now_epoch_ms()
+    let now_s = dt_floor_div(now_ms, 1000)
     let n_items = st.live.timers.items.len()
     let presets = timer_presets()
     let total = n_items + presets.len()
@@ -244,7 +256,7 @@ priv fn app_timers_handle_key(mut st: LauncherState, host: HostHandle, key: u32,
             let pi = st.live.timers.selected - n_items
             app_start_timer_spec(mut st, host, presets[pi], now_s, now_ns)
         } else {
-            let (acted, msg) = timers_handle_enter_live(mut st, host, now_s)
+            let (acted, msg) = timers_handle_enter_live_ms(mut st, host, now_ms)
             if acted {
                 let sel_i = st.live.timers.selected
                 if sel_i < st.live.timers.items.len() && st.live.timers.items[sel_i].kind != TimerKind.Stopwatch {
@@ -288,12 +300,13 @@ priv fn app_timers_handle_key(mut st: LauncherState, host: HostHandle, key: u32,
 }
 
 priv fn app_timers_handle_click(mut st: LauncherState, host: HostHandle, px: f32, py: f32, now_ns: u64) needs { AppServices, std.sys.Clock } {
-    let now_s = now_epoch_s()
+    let now_ms = now_epoch_ms()
+    let now_s = dt_floor_div(now_ms, 1000)
     if hit_test_timer_hero_action(px, py, st.live.timers, st.query, now_s, st.rt.tz_offset_s) is .Some(act) {
         match act {
             TimerHeroAction.StartGhost => {
                 if timer_parse_view_entry_local(st.query, now_s, st.rt.tz_offset_s) is .Some(entry) {
-                    app_start_timer_entry(mut st, host, entry, now_s, now_ns)
+                    app_start_timer_entry_ms(mut st, host, entry, now_ms, now_ns)
                     app_set_query_plain(mut st, "")
                     app_sync_query_metrics(mut st, host)
                 }
@@ -314,7 +327,7 @@ priv fn app_timers_handle_click(mut st: LauncherState, host: HostHandle, px: f32
         st.selected = ri
         if was_sel && st.live.timers.items[ri].run != TimerRun.Done {
             let id = st.live.timers.items[ri].id
-            TimersState.pause_toggle(mut st.live.timers, id, now_s)
+            timers_pause_toggle_local_ms(mut st.live.timers, id, now_ms, st.rt.tz_offset_s)
             if !app_timers_commit(mut st, host, now_s) {
                 app_set_toast(mut st, timers_save_error_toast(st.live.timers), now_ns)
             }
@@ -331,15 +344,15 @@ priv fn app_timers_handle_click(mut st: LauncherState, host: HostHandle, px: f32
     }
 }
 
-priv fn app_tabs_handle_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mods: KeyMods, now_ns: u64) needs { AppServices, std.sys.Clock } {
+priv fn app_tabs_handle_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mods: KeyMods, is_repeat: bool, now_ns: u64) needs { AppServices, std.sys.Clock } {
     if mods.cmd && key == 'r' {
         app_exec_tab_action(mut st, host, RowActionKind.TabRefresh, now_ns)
     } else if mods.cmd && key == 'w' {
-        app_exec_tab_action(mut st, host, RowActionKind.TabClose, now_ns)
+        if !is_repeat { app_exec_tab_action(mut st, host, RowActionKind.TabClose, now_ns) }
     } else if mods.only_cmd() && key == 's' {
         app_exec_tab_action(mut st, host, RowActionKind.SaveCurrentPageQuicklink, now_ns)
     } else if key == KEY_RETURN {
-        app_exec_tab_action(mut st, host, RowActionKind.TabFocus, now_ns)
+        if !is_repeat { app_exec_tab_action(mut st, host, RowActionKind.TabFocus, now_ns) }
     } else {
         app_step_list(mut st, mut vs, tabs_list_viewport(st.live.tabs.filtered.len()), key, mods, now_ns)
         st.live.tabs.selected = st.selected
@@ -356,7 +369,8 @@ priv fn app_tabs_handle_click(mut st: LauncherState, host: HostHandle, px: f32, 
 
 /// Handle Root widget strip card action pill click or primary activation for Timer, Now Playing and Price.
 priv fn app_exec_widget_action(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, aw: ActiveWidget, now_ns: u64) needs { AppServices, std.sys.Clock } {
-    let now_s = now_epoch_s()
+    let now_ms = now_epoch_ms()
+    let now_s = dt_floor_div(now_ms, 1000)
     match aw.action {
         WidgetAction.OpenUrl => {
             if aw.action_url.len() > 0 {
@@ -368,7 +382,7 @@ priv fn app_exec_widget_action(mut st: LauncherState, mut vs: LauncherViewState,
         WidgetAction.TimerToggle => {
             if TimersState.primary_index(st.live.timers) is .Some(ti) {
                 let id = st.live.timers.items[ti].id
-                TimersState.pause_toggle(mut st.live.timers, id, now_s)
+                timers_pause_toggle_local_ms(mut st.live.timers, id, now_ms, st.rt.tz_offset_s)
                 if !app_timers_commit(mut st, host, now_s) {
                     app_set_toast(mut st, timers_save_error_toast(st.live.timers), now_ns)
                 }
@@ -410,10 +424,28 @@ priv fn wall_subsec_ms(wall_ns: i64) -> u64 {
     (pos_ns / 1_000_000).to_u64()
 }
 
-/// Pure sleep ladder: 8ms animating, 250ms deferred-blur/owed-focus-check/toast/scan, 1Hz live clock, 750ms visible / 10s hidden clip, 60s idle.
+/// True only while the panel is visible and a running stopwatch is on screen (Timers view, or a
+/// visible Root/Widgets strip card showing a running stopwatch).
+@budget(max_heap_allocs: 0)
+priv fn app_shows_running_stopwatch(st: LauncherState) -> bool {
+    if !st.visible { return false }
+    if st.mode is ViewMode.Timers {
+        return TimersState.has_running_stopwatch(st.live.timers)
+    }
+    if root_widgets_visible(st) {
+        let n = std.num.min(st.live.root_widgets.len(), WIDGET_STRIP_MAX)
+        for i: u64 in 0..n {
+            if widget_is_running_stopwatch(st.live.root_widgets[i]) { return true }
+        }
+    }
+    false
+}
+
+/// Pure sleep ladder: 8ms animating, 33ms visible running stopwatch, 250ms deferred-blur/owed-focus-check/toast/scan, 1Hz live clock, 750ms visible / 10s hidden clip, 60s idle.
 @budget(max_heap_allocs: 0)
 priv fn app_base_wait_ms(st: LauncherState, any_active: bool, has_toast: bool, now_s: i64, now_ns: u64, wall_ms: u64) -> u64 {
     if st.visible && (any_active || st.live.cam.shutter_flash > 0.0) { return 8 }
+    if app_shows_running_stopwatch(st) { return STOPWATCH_TICK_MS }
     if st.visible && (st.panel.blur_deferred || FocusRetry.holds_blur(st.panel.focus_retry, now_ns)) { return BLUR_DEFERRED_WAIT_MS }
     if st.visible && (st.mode is ViewMode.Camera) && CameraState.has_scan(st.live.cam) { return 250 }
     let has_live_timer = TimersState.needs_tick_hz(st.live.timers, st.visible)
@@ -435,7 +467,7 @@ priv fn app_base_wait_ms(st: LauncherState, any_active: bool, has_toast: bool, n
     let idle = if st.visible && has_toast { 250 }
         else if st.clipboard.recording { if st.visible { CLIP_POLL_VISIBLE_MS } else { CLIP_POLL_HIDDEN_MS } }
         else if st.visible && st.should_hide_on_blur() { CLIP_POLL_VISIBLE_MS }
-        else if st.chat.session_created { 30000 }
+        else if st.overrides.opencode_enabled && st.chat.session_created { 30000 }
         else { 60000 }
     std.num.min(idle, meeting_wait)
 }
@@ -489,7 +521,7 @@ priv fn app_wait_ms_for(st: LauncherState, activity: WaitActivity, now_s: i64, n
         w1
     }
     let w2 = if sysmon_wants_tick(st) { std.num.min(w_badge, sysmon_wait_ms(st.live.sysmon.last_poll_ns, now_ns)) } else { w_badge }
-    let oc_wait = app_oc_next_wait_ms(st.live.http, now_ns)
+    let oc_wait = if st.overrides.opencode_enabled { app_oc_next_wait_ms(st.live.http, now_ns) } else { OC_NO_WAIT_MS }
     let w3 = if oc_wait < OC_NO_WAIT_MS { std.num.min(w2, oc_wait) } else { w2 }
     if app_plugin_next_wait_ms(st, now_ns) is .Some(pw) {
         w3 = std.num.min(w3, pw)
@@ -523,6 +555,13 @@ priv fn app_tick_clocks(mut st: LauncherState, host: HostHandle, now_s: i64, now
     if st.visible && has_live_clock && now_s != st.live.last_clock_s {
         st.live.last_clock_s = now_s
         if st.mode is ViewMode.Timers || (root_widgets_visible(st) && st.live.root_widgets.len() > 0) {
+            st.dirty = true
+        }
+    }
+    if app_shows_running_stopwatch(st) {
+        let now_cs = dt_floor_div(now_epoch_ms(), 10)
+        if now_cs != st.live.last_stopwatch_cs {
+            st.live.last_stopwatch_cs = now_cs
             st.dirty = true
         }
     }

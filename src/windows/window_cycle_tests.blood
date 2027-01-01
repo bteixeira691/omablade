@@ -172,3 +172,84 @@ test "Display Below maps, ranks in Root search, and runs in the background" {
     assert md.len() > 0 && md[0].kind is DisplayRowKind.Command
     assert cmd_at(cmds, md[0].cmd_id).action is SystemAction.WindowMoveDown
 }
+
+test "edge moves keep spanning windows intact across offset displays (#2065)" {
+    let left = ui.Rect.new(0.0, 0.0, 1920.0, 1080.0)
+    let right_aligned = ui.Rect.new(1920.0, 0.0, 1920.0, 1080.0)
+    let right_offset = ui.Rect.new(1920.0, 540.0, 1920.0, 1080.0)
+    let far_right = ui.Rect.new(3840.0, 900.0, 1920.0, 1080.0)
+    let wide = ui.Rect.new(320.0, 620.0, 2400.0, 300.0)
+
+    // Aligned control still reaches y = 0.
+    let aligned = dual_display_geom(left, right_aligned, wide)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToTopEdge, aligned, 0.0, 1) == ui.Rect.new(320.0, 0.0, 2400.0, 300.0)
+
+    // Vertically offset side-by-side: stop at the shared vertical band [540, 1080] without shrinking.
+    let staggered = dual_display_geom(left, right_offset, wide)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToTopEdge, staggered, 0.0, 1) == ui.Rect.new(320.0, 540.0, 2400.0, 300.0)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToTopEdge, staggered, 12.0, 1) == ui.Rect.new(320.0, 552.0, 2400.0, 300.0)
+
+    // Mostly on the lower-right display: Move to Bottom Edge stops at the left display's bottom (1080).
+    let mostly_right = dual_display_geom(left, right_offset, ui.Rect.new(1200.0, 620.0, 2400.0, 300.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToBottomEdge, mostly_right, 0.0, 1) == ui.Rect.new(1200.0, 780.0, 2400.0, 300.0)
+
+    // A third display outside the window's horizontal span must not tighten the band.
+    let triple = WinGeometry {
+        primary_h: 1080.0,
+        displays: [
+            WinDisplay { index: 0, frame: left, visible: left, scale: 1.0 },
+            WinDisplay { index: 1, frame: right_offset, visible: right_offset, scale: 1.0 },
+            WinDisplay { index: 2, frame: far_right, visible: far_right, scale: 1.0 },
+        ],
+        target: Option<WinTarget>.Some(WinTarget { pid: 12, wid: 3, frame: wide, app: "Editor" }),
+    }
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToTopEdge, triple, 0.0, 1) == ui.Rect.new(320.0, 540.0, 2400.0, 300.0)
+
+    // Horizontally offset stacked displays: Left/Right edge moves preserve height and y.
+    let top = ui.Rect.new(0.0, 0.0, 1920.0, 1080.0)
+    let bottom_offset = ui.Rect.new(540.0, 1080.0, 1920.0, 1080.0)
+    let tall_top = dual_display_geom(top, bottom_offset, ui.Rect.new(700.0, 300.0, 300.0, 1400.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToLeftEdge, tall_top, 0.0, 1) == ui.Rect.new(540.0, 300.0, 300.0, 1400.0)
+    let tall_bottom = dual_display_geom(top, bottom_offset, ui.Rect.new(700.0, 600.0, 300.0, 1400.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToRightEdge, tall_bottom, 0.0, 1) == ui.Rect.new(1620.0, 600.0, 300.0, 1400.0)
+}
+
+test "Center keeps spanning windows intact across offset displays (#2126)" {
+    let left = ui.Rect.new(0.0, 0.0, 1920.0, 1080.0)
+    let right_aligned = ui.Rect.new(1920.0, 0.0, 1920.0, 1080.0)
+    let right_lower = ui.Rect.new(1920.0, 720.0, 1920.0, 1080.0)
+    let right_higher = ui.Rect.new(1920.0, -720.0, 1920.0, 1080.0)
+    let right_slight = ui.Rect.new(1920.0, 100.0, 1920.0, 1080.0)
+    let wide = ui.Rect.new(320.0, 740.0, 2400.0, 300.0)
+
+    // Aligned control centers vertically at 390 and keeps width 2400.
+    let aligned = dual_display_geom(left, right_aligned, wide)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, aligned, 0.0, 1) == ui.Rect.new(0.0, 390.0, 2400.0, 300.0)
+
+    // Right display starts lower: clamp y into the shared [720, 1080] band so width 2400 stays intact.
+    let lower = dual_display_geom(left, right_lower, wide)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, lower, 0.0, 1) == ui.Rect.new(0.0, 720.0, 2400.0, 300.0)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.MoveToTopEdge, lower, 0.0, 1) == ui.Rect.new(320.0, 720.0, 2400.0, 300.0)
+
+    // Mostly on the lower-right display: clamp y up to 780 (bottom 1080) and keep width 2400.
+    let mostly_right = dual_display_geom(left, right_lower, ui.Rect.new(1200.0, 740.0, 2400.0, 300.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, mostly_right, 0.0, 1) == ui.Rect.new(1440.0, 780.0, 2400.0, 300.0)
+
+    // Right display starts higher: clamp y up into the shared [0, 360] band.
+    let higher = dual_display_geom(left, right_higher, ui.Rect.new(320.0, 20.0, 2400.0, 300.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, higher, 0.0, 1) == ui.Rect.new(0.0, 60.0, 2400.0, 300.0)
+
+    // Slight offset where the display center already fits inside the shared band stays at y = 390.
+    let slight = dual_display_geom(left, right_slight, wide)
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, slight, 0.0, 1) == ui.Rect.new(0.0, 390.0, 2400.0, 300.0)
+
+    // A narrow window straddling the seam fits on the left display alone and centers freely on it.
+    let narrow = dual_display_geom(left, right_lower, ui.Rect.new(1400.0, 740.0, 800.0, 300.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, narrow, 0.0, 1) == ui.Rect.new(560.0, 390.0, 800.0, 300.0)
+
+    // Horizontally offset stacked displays: a tall spanning window keeps its full height.
+    let top = ui.Rect.new(0.0, 0.0, 1920.0, 1080.0)
+    let bottom_right = ui.Rect.new(1200.0, 1080.0, 1920.0, 1080.0)
+    let tall = dual_display_geom(top, bottom_right, ui.Rect.new(1250.0, 300.0, 300.0, 1400.0))
+    assert plan_set_rect(mut WindowLayoutState {}, WinCommand.Center, tall, 0.0, 1) == ui.Rect.new(1200.0, 0.0, 300.0, 1400.0)
+}

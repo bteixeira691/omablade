@@ -464,3 +464,31 @@ test "app_present syncs macOS text-field a11y nodes incrementally without leakin
         }
     }
 }
+
+test "app_present syncs Windows text-field a11y nodes and clears them under overlays" {
+    provide { std.sys.Host, AppTest } {
+        provide { CaretPanelStore() } {
+            provide { CaretPanelSpy } {
+                let host = HostHandle { raw: 1 }
+                let vs = LauncherViewState.new()
+                let st = test_launcher(ViewMode.Root, false)
+                st.platform = Platform.Windows
+                st.visible = true
+                st.overrides.labs_focused_search = false
+
+                app_present(host, mut st, mut vs, 1_000_000)
+                let (calls1, nodes1, rem1, text1) = CaretPanelControl.a11y_last()
+                assert calls1 == 1 && nodes1.len() == 1 && rem1.len() == 0
+                assert nodes1[0].role == ui.slab.Role.TextField.raw() && nodes1[0].value_len == 0
+                assert nodes1[0].id == TEXT_FIELD_A11Y_BASE && text1 == "Search"
+
+                // Opening the hotkey recorder suppresses the covered search field on Windows too.
+                st.overlay.actions.open = true
+                st.overlay.actions.rec.active = true
+                app_present(host, mut st, mut vs, 2_000_000)
+                let (calls2, nodes2, rem2, _) = CaretPanelControl.a11y_last()
+                assert calls2 == 2 && nodes2.len() == 0 && rem2.len() == 1 && rem2[0] == TEXT_FIELD_A11Y_BASE
+            }
+        }
+    }
+}

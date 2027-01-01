@@ -695,11 +695,7 @@ priv fn win_plan_command_opts(mut layout: WindowLayoutState, cmd: WinCommand, ge
         }
         WinCommand.MaximizeWidth => ui.Rect { x: vis.x + gap_eff, y: cur_frame.y, w: ui.nonneg_f32(vis.w - 2.0 * gap_eff), h: cur_frame.h }
         WinCommand.MaximizeHeight => ui.Rect { x: cur_frame.x, y: vis.y + gap_eff, w: cur_frame.w, h: ui.nonneg_f32(vis.h - 2.0 * gap_eff) }
-        WinCommand.Center => ui.Rect {
-            x: (vis.x + (vis.w - cur_frame.w) * 0.5).round(),
-            y: (vis.y + (vis.h - cur_frame.h) * 0.5).round(),
-            w: cur_frame.w, h: cur_frame.h,
-        }
+        WinCommand.Center => win_center_rect(geom.displays, cur_idx, cur_frame)
         WinCommand.ReasonableSize => {
             let w = std.num.min(vis.w * WIN_REASONABLE_W_FRAC, win_pt_as_units(WIN_REASONABLE_MAX_W, cur_scale))
             let h = std.num.min(vis.h * WIN_REASONABLE_H_FRAC, win_pt_as_units(WIN_REASONABLE_MAX_H, cur_scale))
@@ -717,7 +713,8 @@ priv fn win_plan_command_opts(mut layout: WindowLayoutState, cmd: WinCommand, ge
         WinCommand.MoveLeft => win_nudge(cur_frame, win_span_bounds(geom.displays, cur_idx, cur_frame), -win_pt_as_units(WIN_MOVE_STEP_PT, cur_scale), 0.0)
         WinCommand.MoveRight => win_nudge(cur_frame, win_span_bounds(geom.displays, cur_idx, cur_frame), win_pt_as_units(WIN_MOVE_STEP_PT, cur_scale), 0.0)
         WinCommand.MoveToLeftEdge | WinCommand.MoveToRightEdge
-            | WinCommand.MoveToTopEdge | WinCommand.MoveToBottomEdge => win_move_to_edge(cur_frame, vis, cmd, gap_eff)
+            | WinCommand.MoveToTopEdge | WinCommand.MoveToBottomEdge =>
+            win_move_to_edge(cur_frame, win_edge_bounds(geom.displays, cur_idx, cur_frame, cmd), cmd, gap_eff)
         WinCommand.NextDisplay | WinCommand.PreviousDisplay | WinCommand.DisplayBelow =>
             win_move_to_display(cur_frame, vis, dst_vis, gap_eff,
                 win_pt_as_units(gap, win_units_scale(geom.displays[target_idx], physical)))

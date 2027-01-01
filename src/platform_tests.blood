@@ -210,12 +210,12 @@ test "Linux builtin commands, programs, and fallback toasts have zero macOS leak
 
 test "Linux Settings rows, sections, snapshot labels, and rendered text runs have zero macOS leaks" {
     let rows = settings_visible_rows_for("", Platform.Linux)
-    assert rows.len() == 52
+    assert rows.len() == 53
     for kept in [
         SettingRow.WindowGaps, SettingRow.AlmostMaximizeSize, SettingRow.WindowCycling, SettingRow.Accent, SettingRow.UiScale, SettingRow.LabsFocusedSearch, SettingRow.Widgets, SettingRow.Applications, SettingRow.Commands, SettingRow.Aliases, SettingRow.FallbackCommands,
         SettingRow.ClipboardHistory, SettingRow.ClipRetention,
         SettingRow.ClipMaxItems, SettingRow.ClipMaxBytes, SettingRow.ClipEnterAction, SettingRow.ClipIgnoredApps, SettingRow.ClipIgnoredPatterns, SettingRow.ClipIgnoreSecrets, SettingRow.ClipEncrypt, SettingRow.LinkPreviews, SettingRow.ClipInSearch,
-        SettingRow.ExtensionsFolder, SettingRow.OpenCodeUrl, SettingRow.OpenCodePassword, SettingRow.OpenCodeCliHint, SettingRow.AiCommandsModel,
+        SettingRow.ExtensionsFolder, SettingRow.OpenCodeEnabled, SettingRow.OpenCodeUrl, SettingRow.OpenCodePassword, SettingRow.OpenCodeCliHint, SettingRow.AiCommandsModel,
         SettingRow.AutoUpdates, SettingRow.CheckUpdates, SettingRow.SendFeedback,
         SettingRow.LabsExpandMotion, SettingRow.LabsHideRowTypes, SettingRow.LabsInlineGhost,
         SettingRow.Appearance, SettingRow.FilesInSearch, SettingRow.FileIncludeFolders, SettingRow.FileIgnorePatterns, SettingRow.ScriptsScanPath, SettingRow.RecordCalcHistory, SettingRow.DefaultCurrency, SettingRow.EmojiSkinTone, SettingRow.SummonHotkey,
@@ -223,7 +223,7 @@ test "Linux Settings rows, sections, snapshot labels, and rendered text runs hav
         assert has_setting_row(rows, kept)
     }
     for hidden in [
-        SettingRow.AppIcon, SettingRow.Glass, SettingRow.GlassKnobs, SettingRow.HotkeyToggleVisibility,
+        SettingRow.AppIcon, SettingRow.Glass, SettingRow.GlassKnobs, SettingRow.CmdGraveSwitcher, SettingRow.HotkeyToggleVisibility,
         SettingRow.LoginItem, SettingRow.DockIcon, SettingRow.MenuBarIcon, SettingRow.ImportLauncher,
         SettingRow.ScreenShare, SettingRow.Accessibility, SettingRow.Camera, SettingRow.Calendar, SettingRow.Contacts, SettingRow.NowPlaying,
     ] {
@@ -279,7 +279,7 @@ test "Linux Settings rows, sections, snapshot labels, and rendered text runs hav
             vs.icons.clear()
             vs.text.clear()
         }
-        assert tab_rows == 32
+        assert tab_rows == 33
         render_settings_page_view(mut vs, proof_settings_page("ignored-apps"), "", full, GlassConfig {})
         render_settings_page_view(mut vs, SettingsPage.Aliases { items: [AliasListItem { alias: "gt", key: "app:/opt/ghostty", title: "Ghostty", symbol: "terminal" }], sel: 0, scroll: 0.0 }, "", full, GlassConfig {})
         let alias_pop = ActionsMenuState { open: true, alias_ed: AliasEditorState { active: true, key: "app:/opt/ghostty", title: "Ghostty", symbol: "terminal", current: "gt", draft: "gt", cursor: 2 } }
@@ -442,7 +442,7 @@ test "macOS command and settings catalogs preserve every macOS feature unchanged
     let (mac_lock_prog, _) = cmd_program_for(SystemAction.LockScreen, Platform.MacOS)
     assert mac_lock_prog == "/usr/bin/osascript"
     let mac_rows = settings_visible_rows_for("", Platform.MacOS)
-    assert mac_rows.len() == 73 && !has_setting_row(mac_rows, SettingRow.ScriptsScanPath)
+    assert mac_rows.len() == 75 && !has_setting_row(mac_rows, SettingRow.ScriptsScanPath)
     assert settings_sections_for(Platform.MacOS).len() == 7
 }
 
@@ -576,6 +576,7 @@ test "Windows offers native session, app and window commands while omitting unsu
     assert SettingRow.GlassKnobs.title_for(p) == "Backdrop"
     assert SettingRow.GlassKnobs.cycles_for(p)
     assert !has_setting_row(rows, SettingRow.DockIcon)
+    assert !has_setting_row(rows, SettingRow.CmdGraveSwitcher)
     assert !has_setting_row(rows, SettingRow.HotkeyToggleVisibility)
     assert !has_setting_row(rows, SettingRow.Accessibility)
     assert SettingRow.CmdTabSwitcher.title_for(p) == "Replace Alt+Tab Switcher"
@@ -652,8 +653,8 @@ test "keycap labels strip trailing plus, translate Windows keys, and order Windo
     assert view_key_label(true, "⎋") == "Esc"
     assert view_key_label(false, "⎋") == "⎋"
     assert view_key_label(false, "⌘") == "⌘"
-    assert footer_actions_hint_for(Platform.Windows).keys[0] == "Ctrl"
-    assert footer_actions_hint_for(Platform.MacOS).keys[0] == "⌘"
+    assert footer_actions_hint_for(Platform.Windows).preset == FooterKeyPreset.CtrlK
+    assert footer_actions_hint_for(Platform.MacOS).preset == FooterKeyPreset.CmdK
     if std.os.windows() {
         assert view_key_label(true, "⇥") == "Tab"
         assert view_key_label(true, "↵") == "Enter"

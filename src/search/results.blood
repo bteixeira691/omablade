@@ -123,6 +123,7 @@ pub struct RootQueryContext {
     pub stock_quote: StockQuote = StockQuote {}
     pub dt_memo: DevToolMemo = DevToolMemo {}
     pub crypto_in_flight: bool = false
+    pub has_calc_history: bool = false
     pub context_sel: str = ""
     pub oc_sessions: Vec<OpenCodeSession> = []
     pub exts: Vec<ExtCmd> = []
@@ -170,13 +171,12 @@ priv fn res_build_empty_suggestions(
         for i: u64 in 0..n {
             if out.len() >= ctx.limit { break () }
             if (idx.name_masks[i] & APP_MASK_BIT) != 0 { continue }
-            let e = idx.entries[i]
-            let uk = "file:${e.path}"
-            if seen.contains_str(uk) || OverrideStore.is_file_excluded(overrides, e.path, e.kind is EntryKind.Dir, ctx.platform) { continue }
+            let uk = idx_usage_key(idx, i)
+            if seen.contains_str(uk) || OverrideStore.is_file_excluded(overrides, uk[5..uk.len()], idx.entries[i].kind is EntryKind.Dir, ctx.platform) { continue }
             seen.insert(uk.clone(), true)
             let post: i64 = 5000 - std.num.min(i, 5000).to_i64()
             let rk = pack_rank_key(3, post, 0, 0, 0)
-            res_insert_ranked(mut out, row_from_entry_rc(e, EntryId { raw: i.to_u32() }, move uk, false, RankReceipt { rank_key: rk, stratum: 3 }), ctx.limit)
+            res_insert_ranked(mut out, row_from_slot_rc(idx, EntryId { raw: i.to_u32() }, move uk, false, RankReceipt { rank_key: rk, stratum: 3 }), ctx.limit)
         }
         return out
     }
@@ -200,6 +200,7 @@ priv fn res_build_empty_suggestions(
     let has_sug_state = usage.stats.len() > 0 || overrides.pins.len() > 0
     if has_sug_state {
         for i: u64 in 0..cmds.len() {
+            if res_cmd_omitted(cmds[i].action, overrides, ctx) { continue }
             if res_suggestion_receipt(out, usage, overrides, cmds[i].slug, ctx) is .Some(rc) {
                 res_insert_ranked(mut out, row_from_cmd_rc(cmds, CmdId { raw: i.to_u32() }, rc.stratum == 6, rc), ctx.limit)
             }
@@ -214,19 +215,8 @@ priv fn res_build_empty_suggestions(
         suggest_root_extensions(mut out, exts, usage, overrides, ctx)
         suggest_root_panes(mut out, panes, usage, overrides, ctx)
         suggest_root_settings(mut out, usage, overrides, ctx)
-        let has_scripts = scripts.len() > 0
-        let groups = usage.stat_keys.values_view()
-        for gi: u64 in 0..groups.len() {
-            let id0 = groups[gi][0]
-            let uk = usage.stats[id0].key
-            if overrides.files_in_search && std.text.starts_with(uk, "file:") && (!has_scripts || !res_scripts_has_path(scripts, uk[5..uk.len()])) {
-                res_add_file_suggestion(mut out, idx, overrides, uk, UsageStore.suggestion_group(usage, groups[gi], ctx.now_s), 0, ctx)
-            }
-        }
-        for uk in overrides.pins {
-            if overrides.files_in_search && std.text.starts_with(uk, "file:") && !usage.stat_keys.contains_str(uk) && (!has_scripts || !res_scripts_has_path(scripts, uk[5..uk.len()])) {
-                res_add_file_suggestion(mut out, idx, overrides, uk, 0, 0, ctx)
-            }
+        if overrides.files_in_search {
+            res_suggest_root_files(mut out, idx, scripts, usage, overrides, ctx)
         }
     }
     inject_empty_selection_transforms(mut out, ctx.context_sel, ctx.limit)
@@ -385,7 +375,9 @@ priv fn build_root_rows_borrowed(
         let port_only = parse_port_query(query) is .Some
         let colon_port = port_only || (parse_any_colon_port(query) is .Some)
         let emoji_sc = !port_only && is_emoji_shortcode_query(query)
-        let has_ql_kw = (colon_port || emoji_sc) && quicklink_find_idx(quicklinks, q_low) is .Some && !OverrideStore.is_hidden(overrides, "ql:$q_low")
+        let has_ql_kw = if colon_port || emoji_sc {
+            if quicklink_find_folded_idx(quicklinks, q_trim) is .Some(qi) { !OverrideStore.is_hidden(overrides, "ql:${quicklinks[qi].keyword_lower}") } else { false }
+        } else { false }
         if (colon_port || emoji_sc) && !has_alias && !has_ql_kw && match_browser_search(cat, query) is .None {
             let out: Vec<DisplayRow> = []
             if colon_port {
@@ -401,7 +393,7 @@ priv fn build_root_rows_borrowed(
         }
     }
 
-    let terms = split_query_terms(q_low)
+    let terms = std.text.split_whitespace(q_low)
     if terms.len() == 0 { return [] }
     let sum_len: u64 = 0
     for t in terms { sum_len = sum_len + t.len() }
@@ -436,11 +428,13 @@ priv fn build_root_rows_borrowed(
             non_pin_inline = true
         }
         if match_quicklink_prefix(quicklinks, query) is .Some(qm) {
-            emitted_qls.push(qm.id.raw)
-            let qr = row_from_quicklink_match(qm, 7)
-            if qr.uri_key.len() > 0 { qr.is_pinned = OverrideStore.is_pinned(overrides, qr.uri_key) }
-            pinned_inline.push(qr)
-            ql_pin_n = 1
+            if !(has_alias && alias_owner == qm.key && qm.arg.len() > 0) {
+                emitted_qls.push(qm.id.raw)
+                let qr = row_from_quicklink_match(qm, 7)
+                if qr.uri_key.len() > 0 { qr.is_pinned = OverrideStore.is_pinned(overrides, qr.uri_key) }
+                pinned_inline.push(qr)
+                ql_pin_n = 1
+            }
         }
         if res_collect_inline_answers(mut pinned_inline, query, q_low, procs, sel_hits, rates, overrides.default_currency, ctx) {
             non_pin_inline = true
@@ -478,7 +472,7 @@ priv fn build_root_rows_borrowed(
         }
         for i: u64 in 0..cmds.len() {
             let c = cmds[i]
-            if OverrideStore.is_hidden(overrides, c.slug) { continue }
+            if OverrideStore.is_hidden(overrides, c.slug) || res_cmd_omitted(c.action, overrides, ctx) { continue }
             let alias_tier = OverrideStore.alias_match_tier(overrides, c.slug, q_low)
             let mr = res_score_titled_keywords(c.title, c.title_lower, c.ws_mask, c.kws_lower, c.kws_ws, terms)
             if alias_tier > 0 || mr.lexical_cb >= min_lex {
@@ -492,9 +486,11 @@ priv fn build_root_rows_borrowed(
                 catalog_hits = catalog_hits + 1
             }
         }
-        for ql in quicklinks {
+        let exact_ql_idx: Option<u64> = if single_term { quicklink_find_folded_idx(quicklinks, q_trim) } else { .None }
+        for i: u64 in 0..quicklinks.len() {
+            let ql = quicklinks[i]
             if res_has_u32(emitted_qls, ql.id.raw) { continue }
-            let is_exact_kw = single_term && q_low == ql.keyword_lower
+            let is_exact_kw = if exact_ql_idx is .Some(qi) { qi == i } else { false }
             let mr = if is_exact_kw {
                 MatchReceipt { class: MatchClass.Exact, lexical_cb: 2500, hl_mask64: 0 }
             } else {
@@ -526,8 +522,8 @@ priv fn build_root_rows_borrowed(
                 }
             }
         }
-        catalog_hits = catalog_hits + rank_root_oc_sessions(mut pinned_inline, mut ranked, oc_sessions, usage, query, q_low, terms, min_lex, ctx)
-        catalog_hits = catalog_hits + rank_root_snippets(mut ranked, snippets, usage, overrides, q_low, terms, min_lex, ctx)
+        if overrides.opencode_enabled { catalog_hits = catalog_hits + rank_root_oc_sessions(mut pinned_inline, mut ranked, oc_sessions, usage, query, q_low, terms, min_lex, ctx) }
+        catalog_hits = catalog_hits + rank_root_snippets(mut ranked, snippets, usage, overrides, q_trim, q_low, terms, min_lex, ctx)
         catalog_hits = catalog_hits + rank_root_scripts(mut ranked, scripts, usage, overrides, q_low, terms, min_lex, ctx)
         catalog_hits = catalog_hits + rank_root_extensions(mut ranked, exts, usage, overrides, q_low, terms, min_lex, ctx)
         catalog_hits = catalog_hits + rank_root_panes_with(mut ranked, panes, usage, overrides, q_low, terms, min_lex, ctx)
@@ -556,7 +552,7 @@ priv fn build_root_rows_borrowed(
         }
         for i: u64 in 0..cmds.len() {
             let c = cmds[i]
-            if OverrideStore.is_hidden(overrides, c.slug) { continue }
+            if OverrideStore.is_hidden(overrides, c.slug) || res_cmd_omitted(c.action, overrides, ctx) { continue }
             let already = for r in typo_rows { if r.uri_key == c.slug { break true } } else { false }
             if already { continue }
             let tm = match_typo_osa1(c.title_lower, q_low)
@@ -581,14 +577,13 @@ priv fn build_root_rows_borrowed(
         if cold_file_state {
             for fh in fres.hits {
                 let slot = fh.id.raw.to_u64()
-                if has_scripts && res_scripts_has_path(scripts, idx.entries[slot].path) { continue }
-                let lpen = std.num.min(idx.entries[slot].name.len(), 40).to_i64()
+                if has_scripts && res_scripts_has_slot(scripts, idx, slot) { continue }
+                let lpen = std.num.min(idx_name_len(idx, slot), 40).to_i64()
                 let lex = if fh.lexical_cb > 0 { fh.lexical_cb } else { 2000 }
                 let post = fh.prior_cb + lex - lpen
                 let rk = pack_rank_key(3, post, lex, 0, 0)
                 if !res_would_enter_entry(ranked, rk, fh.id, ctx.limit) { continue }
-                let e = idx.entries[slot]
-                let uk = "file:${e.path}"
+                let uk = idx_usage_key(idx, slot)
                 let is_pin = OverrideStore.is_pinned(overrides, uk)
                 let rc = RankReceipt {
                     rank_key: rk,
@@ -598,7 +593,7 @@ priv fn build_root_rows_borrowed(
                     hl_mask64: fh.hl_mask64,
                     class: fh.class,
                 }
-                res_insert_ranked(mut ranked, row_from_entry_rc(e, fh.id, move uk, is_pin, rc), limit)
+                res_insert_ranked(mut ranked, row_from_slot_rc(idx, fh.id, move uk, is_pin, rc), limit)
             }
         } else {
             res_rank_file_hits(mut ranked, idx, fres, terms, in_files, file_cap, scripts, has_scripts, usage, overrides, q_low, ctx)
@@ -632,17 +627,8 @@ priv fn build_root_rows_borrowed(
     }
     pinned_inline.truncate(limit - out.len())
     out.append_move(move pinned_inline)
-    ranked.truncate(limit - out.len())
-    out.append_move(move ranked)
-    if scope is SearchScope.Root && !has_inline_answer && q_trim.len() >= 2 && out.len() < limit {
-        if typed_url is .Some(tu) {
-            if !tu.explicit_scheme { out.push(typed_url_row(tu)) }
-        }
-        for fb in fallback_rows(quicklinks, cmds, OverrideStore.fallback_keys(overrides), query) {
-            let dup = fb.kind is DisplayRowKind.Quicklink && res_has_u32(emitted_qls, fb.quicklink_id.raw)
-            if !dup && out.len() < limit { out.push(fb.clone()) }
-        }
-    }
+    let want_fallbacks = scope is SearchScope.Root && !has_inline_answer && q_trim.len() >= 2
+    res_append_root_tail(mut out, move ranked, limit, want_fallbacks, typed_url, quicklinks, cmds, overrides, emitted_qls, query)
     out
 }
 
@@ -733,7 +719,7 @@ priv fn build_actions_for_row(
         DisplayRowKind.Extension => if row.ext_is_menu { build_ext_menu_row_actions() } else { build_ext_row_actions(row.ext_arg_mode()) }
         DisplayRowKind.PluginInline => []
         DisplayRowKind.Pane => if row.setting_row is .Some { build_switchblade_setting_actions() } else { build_pane_actions() }
-        DisplayRowKind.Clipboard => build_root_clip_actions()
+        DisplayRowKind.Clipboard => build_root_clip_actions(overrides.clip_enter_action)
         DisplayRowKind.Transform => build_transform_actions(row_transform_pastes(row))
         DisplayRowKind.OpenCodeSession => build_oc_session_row_actions(row.oc_status)
         DisplayRowKind.CalendarCreate => build_calendar_create_root_actions()
