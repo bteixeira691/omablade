@@ -89,6 +89,7 @@ if [[ ${1:-} == plugin && ${2:-} == list ]]; then
   exit 0
 fi
 if [[ ${1:-} == menu && ${2:-} == keybindings && ${3:-} == --print ]]; then
+  [[ -f $HOME/.config/omarchy/stub-keybindings-fail ]] && exit 1
   if [[ -f $HOME/.config/omarchy/stub-keybindings.txt ]]; then
     cat "$HOME/.config/omarchy/stub-keybindings.txt"
   fi
@@ -1705,7 +1706,10 @@ SUPER + ALT + SPACE                   → Apps              exec  omarchy-dock
 EOF
   ctl_ok "$h" setup hyprland --yes
   assert_contains "$omabladefile" \
-    'o.bind("ALT + SHIFT + SPACE", "Omablade",' "fallback chord written"
+    'o.bind("ALT + SHIFT + SPACE", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })' "fallback chord written"
+  assert_contains "$omabladefile" \
+    'hl.layer_rule({ match = { namespace = "^switchblade$" }, blur = true, ignore_alpha = 0.3 })' \
+    "layer blur rule written"
   assert_eq 1 "$(grep -c 'o\.bind(' "$omabladefile")" "only one Omablade binding"
   assert_eq 0 "$(grep -c 'o\.rebind(' "$omabladefile")" \
     "default setup omits Omarchy shortcuts"
@@ -1746,7 +1750,7 @@ SHIFT ALT + SPACE                     → Other             exec  other
 EOF
   ctl_ok "$h" setup hyprland --yes
   assert_contains "$omabladefile" \
-    'o.bind("SUPER + SHIFT + ALT + SPACE", "Omablade",' "third fallback chord written"
+    'o.bind("SUPER + SHIFT + ALT + SPACE", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })' "third fallback chord written"
   assert_eq 1 "$(grep -c 'o\.bind(' "$omabladefile")" "single binding on third chord"
   echo "  ok"
 
@@ -1823,7 +1827,7 @@ ALT + SPACE                           → Omablade            exec  '/old/omabla
 EOF
   ctl_ok "$h" setup hyprland --yes
   assert_contains "$omabladefile" \
-    'o.bind("ALT + SPACE", "Omablade",' "legacy Omablade binding treated as free"
+    'o.bind("ALT + SPACE", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })' "legacy Omablade binding treated as free"
   if grep -q -- '-- omablade: begin' "$hypr/bindings.lua"; then
     fail "legacy Omablade block was not migrated out of bindings.lua"
   fi
@@ -1864,33 +1868,29 @@ SUPER CTRL + V                        → Clipboard manager
 SUPER CTRL + E                        → Emojis
 EOF
   ctl_ok "$h" setup hyprland --yes --omarchy-keybindings
-  assert_contains "$omabladefile" 'o.bind("ALT + SPACE", "Omablade",' \
+  assert_contains "$omabladefile" 'o.bind("ALT + SPACE", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })' \
     "opt-in keeps toggle binding"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", hl.dsp.global("omablade:capture"), { submap_universal = true })' \
     "capture shortcut rebound"
-  assert_contains "$omabladefile" 'ext:omarchy/trigger-capture' "capture extension action"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", hl.dsp.global("omablade:toggle_menu"), { submap_universal = true })' \
     "toggle menu shortcut rebound"
-  assert_contains "$omabladefile" 'ext:omarchy/trigger-toggle' "toggle menu extension action"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", hl.dsp.global("omablade:hardware"), { submap_universal = true })' \
     "hardware shortcut rebound"
-  assert_contains "$omabladefile" 'ext:omarchy/trigger-hardware' "hardware extension action"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)", hl.dsp.global("omablade:theme"), { submap_universal = true })' \
     "theme shortcut rebound"
   assert_contains "$omabladefile" \
-    'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)",' \
+    'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)", hl.dsp.global("omablade:theme"), { submap_universal = true })' \
     "alternate theme shortcut rebound"
-  assert_eq 2 "$(grep -c 'ext:omarchy/appearance-theme' "$omabladefile")" \
-    "both theme shortcuts use the theme action"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)",' \
+  assert_eq 2 "$(grep -c 'hl.dsp.global("omablade:theme")' "$omabladefile")" \
+    "both theme shortcuts use the theme global"
+  assert_contains "$omabladefile" 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", hl.dsp.global("omablade:system"), { submap_universal = true })' \
     "system shortcut rebound"
-  assert_contains "$omabladefile" 'ext:omarchy/system' "system extension action"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", hl.dsp.global("omablade:clipboard"), { submap_universal = true })' \
     "clipboard shortcut rebound"
-  assert_contains "$omabladefile" 'switchblade://mode/clipboard' "clipboard deep link"
-  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)",' \
+  assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", hl.dsp.global("omablade:emoji"), { submap_universal = true })' \
     "emoji shortcut rebound"
-  assert_contains "$omabladefile" 'switchblade://mode/emoji' "emoji deep link"
+  assert_contains "$omabladefile" 'hl.dsp.global("omablade:toggle")' "toggle global shortcut"
+  assert_contains "$omabladefile" 'hl.layer_rule({ match = { namespace = "^switchblade$" }, blur = true, ignore_alpha = 0.3 })' "layer blur rule"
   assert_eq 0 "$(grep -c 'SUPER + CTRL + ALT + SPACE' "$omabladefile")" \
     "no invented fallback chord"
   assert_eq 0 "$(grep -c 'SUPER + SPACE' "$omabladefile")" \
@@ -2315,7 +2315,9 @@ EOF
 
   ctl_ok "$h" --bootstrap
   assert_contains "$h/.config/hypr/omablade.lua" \
-    'o.bind("ALT + SPACE", "Omablade",' "bootstrap bound Omablade"
+    'o.bind("ALT + SPACE", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })' "bootstrap bound Omablade"
+  assert_contains "$h/.config/hypr/omablade.lua" \
+    'hl.layer_rule({ match = { namespace = "^switchblade$" }, blur = true, ignore_alpha = 0.3 })' "bootstrap added layer blur"
   assert_contains "$h/.config/hypr/omablade.lua" \
     'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)",' "bootstrap rebound Capture"
   assert_contains "$h/.config/hypr/hyprland.lua" 'require("hypr.omablade")' \
@@ -2377,6 +2379,101 @@ EOF
     '"trigger.personal"' "existing Omarchy menu entry preserved"
   assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" \
     '"trigger.omablade"' "Omablade entry added alongside existing entry"
+  echo "  ok"
+
+  # A failed `omarchy menu keybindings --print` falls back to scanning ~/.config/hypr.
+  new_home bootstrap-integrate-keybindings-fail
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  : > "$h/.config/omarchy/stub-keybindings-fail"
+  cat > "$h/.config/hypr/bindings.lua" <<'LUA'
+o.bind("SUPER + CTRL + C", "My terminal", "alacritty")
+LUA
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-kbfail-runtime"
+  ctl_ok "$h" --bootstrap
+  [[ ! -e "$h/.config/hypr/omablade.lua" ]] || fail "failed keybinding listing still wrote omablade.lua"
+  assert_eq conflict "$(receipt_field "$h/.local/state/omablade/integration.state" hyprland)" \
+    "failed keybinding listing fell back to grep and found conflict"
+
+  # A read-only hyprland.lua cannot be reported as a successful integration.
+  new_home bootstrap-integrate-readonly
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  chmod 0444 "$h/.config/hypr/hyprland.lua"
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+SUPER + SPACE                       → Omarchy menu
+SUPER CTRL + C                      → Capture menu
+SUPER CTRL + O                      → Toggle menu
+SUPER CTRL + H                      → Hardware menu
+SUPER CTRL + T                      → Theme menu
+SUPER SHIFT CTRL + SPACE            → Theme menu
+SUPER + ESCAPE                      → System menu
+SUPER CTRL + V                      → Clipboard manager
+SUPER CTRL + E                      → Emojis
+EOF
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-ro-runtime"
+  ctl_ok "$h" --bootstrap
+  assert_eq error "$(receipt_field "$h/.local/state/omablade/integration.state" hyprland)" \
+    "read-only hyprland.lua recorded as error, not ok"
+  chmod 0644 "$h/.config/hypr/hyprland.lua"
+
+  # Malformed JSONC is left byte-for-byte untouched and recorded as conflict.
+  new_home bootstrap-integrate-malformed-menu
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-bad-menu-runtime"
+  ctl_ok "$h" --bootstrap
+  printf '%s\n' '{"trigger.personal": {bad}}' > "$h/.config/omarchy/extensions/omarchy-menu.jsonc"
+  local bad_menu_before bad_menu_after
+  bad_menu_before="$(sha256 "$h/.config/omarchy/extensions/omarchy-menu.jsonc")"
+  ctl_ok "$h" --bootstrap
+  bad_menu_after="$(sha256 "$h/.config/omarchy/extensions/omarchy-menu.jsonc")"
+  assert_eq "$bad_menu_before" "$bad_menu_after" "malformed Omarchy menu file was modified"
+  assert_eq conflict "$(receipt_field "$h/.local/state/omablade/integration.state" menu)" \
+    "malformed Omarchy menu recorded as conflict"
+
+  # Existing managed omablade.lua without the Omarchy rebinds is reported partial.
+  new_home bootstrap-integrate-partial
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  printf '%s\n' 'require("hypr.omablade")' > "$h/.config/hypr/hyprland.lua"
+  cat > "$h/.config/hypr/omablade.lua" <<'LUA'
+o.bind("ALT + SPACE", "Omablade", "'/home/bteixiera/.local/bin/omablade' --toggle")
+LUA
+  local partial_before partial_after
+  partial_before="$(sha256 "$h/.config/hypr/omablade.lua")"
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-partial-runtime"
+  ctl_ok "$h" --bootstrap
+  partial_after="$(sha256 "$h/.config/hypr/omablade.lua")"
+  assert_eq "$partial_before" "$partial_after" "existing omablade.lua was modified"
+  assert_eq partial "$(receipt_field "$h/.local/state/omablade/integration.state" hyprland)" \
+    "existing omablade.lua without Omarchy rebinds recorded as partial"
+
+  # Uninstall removes the managed menu entry and integration state.
+  new_home bootstrap-integrate-uninstall
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  cat > "$h/.config/omarchy/extensions/omarchy-menu.jsonc" <<'EOF'
+{
+  "trigger.personal": {"icon":"x","label":"Personal"}
+}
+EOF
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-uninstall-runtime"
+  ctl_ok "$h" --bootstrap
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" '"trigger.omablade"' \
+    "uninstall fixture has Omablade entry"
+  ctl_ok "$h" uninstall --yes
+  if grep -q '// omablade: begin' "$h/.config/omarchy/extensions/omarchy-menu.jsonc"; then
+    fail "uninstall left the managed Omarchy menu block"
+  fi
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" '"trigger.personal"' \
+    "uninstall preserved personal menu entry"
+  [[ ! -e "$h/.local/state/omablade/integration.state" ]] \
+    || fail "uninstall left integration.state behind"
   echo "  ok"
 }
 

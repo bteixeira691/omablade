@@ -789,7 +789,7 @@ omarchy_stock_description() {
 # Print binding lines that conflict with `chord`, treating existing Omablade bindings
 # and (when given) the stock Omarchy binding description `allowed_description` as free.
 binding_conflicts() {
-  local chord="$1" allowed_description="${2:-}" print_pattern legacy_pattern conflicts
+  local chord="$1" allowed_description="${2:-}" print_pattern legacy_pattern conflicts omarchy_bindings=""
   case "$chord" in
     "ALT + SPACE")
       print_pattern='^ALT[ +]+SPACE[[:space:]]'
@@ -839,15 +839,22 @@ binding_conflicts() {
       return 0
       ;;
   esac
-  if command -v omarchy >/dev/null 2>&1; then
-    conflicts="$(omarchy menu keybindings --print 2>/dev/null |
+  if command -v omarchy >/dev/null 2>&1 && omarchy_bindings="$(omarchy menu keybindings --print 2>/dev/null)"; then
+    conflicts="$(printf '%s\n' "$omarchy_bindings" |
       grep -E "$print_pattern" |
       grep -viF -e 'Omablade' || true)"
   else
     conflicts="$(grep -rnE "$legacy_pattern" "$hypr_dir" 2>/dev/null |
       grep -vF -e "$hypr_file:" |
       grep -vE '^\S+:[0-9]+:\s*(--|#)' |
-      grep -viF -e 'Omablade' || true)"
+      awk '
+        /^$/ { next }
+        {
+          content = $0
+          sub(/^[^:]*:[0-9]+:/, "", content)
+          if (tolower(content) !~ /omablade/) print $0
+        }
+      ' || true)"
   fi
   if [[ -n $conflicts && -n $allowed_description ]]; then
     conflicts="$(printf '%s\n' "$conflicts" | grep -vF -e "$allowed_description" || true)"
@@ -1423,7 +1430,7 @@ cmd_bootstrap() {
   if (( blocked == 0 )) && ! bootstrap_status_is_ok; then
     write_bootstrap_status ok "" || true
   fi
-  if (( binary_ok && failed == 0 )); then
+  if (( blocked == 0 && binary_ok && failed == 0 )); then
     auto_integrate_hyprland
     auto_integrate_menu
   fi
@@ -1452,9 +1459,15 @@ integration_field() {
   awk -F= -v k="$1" '$1 == k { print substr($0, length(k) + 2); exit }' "$integration_state_file" 2>/dev/null || true
 }
 
+hyprland_has_omarchy_rebinds() {
+  [[ -f $hypr_file ]] &&
+    grep -qF 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)",' "$hypr_file" 2>/dev/null
+}
+
 hyprland_integration_ready() {
   [[ -f $hypr_file && -f $hypr_main ]] &&
-    grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null
+    grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null &&
+    hyprland_has_omarchy_rebinds
 }
 
 # Called by the plugin service after a successful install: bind the launcher and
@@ -1469,13 +1482,24 @@ auto_integrate_hyprland() {
     record_integration hyprland ok
     return 0
   fi
-  local log="$state_dir/.auto-hyprland.log" rc=0
+  if [[ -f $hypr_file ]] && grep -qE '^\s*require\("hypr\.omablade"\)' "$hypr_main" 2>/dev/null && ! hyprland_has_omarchy_rebinds; then
+    record_integration hyprland partial
+    echo "warning: existing $hypr_file has no Omarchy submenu shortcuts; update it with: omablade-ctl setup hyprland --omarchy-keybindings" >&2
+    return 0
+  fi
+  local log="$state_dir/.auto-hyprland.log" rc=0 status="error"
   ( cmd_setup_hyprland --yes --omarchy-keybindings ) >"$log" 2>&1 || rc=$?
-  if (( rc == 0 )); then
+  if (( rc == 0 )) && hyprland_integration_ready; then
     record_integration hyprland ok
   else
-    record_integration hyprland conflict
+    if (( rc != 0 )) && grep -qE 'already bound|conflict|unbind' "$log" 2>/dev/null; then
+      status="conflict"
+    elif (( rc == 0 )) && ! hyprland_has_omarchy_rebinds; then
+      status="partial"
+    fi
+    record_integration hyprland "$status"
     echo "warning: automatic Hyprland keymap setup was skipped (run omablade-ctl setup hyprland --omarchy-keybindings)" >&2
+    if [[ -s $log ]]; then sed 's/^/  /' "$log" >&2 || true; fi
   fi
   rm -f "$log"
   return 0
@@ -1495,6 +1519,7 @@ auto_integrate_menu() {
   fi
   mkdir -p "${user_menu_file%/*}" 2>/dev/null || return 0
   if python3 - "$user_menu_file" <<'PY'
+import json
 import os
 import re
 import sys
@@ -1556,12 +1581,28 @@ def strip_comments(text):
     return "".join(out)
 
 
+def validate_jsonc(text):
+    if not text.strip():
+        return
+    stripped = re.sub(r"^\s*//[^\n]*(\n|$)", "", text, flags=re.M)
+    stripped = re.sub(r",(\s*[}\]])", r"\1", stripped)
+    try:
+        parsed = json.loads(stripped)
+    except Exception:
+        raise SystemExit(2)
+    if not isinstance(parsed, dict):
+        raise SystemExit(2)
+
+
+if os.path.islink(path):
+    raise SystemExit(2)
 if os.path.exists(path):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
 else:
     text = ""
 
+validate_jsonc(text)
 if not text.strip():
     new_text = "{\n" + block + "}\n"
 else:
@@ -1604,6 +1645,7 @@ else:
         insertion = ",\n" + block
     new_text = text[:close] + insertion + text[close:]
 
+validate_jsonc(new_text)
 directory = os.path.dirname(path) or "."
 fd, tmp = tempfile.mkstemp(prefix=".omablade-menu.", dir=directory)
 try:
@@ -1648,7 +1690,13 @@ if line_end < 0:
     line_end = len(text)
 else:
     line_end += 1
-new_text = text[:line_start] + text[line_end:]
+remove_start = line_start
+i = line_start - 1
+while i >= 0 and text[i] in " \t\r\n":
+    i -= 1
+if i >= 0 and text[i] == ",":
+    remove_start = i
+new_text = text[:remove_start] + text[line_end:]
 fd, tmp = tempfile.mkstemp(prefix=".omablade-menu.", dir=os.path.dirname(path) or ".")
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as f:
@@ -1831,7 +1879,8 @@ cmd_setup_hyprland() {
   if [[ ! -f $hypr_file ]]; then
     [[ -x $native_bin ]] || echo "warning: $native_bin is not installed yet; run: omablade-ctl install" >&2
     local toggle_cmd background_cmd watch_cmd capture_cmd toggle_menu_cmd hardware_cmd
-    local theme_cmd system_cmd clipboard_cmd emoji_cmd
+    local theme_cmd system_cmd clipboard_cmd emoji_cmd use_globals=0
+    (( plugin_manages_startup )) && use_globals=1
     toggle_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --toggle")"
     background_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --background")"
     watch_cmd="$(lua_quote "$(shell_quote_single "$ext_dir/watch.sh")")"
@@ -1845,26 +1894,41 @@ cmd_setup_hyprland() {
     {
       printf '%s\n' '-- Written by `omablade-ctl setup hyprland`. Safe to edit; rerunning setup keeps it.'
       printf '%s\n' "-- $chosen_chord opens Omablade; Super+Space stays Omarchy's own menu."
-      printf 'o.bind("%s", "Omablade", %s)\n' "$chosen_chord" "$toggle_cmd"
-      if (( plugin_manages_startup )); then
+      if (( use_globals )); then
+        printf 'o.bind("%s", "Omablade launcher", hl.dsp.global("omablade:toggle"), { submap_universal = true })\n' "$chosen_chord"
         printf '%s\n' '-- Startup is managed by the Omablade Omarchy plugin service (--ensure).'
+        printf '%s\n' '-- Global shortcuts dispatch to the loaded Omablade plugin (like omacast).'
       else
+        printf 'o.bind("%s", "Omablade", %s)\n' "$chosen_chord" "$toggle_cmd"
         printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
         printf 'o.exec_on_start(%s)\n' "$background_cmd"
         printf 'o.exec_on_start(%s)\n' "$watch_cmd"
       fi
+      printf '%s\n' '-- Blur behind Omablade under Omarchy Glassy Windows.'
+      printf '%s\n' 'hl.layer_rule({ match = { namespace = "^switchblade$" }, blur = true, ignore_alpha = 0.3 })'
       if (( omarchy_keybindings )); then
-        printf '%s\n' "-- Omarchy submenu shortcuts open Omablade mirrors; Super+Space stays Omarchy's own menu."
-        printf 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", %s)\n' "$capture_cmd"
-        printf 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", %s)\n' "$toggle_menu_cmd"
-        printf 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", %s)\n' "$hardware_cmd"
-        printf 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
-        printf 'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
-        printf 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", %s)\n' "$system_cmd"
-        printf 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", %s)\n' "$clipboard_cmd"
-        printf 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", %s)\n' "$emoji_cmd"
+        printf '%s\n' "-- Omarchy submenu shortcuts open Omablade; Super+Space stays Omarchy's own menu."
+        if (( use_globals )); then
+          printf '%s\n' 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", hl.dsp.global("omablade:capture"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", hl.dsp.global("omablade:toggle_menu"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", hl.dsp.global("omablade:hardware"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)", hl.dsp.global("omablade:theme"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)", hl.dsp.global("omablade:theme"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", hl.dsp.global("omablade:system"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", hl.dsp.global("omablade:clipboard"), { submap_universal = true })'
+          printf '%s\n' 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", hl.dsp.global("omablade:emoji"), { submap_universal = true })'
+        else
+          printf 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", %s)\n' "$capture_cmd"
+          printf 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", %s)\n' "$toggle_menu_cmd"
+          printf 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", %s)\n' "$hardware_cmd"
+          printf 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
+          printf 'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
+          printf 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", %s)\n' "$system_cmd"
+          printf 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", %s)\n' "$clipboard_cmd"
+          printf 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", %s)\n' "$emoji_cmd"
+        fi
       fi
-    } > "$hypr_file"
+    } > "$hypr_file" || die "failed to write $hypr_file"
     echo "wrote $hypr_file (binds $chosen_chord to Omablade)"
   elif [[ -n $final_chord ]]; then
     echo "kept $hypr_file (binds $final_chord to Omablade)"
@@ -1873,7 +1937,7 @@ cmd_setup_hyprland() {
   fi
 
   if (( needs_require )); then
-    printf '\nrequire("hypr.omablade")\n' >> "$hypr_main"
+    printf '\nrequire("hypr.omablade")\n' >> "$hypr_main" || die "failed to update $hypr_main"
     echo "added require(\"hypr.omablade\") to $hypr_main"
   fi
 
@@ -1905,7 +1969,7 @@ cmd_uninstall() {
   if [[ -f $bootstrap_lock_file && ! -L $bootstrap_lock_file ]]; then
     rm -f "$bootstrap_lock_file"
   fi
-  rm -f "$bootstrap_status_file"
+  rm -f "$bootstrap_status_file" "$integration_state_file" "$state_dir/.auto-hyprland.log"
 
   local hotkey_present=0
   if [[ -f $hypr_file ]]; then hotkey_present=1; fi
