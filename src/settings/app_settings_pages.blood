@@ -82,6 +82,10 @@ priv fn app_return_to_settings(mut st: LauncherState, mut vs: LauncherViewState,
 /// the tab and row under it. Ignore-list edits are saved as they happen, so nothing is lost here.
 priv fn app_close_settings_page(mut st: LauncherState) {
     if st.panel.settings.page is SettingsPage.None { return () }
+    if st.panel.settings.page is SettingsPage.Hyperkey { picking_key: true, status, platform, needs_ax, .. } && !hyperkey_shows_ax_primer(platform, status, needs_ax) {
+        app_hyperkey_page_show(mut st, 1)
+        return ()
+    }
     if !(st.panel.settings.page is SettingsPage.Group { .. }) {
         if st.panel.settings.parent_group is .Some(group) {
             let sel = st.panel.settings.parent_group_sel

@@ -110,15 +110,19 @@ test "pt disambiguates CSS points from pints using the paired unit dimension" {
 }
 
 test "every displayed physical, CSS, and data unit symbol parses back in both directions" {
-    let pairs: [(str, str); 62] = [
+    let pairs: [(str, str); 76] = [
         ("m", "m"), ("km", "m"), ("cm", "m"), ("mm", "m"), ("in", "m"),
         ("ft", "m"), ("yd", "m"), ("mi", "m"), ("nmi", "m"),
         ("g", "kg"), ("kg", "kg"), ("mg", "kg"), ("lb", "kg"), ("oz", "kg"), ("t", "kg"), ("st", "kg"),
+        ("short ton", "kg"), ("long ton", "kg"),
         ("ms", "s"), ("s", "s"), ("min", "s"), ("hr", "s"), ("d", "s"), ("wk", "s"), ("mo", "s"), ("yr", "s"),
         ("°C", "°C"), ("°F", "°C"), ("K", "°C"),
         ("m/s", "m/s"), ("km/h", "m/s"), ("mph", "m/s"), ("kt", "m/s"),
         ("mL", "L"), ("L", "L"), ("tsp", "L"), ("tbsp", "L"), ("fl oz", "L"),
         ("cup", "L"), ("pt", "L"), ("qt", "L"), ("gal", "L"),
+        ("m²", "m²"), ("km²", "m²"), ("ft²", "m²"), ("mi²", "m²"), ("acre", "m²"), ("ha", "m²"),
+        ("J", "J"), ("kJ", "J"), ("cal", "J"), ("kcal", "J"),
+        ("deg", "rad"), ("rad", "rad"),
         ("px", "px"), ("rem", "px"), ("em", "px"), ("pt", "px"),
         ("B", "B"), ("KB", "B"), ("MB", "B"), ("GB", "B"), ("TB", "B"),
         ("KiB", "B"), ("MiB", "B"), ("GiB", "B"), ("TiB", "B"),
@@ -176,4 +180,101 @@ test "compound feet and inches parse both parts using the active locale style (#
         let ans = eval_convert_in(q, rates, "USD", fmt) ?? { assert false; return () }
         assert ans.copy_text == want
     }
+}
+
+test "angle conversions support deg, degree sign, rad, pi expressions, and preserve temperatures (#2286)" {
+    assert conv_unit_ans("180 deg to rad").title == "3.1416 rad"
+    assert conv_unit_ans("180 degrees to radians").title == "3.1416 rad"
+    assert conv_unit_ans("90° to rad").title == "1.5708 rad"
+    assert conv_unit_ans("90° in rad").title == "1.5708 rad"
+    assert conv_unit_ans("90°->rad").title == "1.5708 rad"
+    assert conv_unit_ans("(45 + 45)° to rad").title == "1.5708 rad"
+    assert conv_unit_ans("pi rad to deg").title == "180 deg"
+    assert conv_unit_ans("π rad to deg").title == "180 deg"
+    assert conv_unit_ans("pi/2 rad to deg").title == "90 deg"
+    assert conv_unit_ans("2pi rad to deg").title == "360 deg"
+    assert conv_unit_ans("tau rad to deg").title == "360 deg"
+    assert conv_unit_ans("1.5 rad to deg").title == "85.9437 deg"
+    assert conv_unit_ans("180 deg").title == "3.1416 rad"
+    assert conv_unit_ans("45°").title == "0.7854 rad"
+    assert conv_unit_ans("1 rad").title == "57.2958 deg"
+    assert conv_unit_ans("180 deg to r").title == "3.1416 rad"
+    assert conv_unit_ans("1 rad to d").title == "57.2958 deg"
+
+    // Temperature queries keep working alongside angle degrees.
+    assert conv_unit_ans("72°F to C").title == "22.2222 °C"
+    assert conv_unit_ans("20°C to F").title == "68 °F"
+    assert conv_unit_ans("100 deg C to F").title == "212 °F"
+    assert conv_unit_ans("212 deg F to C").title == "100 °C"
+
+    for bad in [
+        "pi", "pizza", "degree", "radar", "90°°", "90°2",
+        "45 deg km to m", "180 deg to kg", "hsl(120deg 50% 50%)",
+    ] {
+        assert eval_convert(bad) is .None
+    }
+}
+
+test "energy, area, and short/long ton conversions work without breaking calendar or metric tonnes (#2286)" {
+    // Energy (thermochemical small calorie = 4.184 J; kcal = 4184 J).
+    assert conv_unit_ans("1 kcal to j").title == "4184 J"
+    assert conv_unit_ans("1 kcal to kj").title == "4.184 kJ"
+    assert conv_unit_ans("1 kcal to cal").title == "1000 cal"
+    assert conv_unit_ans("500 cal to j").title == "2092 J"
+    assert conv_unit_ans("1000 j to kj").title == "1 kJ"
+    assert conv_unit_ans("1.001 kj to j").title == "1001 J"
+    assert conv_unit_ans("2 kilocalories to calories").title == "2000 cal"
+    assert conv_unit_ans("1000 joules to kilojoules").title == "1 kJ"
+    assert conv_unit_ans("1 kcal").title == "4.184 kJ"
+    assert conv_unit_ans("1 cal").title == "4.184 J"
+    assert conv_unit_ans("1000 j to kc").title == "0.239 kcal"
+
+    // Calendar queries starting with `cal` stay out of unit conversion.
+    for non_conv in ["cal", "cal lunch tomorrow 1pm", "cal lunch", "calories"] {
+        assert eval_convert(non_conv) is .None
+    }
+
+    // Area (base m²).
+    assert conv_unit_ans("1 sq mi to acres").title == "640 acre"
+    assert conv_unit_ans("1 acre to sq ft").title == "43560 ft²"
+    assert conv_unit_ans("1 ha to sq m").title == "10000 m²"
+    assert conv_unit_ans("1 sq km to ha").title == "100 ha"
+    assert conv_unit_ans("1.001 km2 to m2").title == "1001000 m²"
+    assert conv_unit_ans("1 square mile to sq km").title == "2.59 km²"
+    assert conv_unit_ans("2 square miles to square kilometers").title == "5.18 km²"
+    assert conv_unit_ans("1 square metre to square feet").title == "10.7639 ft²"
+    assert conv_unit_ans("100 m² to ft²").title == "1076.391 ft²"
+    assert conv_unit_ans("10 ft2 to m2").title == "0.929 m²"
+    assert conv_unit_ans("10 ft2 in m2").title == "0.929 m²"
+    assert conv_unit_ans("1 sqmi to sqm").title == "2589988.1103 m²"
+    assert conv_unit_ans("1 hectare to acres").title == "2.4711 acre"
+    assert conv_unit_ans("(1 + 1) sq mi to acres").title == "1280 acre"
+    assert conv_unit_ans("(2 + 3) m² to ft²").title == "53.8196 ft²"
+    assert conv_unit_ans("1 acre").title == "0.4047 ha"
+    assert conv_unit_ans("1 ha").title == "2.4711 acre"
+    assert conv_unit_ans("1 sq mi").title == "2.59 km²"
+    assert conv_unit_ans("1 sq ft").title == "0.0929 m²"
+    assert conv_unit_ans("1 acre to sq f").title == "43560 ft²"
+    assert conv_unit_ans("1 acre to square f").title == "43560 ft²"
+
+    // Short ton (2000 lb) and long ton (2240 lb); metric t/tonne unchanged, bare ton stays rejected.
+    assert conv_unit_ans("1 short ton to lb").title == "2000 lb"
+    assert conv_unit_ans("2 short tons to lb").title == "4000 lb"
+    assert conv_unit_ans("1 us ton to kg").title == "907.1847 kg"
+    assert conv_unit_ans("1 short ton to g").title == "907184.74 g"
+    assert conv_unit_ans("1 long ton to lb").title == "2240 lb"
+    assert conv_unit_ans("1 imperial ton to lb").title == "2240 lb"
+    assert conv_unit_ans("1 uk ton to kg").title == "1016.0469 kg"
+    assert conv_unit_ans("2000 lb to short ton").title == "1 short ton"
+    assert conv_unit_ans("2240 lb to long tons").title == "1 long ton"
+    assert conv_unit_ans("(1 + 1) short tons to lb").title == "4000 lb"
+    assert conv_unit_ans("2000 lb to short to").title == "1 short ton"
+    assert conv_unit_ans("1 short ton").title == "907.1847 kg"
+    assert conv_unit_ans("1 t to kg").title == "1000 kg"
+    assert conv_unit_ans("1 tonne to kg").title == "1000 kg"
+    assert eval_convert("1 ton to kg") is .None
+    assert eval_convert("1 short to kg") is .None
+    assert eval_convert("10 m20 to ft2") is .None
+    assert eval_convert("1 peck to l") is .None
+    assert eval_convert("1 bushel to l") is .None
 }

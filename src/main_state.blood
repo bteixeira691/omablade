@@ -51,6 +51,7 @@ pub struct PanelSessionState {
     pub omarchy: OmarchyTheme = OmarchyTheme {}
     pub glass_slots: GlassSlots = GlassSlots.new()
     pub custom_theme: CustomTheme = CustomTheme {}
+    /// Mirrors the macOS host's `knobs_want_open`; stays true across hide/show until toggled off or closed.
     pub knobs_open: bool = false
     pub cmd_held: bool = false
     /// When ⌘ alone went down (0 while released); the ⌘1..⌘9 badges wait CMD_BADGE_DELAY_NS past it.
@@ -89,6 +90,11 @@ pub struct PanelSessionState {
     pub announced_running_uri: str = ""
     pub pending_show: bool = false
     pub pending_summon_refresh: bool = false
+    /// Monotonic deadline for a deferred Settings permission refresh after a summon, so
+    /// synchronous TCC and login-item checks run once after the opening lift finishes.
+    pub perm_refresh_due_ns: u64 = 0
+    /// `session_seq` that armed `perm_refresh_due_ns`, ignoring stale deadlines after hide.
+    pub perm_refresh_seq: u64 = 0
     pub reset_to_root_on_show: bool = false
     /// True when the current non-Root view (or Files/Screenshots scope) was opened directly by a
     /// custom global hotkey from a hidden panel, so Esc closes instead of returning to Root and the
@@ -190,6 +196,8 @@ pub struct CatalogRuntimeState {
     pub missing_hotkey_apps: Vec<str> = []
     pub cat: CatalogIndex = CatalogIndex.new()
     pub usage: UsageStore = UsageStore.new()
+    /// Monotonic deadline (ns) for flushing a deferred `usage.tsv` write, or 0 when clean.
+    pub usage_save_due_ns: u64 = 0
     pub cmds: Vec<SystemCmd> = []
     pub panes: Vec<SettingsPane> = []
     pub emojis: Vec<EmojiEntry> = []

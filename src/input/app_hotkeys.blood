@@ -177,11 +177,13 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
                             app_hide(mut st, host)
                         } else if act is SystemAction.OpenTranslator {
                             app_tr_launch(mut st, mut vs, host, now_ns)
+                            app_record_cmd_launch(mut st, key, act)
                         } else {
                             let was_hidden = !st.visible
                             let was_standalone = was_hidden || st.panel.opened_via_hotkey
                             if was_hidden { app_summon(mut st, mut vs, host, now_ns) }
                             app_run_system_action(mut st, mut vs, host, act, now_ns)
+                            app_record_cmd_launch(mut st, key, act)
                             let standalone = (!(view is ViewMode.Root | ViewMode.Onboarding) && st.mode == view)
                                 || hotkey_root_scope_active(st, act)
                             if was_standalone && st.visible && standalone {
@@ -189,7 +191,7 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
                             }
                         }
                     }
-                    .None => app_run_system_action(mut st, mut vs, host, act, now_ns)
+                    .None => { app_run_system_action(mut st, mut vs, host, act, now_ns); app_record_cmd_launch_deferred(mut st, key, act, now_ns) }
                 }
             }
         }

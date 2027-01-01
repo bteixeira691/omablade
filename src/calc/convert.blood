@@ -10,6 +10,9 @@ pub enum ConvKind {
     Temp,
     Speed,
     Volume,
+    Area,
+    Energy,
+    Angle,
     Css,
     Money,
     Crypto,
@@ -111,7 +114,7 @@ priv fn conv_match(name: str) -> Option<ConvUnit> {
         "rem" => Option<ConvUnit>.Some(conv_scale(ConvKind.Css, 16.0, "rem"))
         "em" => Option<ConvUnit>.Some(conv_scale(ConvKind.Css, 16.0, "em"))
         "csspt" => Option<ConvUnit>.Some(conv_scale(ConvKind.Css, 4.0 / 3.0, "pt"))
-        _ => conv_match_data(name)
+        _ => conv_match_extra(name)
     }
 }
 
@@ -216,10 +219,12 @@ priv fn conv_is_partial_sep(tail: str) -> bool {
     }
 }
 
-priv const CONV_PFX_MASS: [(str, str); 11] = [
+priv const CONV_PFX_MASS: [(str, str); 16] = [
     ("ounces", "oz"), ("oz", "oz"), ("kilograms", "kg"), ("kg", "kg"),
     ("pounds", "lb"), ("lbs", "lb"), ("grams", "g"), ("milligrams", "mg"),
     ("mg", "mg"), ("stones", "st"), ("tonnes", "tonne"),
+    ("short tons", "short ton"), ("us tons", "short ton"),
+    ("long tons", "long ton"), ("imperial tons", "long ton"), ("uk tons", "long ton"),
 ]
 priv const CONV_PFX_LENGTH: [(str, str); 20] = [
     ("kilometers", "km"), ("kilometres", "km"), ("km", "km"),
@@ -282,6 +287,9 @@ priv fn conv_lookup_prefix(kind: ConvKind, raw: str) -> Option<ConvUnit> {
         ConvKind.Data => conv_prefix_match_in(CONV_PFX_DATA, raw)
         ConvKind.Time => conv_prefix_match_in(CONV_PFX_TIME, raw)
         ConvKind.Speed => conv_prefix_match_in(CONV_PFX_SPEED, raw)
+        ConvKind.Area => conv_prefix_match_in(CONV_PFX_AREA, raw)
+        ConvKind.Energy => conv_prefix_match_in(CONV_PFX_ENERGY, raw)
+        ConvKind.Angle => conv_prefix_match_in(CONV_PFX_ANGLE, raw)
         ConvKind.Css => conv_prefix_match_in(CONV_PFX_CSS, raw)
         ConvKind.Money => conv_prefix_match_in(CONV_PFX_MONEY, raw)
         ConvKind.Crypto => Option<ConvUnit>.None
@@ -402,7 +410,7 @@ priv fn conv_counterpart(u: ConvUnit, value: f64, rates: RateTable, default_curr
         "kt" => conv_match("kmh")
         "rem" | "em" => conv_match("px")
         "px" => conv_match("rem")
-        _ => conv_data_counterpart(u.label, value)
+        _ => conv_extra_counterpart(u.label, value)
     }
 }
 
@@ -532,12 +540,14 @@ priv fn conv_money_precise(v: f64) -> str {
     if sub == "0" { fmt_sci(v, 3) } else { sub }
 }
 
-/// Whether `query` at `lead` can start a conversion: a digit, sign, decimal point, `(`, or currency symbol.
+/// Whether `query` at `lead` can start a conversion: a digit, sign, decimal point, `(`, currency
+/// symbol, or angle constant (`pi`/`π`/`tau`/`τ`).
 @budget(max_heap_allocs: 0)
 priv fn conv_number_start(query: str, lead: u64) -> bool {
     let b = query.byte(lead)
     std.text.is_ascii_digit(b) || b == '-' || b == '+' || b == '.' || b == '('
         || conv_currency_symbol_at(query, lead) is .Some
+        || conv_const_start(query, lead)
 }
 
 /// A crypto coin count: 4 trimmed decimals at or above 100, 6 at or above 1, 8 below 1, falling

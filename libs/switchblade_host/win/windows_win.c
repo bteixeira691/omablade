@@ -30,6 +30,7 @@
 
 // libs/ui/win/shell_win.c (the Windows WindowHost): queues a HostEvent for the Blood event loop.
 extern uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
+extern void *ui_win_hwnd_for_host(uint64_t host);
 // libs/switchblade_host/win/panel_win.c: prevents the next panel hide from restoring the old window.
 extern void switchblade_win_suppress_focus_restore(void);
 HWND switchblade_win_previous_window(void);
@@ -48,9 +49,10 @@ HWND switchblade_win_previous_window(void);
 // Last-wins TSV slot (non-destructive read, row-aligned + UTF-8-floored on read).
 // ---------------------------------------------------------------------------------------------
 
-static SRWLOCK g_wins_lock = SRWLOCK_INIT;
-static char    g_wins_buf[WINS_MAX_BYTES];
-static size_t  g_wins_len = 0u;
+static SRWLOCK     g_wins_lock = SRWLOCK_INIT;
+static char        g_wins_buf[WINS_MAX_BYTES];
+static size_t      g_wins_len = 0u;
+static WmScanState g_wins_scan;
 
 static size_t win_utf8_floor(const char *bytes, size_t len, size_t max_len) {
     if (max_len >= len) return len;
@@ -69,13 +71,25 @@ static size_t win_utf8_floor_rows(const char *bytes, size_t len, size_t max_len)
     return n;
 }
 
-static void win_slot_store(const char *payload, size_t len) {
-    if (!payload || len == 0u || len >= sizeof(g_wins_buf)) return;
+static int win_host_is_live(uint64_t host) {
+    if (host == 0u) return 0;
+    HWND hwnd = (HWND)ui_win_hwnd_for_host(host);
+    return (hwnd != NULL && IsWindow(hwnd)) ? 1 : 0;
+}
+
+static int win_slot_is_current(uint64_t seq) {
+    AcquireSRWLockShared(&g_wins_lock);
+    int cur = wm_scan_seq_is_current(g_wins_scan.seq, seq);
+    ReleaseSRWLockShared(&g_wins_lock);
+    return cur;
+}
+
+static int win_slot_finish(uint64_t seq, const char *payload, size_t len) {
     AcquireSRWLockExclusive(&g_wins_lock);
-    memcpy(g_wins_buf, payload, len);
-    g_wins_buf[len] = 0;
-    g_wins_len = len;
+    int notify = wm_scan_slot_finish(&g_wins_scan, seq, g_wins_buf, sizeof(g_wins_buf),
+                                     &g_wins_len, payload, len);
     ReleaseSRWLockExclusive(&g_wins_lock);
+    return notify;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -598,24 +612,38 @@ static size_t win_encode(const WinEntry *rows, size_t n, char *out, size_t out_c
 
 typedef struct {
     uint64_t host;
+    uint64_t seq;
     HWND     fg_hwnd;
     DWORD    fg_pid;
 } WinRequest;
 
-static void win_publish_snapshot(uint64_t host, HWND snap_fg, DWORD snap_fg_pid) {
+static void win_publish_snapshot_seq(uint64_t host, uint64_t seq, HWND snap_fg, DWORD snap_fg_pid) {
+    if (!win_slot_is_current(seq)) return;
     WinEntry *rows = (WinEntry *)calloc(WINS_MAX_ROWS, sizeof(WinEntry));
     char *out = (char *)malloc(WINS_MAX_BYTES);
+    size_t len = 0u;
     if (rows && out) {
         size_t n = win_enum_rows(rows, WINS_MAX_ROWS, snap_fg, snap_fg_pid);
-        size_t len = win_encode(rows, n, out, WINS_MAX_BYTES);
-        if (len > 0u) win_slot_store(out, len);
+        len = win_encode(rows, n, out, WINS_MAX_BYTES);
     }
+    int notify = win_slot_finish(seq, (rows && out) ? out : NULL, len);
     free(out);
     free(rows);
-    if (host != 0u) {
+    if (notify && host != 0u) {
         (void)blood_ui_post_event(host, (uint64_t)SWITCHBLADE_EV_MENU, 0u,
-                                  (int64_t)SWITCHBLADE_MENU_WINDOWS_READY, 0);
+                                  (int64_t)SWITCHBLADE_MENU_WINDOWS_READY,
+                                  (int64_t)wm_scan_seq_tag(seq));
     }
+}
+
+static void win_publish_snapshot(uint64_t host, HWND snap_fg, DWORD snap_fg_pid) {
+    if (!win_host_is_live(host)) return;
+    uint64_t fg_hwnd = (uint64_t)(uintptr_t)snap_fg;
+    uint32_t fg_pid = (uint32_t)snap_fg_pid;
+    AcquireSRWLockExclusive(&g_wins_lock);
+    uint64_t seq = wm_scan_begin_mutation(&g_wins_scan, &fg_hwnd, &fg_pid);
+    ReleaseSRWLockExclusive(&g_wins_lock);
+    win_publish_snapshot_seq(host, seq, (HWND)(uintptr_t)fg_hwnd, (DWORD)fg_pid);
 }
 
 static DWORD WINAPI win_enum_thread(LPVOID param) {
@@ -623,27 +651,40 @@ static DWORD WINAPI win_enum_thread(LPVOID param) {
     uint64_t host = req ? req->host : 0u;
     HWND fg_hwnd = req ? req->fg_hwnd : NULL;
     DWORD fg_pid = req ? req->fg_pid : 0u;
+    uint64_t seq = req ? req->seq : 0u;
     free(req);
-    win_publish_snapshot(host, fg_hwnd, fg_pid);
+    win_publish_snapshot_seq(host, seq, fg_hwnd, fg_pid);
     return 0u;
 }
 
 uint64_t switchblade_mac_windows_request(uint64_t host) {
+    if (!win_host_is_live(host)) return 0u;
     WinRequest *req = (WinRequest *)malloc(sizeof(WinRequest));
     if (!req) return 0u;
-    req->host = host;
     // Snapshot the foreground window synchronously on the UI thread before app_present shows and
     // activates the panel; GetForegroundWindow() can return NULL or our panel once the worker runs.
-    req->fg_hwnd = GetForegroundWindow();
-    req->fg_pid = 0u;
-    if (req->fg_hwnd) (void)GetWindowThreadProcessId(req->fg_hwnd, &req->fg_pid);
+    HWND fg_hwnd = GetForegroundWindow();
+    DWORD fg_pid = 0u;
+    if (fg_hwnd) (void)GetWindowThreadProcessId(fg_hwnd, &fg_pid);
+    req->host = host;
+    req->fg_hwnd = fg_hwnd;
+    req->fg_pid = fg_pid;
+    // Hold g_wins_lock across CreateThread so a failed spawn never invalidates the prior sequence,
+    // and the worker's initial win_slot_is_current waits until the tentative sequence is published.
+    AcquireSRWLockExclusive(&g_wins_lock);
+    uint64_t seq = wm_scan_peek_next(&g_wins_scan);
+    req->seq = seq;
     HANDLE t = CreateThread(NULL, 0u, win_enum_thread, req, 0u, NULL);
+    if (t) {
+        wm_scan_commit_request(&g_wins_scan, seq, (uint64_t)(uintptr_t)fg_hwnd, (uint32_t)fg_pid);
+    }
+    ReleaseSRWLockExclusive(&g_wins_lock);
     if (!t) {
         free(req);
         return 0u;
     }
     CloseHandle(t);
-    return 1u;
+    return (uint64_t)wm_scan_seq_tag(seq);
 }
 
 uint64_t switchblade_mac_windows_read(uint64_t host, uint8_t *buf, uint64_t cap) {

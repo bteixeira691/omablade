@@ -72,7 +72,22 @@ test "Windows Hyperkey spells the stored keys as Right Ctrl and Right Alt and en
     assert HyperkeyKey.RightCmd.label_for(Platform.Windows) == "Right Ctrl"
     assert HyperkeyKey.RightOpt.label_for(Platform.Windows) == "Right Alt"
     assert HyperkeyKey.RightShift.label_for(Platform.Windows) == "Right Shift"
+    assert HyperkeyKey.LeftCtrl.label_for(Platform.Windows) == "Left Ctrl"
+    assert HyperkeyKey.LeftCmd.label_for(Platform.Windows) == "Left Ctrl"
+    assert HyperkeyKey.RightCtrl.label_for(Platform.Windows) == "Right Ctrl"
+    assert HyperkeyKey.LeftOpt.label_for(Platform.Windows) == "Left Alt"
+    assert HyperkeyKey.LeftShift.label_for(Platform.Windows) == "Left Shift"
+    assert HyperkeyKey.RightCtrl.canonical_for(Platform.Windows) == HyperkeyKey.RightCmd
+    assert HyperkeyKey.LeftCmd.canonical_for(Platform.Windows) == HyperkeyKey.LeftCtrl
+    assert hyperkey_key_count_for(Platform.Windows) == 7
+    let win_order = [HyperkeyKey.CapsLock, HyperkeyKey.LeftCtrl, HyperkeyKey.RightCmd, HyperkeyKey.LeftOpt, HyperkeyKey.RightOpt, HyperkeyKey.LeftShift, HyperkeyKey.RightShift]
+    for i: u64 in 0..win_order.len() {
+        assert hyperkey_key_at_for(i, Platform.Windows) == win_order[i]
+        assert win_order[i].step_for(true, Platform.Windows) == win_order[(i + 1) % win_order.len()]
+    }
     assert HyperkeyKey.CapsLock.ix() == 0 && HyperkeyKey.RightCmd.ix() == 1 && HyperkeyKey.RightOpt.ix() == 2 && HyperkeyKey.RightShift.ix() == 3
+    assert HyperkeyKey.LeftCtrl.ix() == 4 && HyperkeyKey.RightCtrl.ix() == 5 && HyperkeyKey.LeftCmd.ix() == 6 && HyperkeyKey.LeftOpt.ix() == 7 && HyperkeyKey.LeftShift.ix() == 8
+    assert hyperkey_host_bits(HyperkeyConfig { enabled: true, key: HyperkeyKey.LeftShift }) == 1 | (8 << 4)
     let on = HyperkeyConfig { enabled: true }
     assert on.summary_for(Platform.Windows) == "Caps Lock → Win+Ctrl+Alt"
     assert HyperkeyConfig { enabled: true, shift: true, key: HyperkeyKey.RightOpt }.summary_for(Platform.Windows) == "Right Alt → Win+Ctrl+Alt+Shift"
