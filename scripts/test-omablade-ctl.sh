@@ -2290,6 +2290,96 @@ test_opencode_cli() {
   echo "  ok"
 }
 
+# 18. Plugin bootstrap also installs safe Hyprland and Omarchy-menu integration without a manual command.
+test_bootstrap_integration() {
+  echo "== test 18: bootstrap auto-integrates Hyprland and Omarchy menu"
+  new_case test18
+  local h state hypr_sha menu_sha
+
+  new_home bootstrap-integrate
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+SUPER + SPACE                       → Omarchy menu
+SUPER CTRL + C                      → Capture menu
+SUPER CTRL + O                      → Toggle menu
+SUPER CTRL + H                      → Hardware menu
+SUPER CTRL + T                      → Theme menu
+SUPER SHIFT CTRL + SPACE            → Theme menu
+SUPER + ESCAPE                      → System menu
+SUPER CTRL + V                      → Clipboard manager
+SUPER CTRL + E                      → Emojis
+EOF
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-runtime"
+
+  ctl_ok "$h" --bootstrap
+  assert_contains "$h/.config/hypr/omablade.lua" \
+    'o.bind("ALT + SPACE", "Omablade",' "bootstrap bound Omablade"
+  assert_contains "$h/.config/hypr/omablade.lua" \
+    'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)",' "bootstrap rebound Capture"
+  assert_contains "$h/.config/hypr/hyprland.lua" 'require("hypr.omablade")' \
+    "bootstrap required hypr.omablade"
+  assert_eq 0 "$(grep -c 'SUPER + CTRL + ALT + SPACE' "$h/.config/hypr/omablade.lua" || true)" \
+    "bootstrap did not invent a menu chord"
+  state="$h/.local/state/omablade/integration.state"
+  assert_eq ok "$(receipt_field "$state" hyprland)" "hyprland integration status"
+  assert_eq ok "$(receipt_field "$state" menu)" "menu integration status"
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" \
+    '"trigger.omablade"' "bootstrap added Omarchy menu entry"
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" \
+    '// omablade: begin' "managed Omarchy menu marker"
+  "$REAL_NODE" - "$h/.config/omarchy/extensions/omarchy-menu.jsonc" <<'JS'
+const fs = require("fs");
+let s = fs.readFileSync(process.argv[2], "utf8");
+s = s.replace(/\/\/[^\n]*/g, "").replace(/,(\s*[}\]])/g, "$1");
+JSON.parse(s);
+JS
+
+  hypr_sha="$(sha256 "$h/.config/hypr/omablade.lua")"
+  menu_sha="$(sha256 "$h/.config/omarchy/extensions/omarchy-menu.jsonc")"
+  ctl_ok "$h" --bootstrap
+  assert_eq "$hypr_sha" "$(sha256 "$h/.config/hypr/omablade.lua")" \
+    "second bootstrap changed omablade.lua"
+  assert_eq "$menu_sha" "$(sha256 "$h/.config/omarchy/extensions/omarchy-menu.jsonc")" \
+    "second bootstrap changed Omarchy menu entry"
+
+  # A custom keybinding conflict leaves Hyprland untouched but still installs the menu entry.
+  new_home bootstrap-integrate-conflict
+  h=$CASE_HOME
+  mkdir -p "$h/.config/hypr" "$h/.config/omarchy/extensions"
+  : > "$h/.config/hypr/hyprland.lua"
+  cat > "$h/.config/omarchy/extensions/omarchy-menu.jsonc" <<'EOF'
+{
+  "trigger.personal": {"icon":"x","label":"Personal"}
+}
+EOF
+  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
+SUPER + SPACE                       → Omarchy menu
+SUPER CTRL + C                      → My terminal        exec alacritty
+SUPER CTRL + O                      → Toggle menu
+SUPER CTRL + H                      → Hardware menu
+SUPER CTRL + T                      → Theme menu
+SUPER SHIFT CTRL + SPACE            → Theme menu
+SUPER + ESCAPE                      → System menu
+SUPER CTRL + V                      → Clipboard manager
+SUPER CTRL + E                      → Emojis
+EOF
+  write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/integrate-conflict-runtime"
+  ctl_ok "$h" --bootstrap
+  [[ ! -e "$h/.config/hypr/omablade.lua" ]] || fail "conflict wrote omablade.lua during bootstrap"
+  assert_eq 0 "$(grep -c 'hypr.omablade' "$h/.config/hypr/hyprland.lua" || true)" \
+    "conflict added hypr require during bootstrap"
+  state="$h/.local/state/omablade/integration.state"
+  assert_eq conflict "$(receipt_field "$state" hyprland)" "hyprland conflict status"
+  assert_eq ok "$(receipt_field "$state" menu)" "menu still integrated on hypr conflict"
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" \
+    '"trigger.personal"' "existing Omarchy menu entry preserved"
+  assert_contains "$h/.config/omarchy/extensions/omarchy-menu.jsonc" \
+    '"trigger.omablade"' "Omablade entry added alongside existing entry"
+  echo "  ok"
+}
+
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -2308,6 +2398,7 @@ test_setup_hyprland
 test_bootstrap
 test_bootstrap_lock
 test_bootstrap_safety
+test_bootstrap_integration
 test_opencode_cli
 
 echo "All omablade-ctl ownership tests passed."
