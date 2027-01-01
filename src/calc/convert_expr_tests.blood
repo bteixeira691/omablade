@@ -210,6 +210,9 @@ test "incompatible, ambiguous, and malformed expression conversions are rejected
     ] {
         assert eval_convert_with(bad, t, DEFAULT_CURRENCY) is .None
     }
+    // Four-digit slash divisions (01..12) are arithmetic, not YYYY/MM dates (#2200).
+    assert_conv_eq("5000/12 km to m", "5000 / 12 km to m", t)
+    assert conv_expr_ans("1200/12 km to m").title == "100000 m"
     // Plain calculator stays silent on expression conversions.
     for q in ["(2 + 3) kg to lb", "100 USD + 10% to EUR", "3 km + 200 m to m", "1h 30m to min"] {
         assert eval_calc(q) is .None

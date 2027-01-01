@@ -28,7 +28,7 @@ priv fn app_plugin_toast(mut st: LauncherState, host: HostHandle, message: str, 
     if st.visible {
         app_set_toast(mut st, text, now_ns)
     } else {
-        Notify.hud_toast(host, text, PLUGIN_HUD_TOAST_MS)
+        app_post_hud_toast(mut st, host, text, PLUGIN_HUD_TOAST_MS)
     }
 }
 

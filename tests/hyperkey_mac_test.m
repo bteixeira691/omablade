@@ -166,6 +166,25 @@ static uint64_t now = 10 * NSEC_PER_SEC;
 #define IONotificationPortSetDispatchQueue(port, q) fakePortSetQueue(port, q)
 #define IONotificationPortDestroy(port) fakePortDestroy(port)
 #define IOServiceAddMatchingNotification(p, t, m, cb, rc, it) fakeAddMatching(p, t, m, cb, rc, it)
+static bool fakeCapsLockOn = false;
+static int capsLockGets = 0, capsLockSets = 0;
+static io_service_t fakeGetMatchingService(mach_port_t p, CFDictionaryRef m) {
+    (void)p; if (m) CFRelease(m); liveObjects++; return nextFakeObj++;
+}
+static kern_return_t fakeServiceOpen(io_service_t s, task_port_t t, uint32_t ty, io_connect_t *c) {
+    (void)s; (void)t; (void)ty; *c = 0x77; return KERN_SUCCESS;
+}
+static kern_return_t fakeGetModLock(io_connect_t c, int sel, bool *state) {
+    assert(c == 0x77 && sel == kIOHIDCapsLockState); capsLockGets++; *state = fakeCapsLockOn; return KERN_SUCCESS;
+}
+static kern_return_t fakeSetModLock(io_connect_t c, int sel, bool state) {
+    assert(c == 0x77 && sel == kIOHIDCapsLockState); capsLockSets++; fakeCapsLockOn = state; return KERN_SUCCESS;
+}
+#define IOServiceGetMatchingService(p, m) fakeGetMatchingService(p, m)
+#define IOServiceOpen(s, t, ty, c) fakeServiceOpen(s, t, ty, c)
+#define IOServiceClose(c) ((void)(c), KERN_SUCCESS)
+#define IOHIDGetModifierLockState(c, sel, st) fakeGetModLock(c, sel, st)
+#define IOHIDSetModifierLockState(c, sel, st) fakeSetModLock(c, sel, st)
 #define IOIteratorNext(it) fakeIterNext(it)
 #define IOObjectRelease(obj) fakeObjectRelease(obj)
 #define HK_WATCH_RETRY_NS (20ULL * NSEC_PER_MSEC)
@@ -776,6 +795,28 @@ int main(void) {
         drain();
         assert(pollStatus(1) == SWITCHBLADE_HYPERKEY_READY);
         assert(finish(1, apply, restore) == SWITCHBLADE_HYPERKEY_ACTIVE && armed);
+        assert(finish(0, nil, nil) == 0 && [current isEqual:hk_decode(restore)] && !marked());
+        // Latched Caps Lock (e.g. pressed during boot before remap) is cleared when arming Caps Lock
+        // without Quick Press: Caps Lock, preserved when Quick Press is Caps Lock or on other keys,
+        // and not polled on routine health checks.
+        fakeCapsLockOn = true; capsLockGets = capsLockSets = 0;
+        assert(finish(SWITCHBLADE_HYPERKEY_ON | SWITCHBLADE_HYPERKEY_QUICK_CAPS, apply, restore) == SWITCHBLADE_HYPERKEY_ACTIVE);
+        assert(fakeCapsLockOn && capsLockGets == 0 && capsLockSets == 0);
+        assert(finish(SWITCHBLADE_HYPERKEY_ON | SWITCHBLADE_HYPERKEY_QUICK_ESCAPE, nil, nil) == SWITCHBLADE_HYPERKEY_ACTIVE);
+        assert(!fakeCapsLockOn && capsLockGets == 1 && capsLockSets == 1);
+        g_hk_next_check = 0; (void)pollStatus(SWITCHBLADE_HYPERKEY_ON | SWITCHBLADE_HYPERKEY_QUICK_ESCAPE); drain();
+        assert(capsLockGets == 1 && capsLockSets == 1);
+        assert(finish(0, nil, nil) == 0);
+        NSString *rightOnly = @"{\"UserKeyMapping\":[{\"HIDKeyboardModifierMappingSrc\":0x700000039,\"HIDKeyboardModifierMappingDst\":0x700000029},{\"HIDKeyboardModifierMappingSrc\":0x7000000E7,\"HIDKeyboardModifierMappingDst\":0x70000006D}]}";
+        fakeCapsLockOn = true; capsLockGets = capsLockSets = 0;
+        assert(finish(SWITCHBLADE_HYPERKEY_ON | (1uLL << 4), rightOnly, restore) == SWITCHBLADE_HYPERKEY_ACTIVE);
+        assert(fakeCapsLockOn && capsLockGets == 0 && capsLockSets == 0);
+        assert(finish(0, nil, nil) == 0);
+        fakeCapsLockOn = true; capsLockGets = capsLockSets = 0;
+        assert(finish(SWITCHBLADE_HYPERKEY_ON, apply, restore) == SWITCHBLADE_HYPERKEY_ACTIVE);
+        assert(!fakeCapsLockOn && capsLockSets == 1);
+        switchblade_hyperkey_toggle_caps_lock(); drain();
+        assert(fakeCapsLockOn && capsLockSets == 2);
         assert(finish(0, nil, nil) == 0 && [current isEqual:hk_decode(restore)] && !marked());
         assert(!g_hk_watch_active && portsCreated == portsDestroyed && liveObjects == 0);
         assert([NSFileManager.defaultManager removeItemAtPath:dir error:nil]);

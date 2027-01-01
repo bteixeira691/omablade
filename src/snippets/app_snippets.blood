@@ -139,7 +139,7 @@ priv fn app_poll_snippet_candidate(mut st: LauncherState, host: HostHandle) need
             let trimmed = snippet_uses_clipboard(payload) && st.catalog.snippet_clip_truncated
             let msg = snippet_auto_expand_toast(st.platform, applied, exp.text.len(), trimmed)
             if msg.len() > 0 {
-                Notify.hud_toast(host, msg, SNIPPET_HUD_TOAST_MS)
+                app_post_hud_toast(mut st, host, msg, SNIPPET_HUD_TOAST_MS)
             }
         }
     }
@@ -260,7 +260,7 @@ priv fn app_paste_back_snippet(mut st: LauncherState, host: HostHandle, exp: Sni
     } else if host_ax_paste_back_cursor(host, exp.text, exp.cursor_back) {
         app_hide(mut st, host)
         if clip_truncated {
-            Notify.hud_toast(host, snippet_clip_toast("Pasted $label", true), SNIPPET_HUD_TOAST_MS)
+            app_post_hud_toast(mut st, host, snippet_clip_toast("Pasted $label", true), SNIPPET_HUD_TOAST_MS)
         }
     } else {
         app_copy_to_clipboard(mut st, host, exp.text, snippet_clip_toast("Copied $label", clip_truncated), now_ns)

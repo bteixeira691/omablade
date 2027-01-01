@@ -188,7 +188,7 @@ priv fn app_paste_dispatched(mut st: LauncherState, host: HostHandle, receipt: i
         let msg = if !partial { "Paste interrupted · Queue kept" }
             else if unchanged { "Partial paste · Check the text before retrying · Queue kept" }
             else { "Partial paste · Check the text before retrying" }
-        if !st.visible { host_ai_toast(host, msg, if partial { 3500 } else { 2000 }) }
+        if !st.visible { app_post_hud_toast(mut st, host, msg, if partial { 3500 } else { 2000 }) }
         host_announce(host, msg)
         return app_set_toast(mut st, msg, now_ns)
     }

@@ -478,7 +478,7 @@ static inline void sb_win_bid_extract_args_w(const wchar_t *after_first_bar, wch
     out[end] = 0;
 }
 
-#define SB_WIN_CAT_CACHE_MAGIC      "#SB_WIN_CAT_V4\t"
+#define SB_WIN_CAT_CACHE_MAGIC      "#SB_WIN_CAT_V5\t"
 #define SB_WIN_CAT_GUARD_PREFIX     "#T\t"
 #define SB_WIN_CAT_GUARD_PREFIX_LEN 3u
 #define SB_WIN_CAT_GUARD_MAX        16384u
@@ -629,4 +629,168 @@ static inline bool sb_win_cat_validate_guards(
     }
     *out_rows_offset = pos;
     return true;
+}
+
+static inline bool sb_win_apps_is_sep_w(wchar_t c) {
+    return c == L'\\' || c == L'/';
+}
+
+static inline bool sb_win_apps_span_eq_ascii_ci_w(const wchar_t *s, size_t n, const char *lit) {
+    if (!s || !lit) return false;
+    for (size_t i = 0u; i < n; i++) {
+        uint8_t a = (uint8_t)lit[i];
+        if (a == 0u || (uint32_t)s[i] > 0x7Fu) return false;
+        if (sb_win_apps_ascii_lower_u8((uint8_t)s[i]) != sb_win_apps_ascii_lower_u8(a)) return false;
+    }
+    return lit[n] == '\0';
+}
+
+static inline bool sb_win_apps_span_starts_ascii_ci_w(const wchar_t *s, size_t n, const char *pre) {
+    if (!s || !pre) return false;
+    size_t i = 0u;
+    while (pre[i] != '\0') {
+        if (i >= n || (uint32_t)s[i] > 0x7Fu) return false;
+        if (sb_win_apps_ascii_lower_u8((uint8_t)s[i]) !=
+            sb_win_apps_ascii_lower_u8((uint8_t)pre[i])) {
+            return false;
+        }
+        i++;
+    }
+    return true;
+}
+
+// True when `target` (already stripped of any `\\?\` prefix, with no `.` or `..` segments)
+// resides strictly inside a Windows system binary or installer subdirectory of `windir`.
+static inline bool sb_win_desktop_lnk_under_sysdir_w(
+    const wchar_t *target, size_t target_len, const wchar_t *windir
+) {
+    if (!target || !windir || !windir[0]) return false;
+    size_t wlen = wcslen(windir);
+    size_t wi = 0u;
+    if (wlen >= 4u && windir[0] == L'\\' && windir[1] == L'\\' &&
+        (windir[2] == L'?' || windir[2] == L'.') && windir[3] == L'\\') {
+        wi = 4u;
+    }
+    while (wlen > wi && sb_win_apps_is_sep_w(windir[wlen - 1u])) wlen--;
+    if (wlen <= wi) return false;
+
+    size_t ti = 0u;
+    while (wi < wlen) {
+        if (ti >= target_len) return false;
+        bool ws = sb_win_apps_is_sep_w(windir[wi]);
+        bool ts = sb_win_apps_is_sep_w(target[ti]);
+        if (ws != ts) return false;
+        if (ws) {
+            while (wi < wlen && sb_win_apps_is_sep_w(windir[wi])) wi++;
+            while (ti < target_len && sb_win_apps_is_sep_w(target[ti])) ti++;
+        } else {
+            if (sb_win_apps_lower_w(windir[wi]) != sb_win_apps_lower_w(target[ti])) return false;
+            wi++;
+            ti++;
+        }
+    }
+    if (ti >= target_len || !sb_win_apps_is_sep_w(target[ti])) return false;
+    while (ti < target_len && sb_win_apps_is_sep_w(target[ti])) ti++;
+
+    size_t seg_start = ti;
+    while (ti < target_len && !sb_win_apps_is_sep_w(target[ti])) ti++;
+    if (ti >= target_len || ti == seg_start) return false; // must have a child below the subdir
+    size_t seg_len = ti - seg_start;
+
+    static const char *const kSysDirs[] = {
+        "system32", "syswow64", "sysarm32", "sysnative", "winsxs", "installer",
+    };
+    for (size_t i = 0u; i < sizeof(kSysDirs) / sizeof(kSysDirs[0]); i++) {
+        if (sb_win_apps_span_eq_ascii_ci_w(target + seg_start, seg_len, kSysDirs[i])) return true;
+    }
+    return false;
+}
+
+// True when a `.exe` basename is a shell, script host, system/host utility, or installer/uninstaller
+// that should not be indexed from a Desktop `.lnk`. Keeps `wt.exe`, PWA proxies, and Squirrel's
+// `update.exe` (validated separately for `--processStart`) eligible.
+static inline bool sb_win_desktop_lnk_is_blocked_exe_w(const wchar_t *base, size_t base_len) {
+    if (!base || base_len == 0u) return true;
+    if (sb_win_apps_span_starts_ascii_ci_w(base, base_len, "uninstall")) return true;
+    if (base_len > 5u && sb_win_apps_span_starts_ascii_ci_w(base, base_len, "unins") &&
+        sb_win_apps_is_digit_w(base[5])) {
+        return true;
+    }
+    static const char *const kBlocked[] = {
+        // Shells and script hosts.
+        "cmd.exe", "powershell.exe", "powershell_ise.exe", "pwsh.exe",
+        "conhost.exe", "openconsole.exe", "wscript.exe", "cscript.exe", "mshta.exe",
+        "wsl.exe", "wslg.exe", "bash.exe", "sh.exe",
+        "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "node.exe", "bun.exe",
+        "autohotkey.exe", "autohotkey64.exe", "autohotkey32.exe",
+        // Built-in Windows system, admin, and host binaries.
+        "rundll32.exe", "regsvr32.exe", "msiexec.exe", "explorer.exe",
+        "control.exe", "mmc.exe", "svchost.exe", "taskmgr.exe",
+        "regedit.exe", "reg.exe", "hh.exe", "certutil.exe",
+        "bitsadmin.exe", "schtasks.exe", "shutdown.exe", "dllhost.exe",
+        "wmic.exe", "forfiles.exe", "pcalua.exe", "helpctr.exe", "iexplore.exe",
+        // Installers, uninstallers, and standalone updaters.
+        "uninst.exe", "unwise.exe", "setup.exe", "install.exe", "updater.exe",
+    };
+    for (size_t i = 0u; i < sizeof(kBlocked) / sizeof(kBlocked[0]); i++) {
+        if (sb_win_apps_span_eq_ascii_ci_w(base, base_len, kBlocked[i])) return true;
+    }
+    return false;
+}
+
+// Pure path-level filter for Desktop / Public Desktop `.lnk` targets. Accepts only local
+// drive-rooted `.exe` paths (`X:\...`, `X:/...`, `\\?\X:\...`) without device-namespace prefixes,
+// alternate data streams, or `.`/`..` segments, excluding Windows system subdirectories and
+// blocked shell/host/uninstaller binaries. Callers must still verify the drive is not DRIVE_REMOTE
+// and that the target exists on disk as a non-directory file.
+static inline bool sb_win_desktop_lnk_target_allowed_w(
+    const wchar_t *target, const wchar_t *windir
+) {
+    if (sb_win_cat_guard_drive_index_w(target) < 0) return false;
+    size_t len = wcslen(target);
+    size_t off = 0u;
+    if (len >= 4u && target[0] == L'\\' && target[1] == L'\\' && target[3] == L'\\') {
+        if (target[2] != L'?') return false; // reject `\\.\` device namespace
+        off = 4u;
+    }
+    const wchar_t *body = target + off;
+    size_t blen = len - off;
+    if (blen < 3u) return false;
+
+    size_t base_start = 3u;
+    size_t seg_start = 3u;
+    for (size_t i = 3u; i <= blen; i++) {
+        bool at_end = (i == blen);
+        if (!at_end && body[i] == L':') return false; // reject alternate data streams
+        if (at_end || sb_win_apps_is_sep_w(body[i])) {
+            size_t slen = i - seg_start;
+            if ((slen == 1u && body[seg_start] == L'.') ||
+                (slen == 2u && body[seg_start] == L'.' && body[seg_start + 1u] == L'.')) {
+                return false;
+            }
+            if (!at_end) {
+                seg_start = i + 1u;
+                base_start = i + 1u;
+            }
+        }
+    }
+
+    size_t base_len = blen - base_start;
+    const wchar_t *base = body + base_start;
+    if (base_len <= 4u) return false;
+    if (!sb_win_apps_span_eq_ascii_ci_w(base + (base_len - 4u), 4u, ".exe")) return false;
+    if (sb_win_desktop_lnk_under_sysdir_w(body, blen, windir)) return false;
+    if (sb_win_desktop_lnk_is_blocked_exe_w(base, base_len)) return false;
+    return true;
+}
+
+// True when a Desktop `.lnk` duplicates an already-indexed app (Start Menu, packaged app, system
+// tool, or earlier user-Desktop shortcut). A shortcut with its own non-empty arguments and a
+// distinct title and dedup key (such as a second browser profile) is kept.
+static inline bool sb_win_desktop_lnk_is_duplicate(
+    bool bid_seen, bool title_seen, bool target_seen,
+    bool squirrel_target_seen, bool has_args
+) {
+    if (bid_seen || title_seen || squirrel_target_seen) return true;
+    return !has_args && target_seen;
 }
