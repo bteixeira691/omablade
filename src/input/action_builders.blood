@@ -439,6 +439,15 @@ priv fn build_command_actions(run_label: str) -> Vec<RowAction> {
     [act_make(RowActionKind.RunCommand, "Run Command", "play.fill", "↵")]
 }
 
+/// A Root `> command` row runs inline on Enter, or opens a terminal window with history on Ctrl+K.
+priv fn build_terminal_row_actions(run_label: str) -> Vec<RowAction> {
+    let label = if run_label.len() > 0 { run_label.clone() } else { "Run".clone() }
+    [
+        act_make_kw(RowActionKind.RunCommand, ActionSpec { title: label, symbol: "play.fill", shortcut: "↵", keywords: "run command inline terminal" }),
+        act_make_kw(RowActionKind.OpenInTerminal, ActionSpec { title: "Open in Terminal", symbol: "terminal", shortcut: "⌘T", keywords: "external terminal window migrate session history" }),
+    ]
+}
+
 /// Contextual Cmd+K actions for Camera Mirror: scanned QR/barcode actions, Copy/Save photo, Mirror toggle, and cameras.
 priv fn build_camera_actions(cam: CameraState) -> Vec<RowAction> {
     let out: Vec<RowAction> = []

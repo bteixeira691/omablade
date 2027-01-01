@@ -226,7 +226,9 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 app_hide(mut st, host)
             }
         }
-        RowActionKind.OpenInTerminal => if rkind is DisplayRowKind.RecentProject {
+        RowActionKind.OpenInTerminal => if rkind is DisplayRowKind.Command && st.rows[row_idx].uri_key == TERM_ROW_URI_KEY {
+            app_terminal_open_external(mut st, mut vs, host, st.rows[row_idx].subtitle.clone(), now_ns)
+        } else if rkind is DisplayRowKind.RecentProject {
             app_open_project_in_terminal(mut st, host, row_idx, now_ns)
         } else if rkind is DisplayRowKind.Entry && st.rows[row_idx].entry_id.raw.to_u64() < st.idx.entries.len() {
             let path = idx_path(st.idx, st.rows[row_idx].entry_id.raw.to_u64())
@@ -398,7 +400,9 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
                 app_paste_back_text(mut st, host, rcopy, lbl, false, now_ns)
             }
         }
-        RowActionKind.RunCommand => if rkind is DisplayRowKind.Command && st.rows[row_idx].ask_prompt.len() > 0 {
+        RowActionKind.RunCommand => if rkind is DisplayRowKind.Command && st.rows[row_idx].uri_key == TERM_ROW_URI_KEY {
+            app_terminal_open(mut st, mut vs, host, st.rows[row_idx].subtitle.clone(), now_ns)
+        } else if rkind is DisplayRowKind.Command && st.rows[row_idx].ask_prompt.len() > 0 {
             if !st.overrides.opencode_enabled {
                 app_set_toast(mut st, OC_DISABLED_TOAST, now_ns)
             } else {

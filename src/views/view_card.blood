@@ -248,7 +248,7 @@ priv fn view_emit_terminal_card(mut vs: LauncherViewState, r: ui.Rect, t: Termin
             view_ink_text(mut vs, ui.Rect { x: inner.x, y, w: inner.w, h: line_h }, clip, view_fit_text(line, inner.w, TYPE_UI, 4), TYPE_UI, 4, 0 | RUN_OV, Ink.Text, State.Rest)
         }
     }
-    view_emit_card_hints(mut vs, r.bottom() - 30.0, ["↵", "Ctrl+C", "⎋"], ["Send", "Interrupt", "Close"], clip)
+    view_emit_card_hints(mut vs, r.bottom() - 30.0, ["↵", "Ctrl+C", "Ctrl+K", "⎋"], ["Send", "Interrupt", "Open Terminal", "Close"], clip)
 }
 
 /// The card `card` names over everything else in the frame.

@@ -165,23 +165,75 @@ test "terminal card polls output incrementally, reads exit status and discards o
     }
 }
 
+test "terminal row actions run inline and open an external terminal" {
+    let acts = build_terminal_row_actions("Run")
+    assert acts.len() == 2
+    assert acts[0].kind is RowActionKind.RunCommand && acts[0].title == "Run"
+    assert acts[1].kind is RowActionKind.OpenInTerminal && acts[1].title == "Open in Terminal"
+}
+
+test "root Open in Terminal and RunCommand actions drive the terminal flow" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            st.query = "> ls".clone()
+            app_terminal_apply_query(mut st)
+            assert st.rows.len() == 1 && st.rows[0].uri_key == TERM_ROW_URI_KEY
+
+            app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.OpenInTerminal, 100)
+            assert !st.visible && st.query == "" && !(st.overlay.card is PanelCard.Terminal)
+
+            st.visible = true
+            st.query = "> ls".clone()
+            app_terminal_apply_query(mut st)
+            app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.RunCommand, 110)
+            assert st.overlay.card is PanelCard.Terminal && st.term.command == "ls"
+            assert st.term.started && st.term.running
+        }
+    }
+}
+
+test "Ctrl+K migrates an inline terminal card to an external terminal" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let host = HostHandle { raw: 0 }
+            let vs = LauncherViewState.new()
+            let st = test_launcher(ViewMode.Root, false)
+            st.platform = Platform.Linux
+            app_terminal_open(mut st, mut vs, host, "htop", 100)
+            assert st.overlay.card is PanelCard.Terminal
+
+            app_handle_card_key(mut st, mut vs, host, 'k', 0, MOD_CMD, 110)
+            assert st.overlay.card is PanelCard.None && st.term.command == ""
+            assert st.query == "" && !st.visible
+        }
+    }
+}
+
 test "terminal key encoding covers control keys, arrows and navigation" {
-    assert terminal_key_sequence(KEY_RETURN, 0) == "\r"
-    assert terminal_key_sequence(KEY_BACKSPACE, 0) == "\x7f"
-    assert terminal_key_sequence(KEY_TAB, 0) == "\t"
-    assert terminal_key_sequence(KEY_TAB, MOD_SHIFT) == "\x1b[Z"
-    assert terminal_key_sequence(KEY_UP, 0) == "\x1b[A"
-    assert terminal_key_sequence(KEY_DOWN, 0) == "\x1b[B"
-    assert terminal_key_sequence(KEY_RIGHT, 0) == "\x1b[C"
-    assert terminal_key_sequence(KEY_LEFT, 0) == "\x1b[D"
-    assert terminal_key_sequence(KEY_HOME, 0) == "\x1b[H"
-    assert terminal_key_sequence(KEY_END, 0) == "\x1b[F"
-    assert terminal_key_sequence(KEY_PAGEUP, 0) == "\x1b[5~"
-    assert terminal_key_sequence(KEY_PAGEDOWN, 0) == "\x1b[6~"
-    assert terminal_key_sequence(KEY_DELETE, 0) == "\x1b[3~"
-    assert terminal_key_sequence('c', MOD_CTRL) == "\x03"
-    assert terminal_key_sequence('d', MOD_CTRL) == "\x04"
-    assert terminal_key_sequence('l', MOD_CTRL) == "\x0c"
-    assert terminal_key_sequence('z', MOD_CTRL) == "\x1a"
-    assert terminal_key_sequence(' ', 0) == " "
+    assert terminal_key_sequence(KEY_RETURN, 0, Platform.Linux) == "\r"
+    assert terminal_key_sequence(KEY_BACKSPACE, 0, Platform.Linux) == "\x7f"
+    assert terminal_key_sequence(KEY_TAB, 0, Platform.Linux) == "\t"
+    assert terminal_key_sequence(KEY_TAB, MOD_SHIFT, Platform.Linux) == "\x1b[Z"
+    assert terminal_key_sequence(KEY_UP, 0, Platform.Linux) == "\x1b[A"
+    assert terminal_key_sequence(KEY_DOWN, 0, Platform.Linux) == "\x1b[B"
+    assert terminal_key_sequence(KEY_RIGHT, 0, Platform.Linux) == "\x1b[C"
+    assert terminal_key_sequence(KEY_LEFT, 0, Platform.Linux) == "\x1b[D"
+    assert terminal_key_sequence(KEY_HOME, 0, Platform.Linux) == "\x1b[H"
+    assert terminal_key_sequence(KEY_END, 0, Platform.Linux) == "\x1b[F"
+    assert terminal_key_sequence(KEY_PAGEUP, 0, Platform.Linux) == "\x1b[5~"
+    assert terminal_key_sequence(KEY_PAGEDOWN, 0, Platform.Linux) == "\x1b[6~"
+    assert terminal_key_sequence(KEY_DELETE, 0, Platform.Linux) == "\x1b[3~"
+    // Physical Ctrl arrives as cmd on Linux; Control is the ctrl bit on macOS.
+    assert terminal_key_sequence('c', MOD_CMD, Platform.Linux) == "\x03"
+    assert terminal_key_sequence('d', MOD_CMD, Platform.Linux) == "\x04"
+    assert terminal_key_sequence('l', MOD_CMD, Platform.Linux) == "\x0c"
+    assert terminal_key_sequence('z', MOD_CMD, Platform.Linux) == "\x1a"
+    assert terminal_key_sequence('c', MOD_CTRL, Platform.Linux) == ""
+    assert terminal_key_sequence('c', MOD_CTRL, Platform.MacOS) == "\x03"
+    assert terminal_key_sequence('c', MOD_CMD, Platform.MacOS) == ""
+    assert terminal_key_sequence(' ', 0, Platform.Linux) == " "
 }
