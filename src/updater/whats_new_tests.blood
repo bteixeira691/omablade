@@ -107,8 +107,8 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
 
     // Embedded release notes are Omablade's own, sorted newest-first, and keep literal dollar signs.
     let real = embedded_changelog_entries()
-    assert real.len() == 3
-    assert real[0].version == "0.1.2" && real[1].version == "0.1.1" && real[2].version == "0.1.0"
+    assert real.len() == 4
+    assert real[0].version == "0.1.3" && real[1].version == "0.1.2" && real[2].version == "0.1.1" && real[3].version == "0.1.0"
     assert whats_new_semver_cmp(real[0].version, real[1].version) == .Some(1)
     let dollar_b: u8 = '$'
     let dollar = std.text.from_scalar(dollar_b.to_u32())
@@ -116,11 +116,13 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
     for e in real {
         assert release_is_valid_semver(e.version) && e.body.len() > 0
     }
-    assert std.text.contains(real[0].body, "Switchblade through v0.1.29")
-    assert std.text.contains(real[0].body, "In-launcher file preview")
-    assert std.text.contains(real[1].body, "Send Feedback targets Omablade")
-    assert std.text.contains(real[1].body, want_state)
-    assert !std.text.contains(real[1].body, "Signed Windows builds")
+    assert std.text.contains(real[0].body, "Switchblade sync through v0.1.39")
+    assert std.text.contains(real[0].body, "Automatic Omarchy integration")
+    assert std.text.contains(real[1].body, "Switchblade through v0.1.29")
+    assert std.text.contains(real[1].body, "In-launcher file preview")
+    assert std.text.contains(real[2].body, "Send Feedback targets Omablade")
+    assert std.text.contains(real[2].body, want_state)
+    assert !std.text.contains(real[2].body, "Signed Windows builds")
 }
 
 test "whats_new release links point at Omablade releases" {
