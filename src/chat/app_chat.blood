@@ -88,6 +88,7 @@ pub enum RootTabTarget {
     QuicklinkSubmit,
     QuicklinkExit,
     QuicklinkEnterArg { id: u64 },
+    BrowserEnterArg,
     BrowserSearchSubmit,
     ScriptSubmit,
     ScriptExit,
@@ -118,6 +119,7 @@ pub struct RootTabOptions {
     pub has_active_ext: bool = false
     pub has_rows: bool = false
     pub keyword_ql_id: Option<u64> = Option<u64>.None
+    pub browser_keyword: bool = false
     pub sel_ql_takes_arg: bool = false
     pub sel_ql_id: u64 = 0
     pub sel_browser_search: bool = false
@@ -163,6 +165,8 @@ priv fn chat_root_tab_target(query: str, options: RootTabOptions) -> RootTabTarg
         if trimmed_len > 0 && options.has_rows { RootTabTarget.ExtSubmit } else { RootTabTarget.ExtExit }
     } else if options.keyword_ql_id is .Some(id) {
         RootTabTarget.QuicklinkEnterArg { id }
+    } else if options.browser_keyword {
+        RootTabTarget.BrowserEnterArg
     } else if dict_tab is .Some(tab) {
         RootTabTarget.DictionaryEnter { tab }
     } else if options.sel_is_inspectable {
@@ -208,6 +212,7 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
     let in_files_scope: bool = st.scope is SearchScope.Files
     let is_path_query: bool = !in_files_scope && is_explicit_path_query(st.query)
     let sel_has_path_completion: bool = (in_files_scope || is_path_query) && (app_root_path_completion(st) is .Some)
+    let browser_keyword: bool = !in_files_scope && !is_path_query && (match_browser_keyword(st.catalog.cat, st.query) is .Some)
     let kw_id: Option<u64> = if in_files_scope {
         Option<u64>.None
     } else {
@@ -243,6 +248,7 @@ priv fn app_root_tab_target(st: LauncherState) -> RootTabTarget {
             has_active_create_event: root_has_staged_create_event(st),
             has_rows: st.rows.len() > 0,
             keyword_ql_id: kw_id,
+            browser_keyword,
             sel_ql_takes_arg: sel_takes,
             sel_ql_id,
             sel_browser_search,

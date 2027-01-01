@@ -43,6 +43,11 @@ priv fn app_handle_tab(mut st: LauncherState, mut vs: LauncherViewState, host: H
                 let ql = quicklink_at(st.catalog.quicklinks, QuicklinkId { raw: id.to_u32() })
                 app_stage_or_prompt_quicklink(mut st, mut vs, host, ql)
             }
+            RootTabTarget.BrowserEnterArg => {
+                if browser_keyword_quicklink(st.catalog.cat, st.query, st.catalog.quicklinks.clone(), st.overrides.browser_search_url.clone()) is .Some(ql) {
+                    app_stage_or_prompt_quicklink(mut st, mut vs, host, ql)
+                }
+            }
             RootTabTarget.ScriptSubmit => app_exec_root_action(mut st, mut vs, host, 0, RowActionKind.RunScript, now_ns)
             RootTabTarget.ScriptEnterArg { id } => {
                 if id < st.catalog.scripts.items.len() {
