@@ -213,8 +213,46 @@ priv fn view_emit_file_preview_card(mut vs: LauncherViewState, r: ui.Rect, p: Fi
     view_emit_card_hints(mut vs, r.bottom() - 30.0, ["↵", "↑↓", "⎋"], ["Open", "Scroll", "Back"], clip)
 }
 
+/// Inline terminal card: command header, monospaced screen grid and footer hints.
+priv fn view_emit_terminal_card(mut vs: LauncherViewState, r: ui.Rect, t: TerminalState, clip: ui.Rect) needs { TextMeasure } {
+    view_emit_card_frame(mut vs, r, clip)
+    view_emit_icon(mut vs, ui.Rect { x: r.x + 18.0, y: r.y + 16.0, w: 26.0, h: 26.0 }, clip, "terminal", ICON_SF_SYMBOL | RUN_OV, 1, 18.0, IconTint.Role { ink: Ink.Title, state: State.Rest })
+    let status = if t.error.len() > 0 {
+        "error"
+    } else if t.running {
+        "running"
+    } else if t.exit_note.len() > 0 {
+        "exit ${t.exit_note}"
+    } else {
+        "exited"
+    }
+    let meta = view_fit_text(status, r.w - 136.0, TYPE_MICRO, 1)
+    let meta_w = view_text_w(meta, TYPE_MICRO, 1)
+    let title_w = std.num.max(r.w - 96.0 - meta_w, 60.0)
+    view_ink_text(mut vs, ui.Rect { x: r.x + 52.0, y: r.y + 13.0, w: title_w, h: 22.0 }, clip, "Terminal", TYPE_HEADLINE, 2, 0 | RUN_OV, Ink.Title, State.Rest)
+    view_ink_text(mut vs, ui.Rect { x: r.right() - 18.0 - meta_w - 4.0, y: r.y + 18.0, w: meta_w + 4.0, h: 18.0 }, clip, meta, TYPE_MICRO, 1, 0 | RUN_OV, Ink.Faint, State.Rest)
+    let subtitle = if t.command.len() > 0 { "$ ${t.command}" } else { "Interactive terminal" }
+    view_ink_text(mut vs, ui.Rect { x: r.x + 52.0, y: r.y + 38.0, w: r.w - 70.0, h: 18.0 }, clip, view_fit_text(subtitle, r.w - 70.0, TYPE_UI, 0), TYPE_UI, 0, 0 | RUN_OV, Ink.Quiet, State.Rest)
+
+    let body = ui.Rect { x: r.x + 18.0, y: r.y + 72.0, w: r.w - 36.0, h: r.h - 106.0 }
+    view_card_well(mut vs, body, clip)
+    let inner = body.inset_xy(12.0, 5.0)
+    if t.error.len() > 0 && t.lines.len() == 0 {
+        view_ink_text(mut vs, ui.Rect { x: inner.x + 4.0, y: inner.y + 6.0, w: inner.w - 8.0, h: 20.0 }, clip, t.error.clone(), TYPE_BODY, 1, 1 | RUN_OV, Ink.Quiet, State.Rest)
+    } else {
+        let line_h: f32 = 13.0
+        for i in 0..TERM_ROWS {
+            let line = if i < t.lines.len() { t.lines[i].clone() } else { "" }
+            if line.len() == 0 { continue }
+            let y = inner.y + i.to_f32() * line_h
+            view_ink_text(mut vs, ui.Rect { x: inner.x, y, w: inner.w, h: line_h }, clip, view_fit_text(line, inner.w, TYPE_UI, 4), TYPE_UI, 4, 0 | RUN_OV, Ink.Text, State.Rest)
+        }
+    }
+    view_emit_card_hints(mut vs, r.bottom() - 30.0, ["↵", "Ctrl+C", "⎋"], ["Send", "Interrupt", "Close"], clip)
+}
+
 /// The card `card` names over everything else in the frame.
-priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_with: OpenWithState, file_preview: FilePreviewState, full_clip: ui.Rect) needs { TextMeasure } {
+priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_with: OpenWithState, file_preview: FilePreviewState, term: TerminalState, full_clip: ui.Rect) needs { TextMeasure } {
     let r = panel_card_rect(card)
     match card {
         PanelCard.None => ()
@@ -241,5 +279,6 @@ priv fn view_emit_panel_card(mut vs: LauncherViewState, card: PanelCard, open_wi
         }
         PanelCard.OpenWith { shown } => view_emit_open_with_card(mut vs, r, open_with, shown, full_clip)
         PanelCard.FilePreview => view_emit_file_preview_card(mut vs, r, file_preview, full_clip)
+        PanelCard.Terminal => view_emit_terminal_card(mut vs, r, term, full_clip)
     }
 }

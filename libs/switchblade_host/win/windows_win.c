@@ -158,7 +158,6 @@ typedef struct {
     size_t    n;
     size_t    cap;
     DWORD     self_pid;
-    HWND      fg_hwnd;
 } WinEnumCtx;
 
 static BOOL CALLBACK win_core_child_cb(HWND hwnd, LPARAM lp) {
@@ -252,7 +251,8 @@ static int win_is_pure_toolwindow(HWND hwnd) {
 // Classic Windows Alt+Tab owner walk: start at GA_ROOTOWNER and follow GetLastActivePopup to the
 // first visible non-toolwindow popup. Keeps a visible root owner if its last popup is hidden or a
 // floating tool palette, and keeps a visible window owned by a hidden owner (Delphi/WinForms).
-static int win_is_alt_tab_root(HWND hwnd) {
+static HWND win_alt_tab_root(HWND hwnd) {
+    if (!hwnd) return NULL;
     HWND walk = GetAncestor(hwnd, GA_ROOTOWNER);
     if (!walk) walk = hwnd;
     HWND last_visible = (IsWindowVisible(walk) && !win_is_pure_toolwindow(walk)) ? walk : NULL;
@@ -265,7 +265,11 @@ static int win_is_alt_tab_root(HWND hwnd) {
             break;
         }
     }
-    return last_visible == hwnd;
+    return last_visible;
+}
+
+static int win_is_alt_tab_root(HWND hwnd) {
+    return hwnd != NULL && win_alt_tab_root(hwnd) == hwnd;
 }
 
 static int win_is_candidate(HWND hwnd, DWORD self_pid, DWORD *out_pid) {
@@ -455,25 +459,51 @@ static BOOL CALLBACK win_enum_cb(HWND hwnd, LPARAM lp) {
     win_lookup_app(pid, e);
     if (win_skip_exe(e->exe)) return TRUE;
     e->flags = IsIconic(hwnd) ? WINS_FLAG_MINIMIZED : WINS_FLAG_ON_SCREEN;
-    if (c->fg_hwnd && hwnd == c->fg_hwnd) e->flags |= WINS_FLAG_FRONTMOST;
     c->n++;
     return TRUE;
 }
 
-static size_t win_enum_rows(WinEntry *rows, size_t cap) {
+static HWND win_resolve_enum_fg(HWND snap_fg, DWORD snap_fg_pid, DWORD self_pid) {
+    DWORD snap_live_pid = 0u;
+    if (snap_fg && IsWindow(snap_fg)) {
+        (void)GetWindowThreadProcessId(snap_fg, &snap_live_pid);
+    }
+    HWND live_fg = GetForegroundWindow();
+    DWORD live_pid = 0u;
+    if (live_fg) (void)GetWindowThreadProcessId(live_fg, &live_pid);
+    uint64_t picked = wm_pick_foreground_hwnd(
+        (uint64_t)(uintptr_t)snap_fg, (uint32_t)snap_fg_pid, (uint32_t)snap_live_pid,
+        (uint64_t)(uintptr_t)live_fg, (uint32_t)live_pid,
+        0u, (uint32_t)self_pid);
+    if (picked != 0u) return (HWND)(uintptr_t)picked;
+    return switchblade_win_previous_window();
+}
+
+static size_t win_enum_rows(WinEntry *rows, size_t cap, HWND snap_fg, DWORD snap_fg_pid) {
     WinEnumCtx c;
     memset(&c, 0, sizeof(c));
     c.rows = rows;
     c.cap = cap;
     c.self_pid = GetCurrentProcessId();
-    HWND fg = GetForegroundWindow();
-    if (fg) {
-        DWORD fg_pid = 0u;
-        (void)GetWindowThreadProcessId(fg, &fg_pid);
-        if (fg_pid == c.self_pid) fg = switchblade_win_previous_window();
-    }
-    c.fg_hwnd = fg ? GetAncestor(fg, GA_ROOT) : NULL;
+    HWND fg = win_resolve_enum_fg(snap_fg, snap_fg_pid, c.self_pid);
+    HWND fg_root = fg ? GetAncestor(fg, GA_ROOT) : NULL;
+    if (!fg_root) fg_root = fg;
+    HWND fg_alt_tab = fg_root ? win_alt_tab_root(fg_root) : NULL;
+    HWND fg_owner = fg_root ? GetAncestor(fg_root, GA_ROOTOWNER) : NULL;
     EnumWindows(win_enum_cb, (LPARAM)&c);
+    if (fg_root && c.n > 0u) {
+        uint64_t wids[WINS_MAX_ROWS];
+        size_t count = c.n < WINS_MAX_ROWS ? c.n : WINS_MAX_ROWS;
+        for (size_t i = 0u; i < count; i++) {
+            wids[i] = (uint64_t)(uintptr_t)rows[i].hwnd;
+        }
+        size_t hit = wm_match_foreground_row(
+            wids, count,
+            (uint64_t)(uintptr_t)fg_root,
+            (uint64_t)(uintptr_t)fg_alt_tab,
+            (uint64_t)(uintptr_t)fg_owner);
+        if (hit < count) rows[hit].flags |= WINS_FLAG_FRONTMOST;
+    }
     return c.n;
 }
 
@@ -536,9 +566,10 @@ static void win_encode_row(WinSb *s, const WinEntry *e, uint32_t rank) {
     win_sb_add(s, "\n");
 }
 
-// Visible, non-minimized windows keep EnumWindows' front-to-back z-order (the Windows MRU); minimized
-// windows follow, also in z-order. Always emits the header so a zero-window pass is still a valid
-// payload and the app leaves its Loading state.
+// Pin the active non-minimized window to rank 0 (ahead of any unrelated WS_EX_TOPMOST window),
+// then emit other non-minimized windows in EnumWindows' front-to-back z-order, then minimized
+// windows in z-order. Always emits the header so a zero-window pass is still a valid payload and
+// the app leaves its Loading state.
 static size_t win_encode(const WinEntry *rows, size_t n, char *out, size_t out_cap) {
     if (!out || out_cap < 16u) return 0u;
     WinSb s;
@@ -548,10 +579,11 @@ static size_t win_encode(const WinEntry *rows, size_t n, char *out, size_t out_c
     out[0] = 0;
     win_sb_add(&s, "WINS_V1\n");
     uint32_t rank = 0u;
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
         for (size_t i = 0u; i < n && rank < WINS_MAX_ROWS; i++) {
+            int frontmost = (rows[i].flags & WINS_FLAG_FRONTMOST) != 0u;
             int minimized = (rows[i].flags & WINS_FLAG_MINIMIZED) != 0u;
-            if ((pass == 0 && minimized) || (pass == 1 && !minimized)) continue;
+            if (wm_win_encode_pass(frontmost, minimized) != pass) continue;
             if (s.cap - s.len < WINS_ROW_BUDGET) return s.len;
             win_encode_row(&s, &rows[i], rank);
             rank++;
@@ -566,13 +598,15 @@ static size_t win_encode(const WinEntry *rows, size_t n, char *out, size_t out_c
 
 typedef struct {
     uint64_t host;
+    HWND     fg_hwnd;
+    DWORD    fg_pid;
 } WinRequest;
 
-static void win_publish_snapshot(uint64_t host) {
+static void win_publish_snapshot(uint64_t host, HWND snap_fg, DWORD snap_fg_pid) {
     WinEntry *rows = (WinEntry *)calloc(WINS_MAX_ROWS, sizeof(WinEntry));
     char *out = (char *)malloc(WINS_MAX_BYTES);
     if (rows && out) {
-        size_t n = win_enum_rows(rows, WINS_MAX_ROWS);
+        size_t n = win_enum_rows(rows, WINS_MAX_ROWS, snap_fg, snap_fg_pid);
         size_t len = win_encode(rows, n, out, WINS_MAX_BYTES);
         if (len > 0u) win_slot_store(out, len);
     }
@@ -587,8 +621,10 @@ static void win_publish_snapshot(uint64_t host) {
 static DWORD WINAPI win_enum_thread(LPVOID param) {
     WinRequest *req = (WinRequest *)param;
     uint64_t host = req ? req->host : 0u;
+    HWND fg_hwnd = req ? req->fg_hwnd : NULL;
+    DWORD fg_pid = req ? req->fg_pid : 0u;
     free(req);
-    win_publish_snapshot(host);
+    win_publish_snapshot(host, fg_hwnd, fg_pid);
     return 0u;
 }
 
@@ -596,6 +632,11 @@ uint64_t switchblade_mac_windows_request(uint64_t host) {
     WinRequest *req = (WinRequest *)malloc(sizeof(WinRequest));
     if (!req) return 0u;
     req->host = host;
+    // Snapshot the foreground window synchronously on the UI thread before app_present shows and
+    // activates the panel; GetForegroundWindow() can return NULL or our panel once the worker runs.
+    req->fg_hwnd = GetForegroundWindow();
+    req->fg_pid = 0u;
+    if (req->fg_hwnd) (void)GetWindowThreadProcessId(req->fg_hwnd, &req->fg_pid);
     HANDLE t = CreateThread(NULL, 0u, win_enum_thread, req, 0u, NULL);
     if (!t) {
         free(req);
@@ -807,7 +848,7 @@ static void win_action_run(WinAction *a) {
                 DWORD wait_pid = win_effective_pid(target);
                 if (PostMessageW(target, WM_CLOSE, 0u, 0)) win_wait_window_gone(target, wait_pid);
             }
-            win_publish_snapshot(a->host);
+            win_publish_snapshot(a->host, NULL, 0u);
             return;
         }
         if (target && IsWindow(target) && IsWindowVisible(target) &&
@@ -819,13 +860,13 @@ static void win_action_run(WinAction *a) {
         WinQuitCtx q = { pid, 0 };
         EnumWindows(win_quit_cb, (LPARAM)&q);
         if (q.count > 0) win_wait_pid_gone(pid);
-        win_publish_snapshot(a->host);
+        win_publish_snapshot(a->host, NULL, 0u);
         return;
     }
     HWND hwnd = win_find_window_for_op(pid, a->wid, a->op);
     if (!hwnd) {
         if (a->op == SWITCHBLADE_WIN_OP_CLOSE || a->op == SWITCHBLADE_WIN_OP_MINIMIZE) {
-            win_publish_snapshot(a->host);
+            win_publish_snapshot(a->host, NULL, 0u);
         }
         return;
     }
@@ -834,7 +875,7 @@ static void win_action_run(WinAction *a) {
     } else if (a->op == SWITCHBLADE_WIN_OP_CLOSE) {
         DWORD wait_pid = win_effective_pid(hwnd);
         if (PostMessageW(hwnd, WM_CLOSE, 0u, 0)) win_wait_window_gone(hwnd, wait_pid);
-        win_publish_snapshot(a->host);
+        win_publish_snapshot(a->host, NULL, 0u);
     } else if (a->op == SWITCHBLADE_WIN_OP_MINIMIZE) {
         ShowWindowAsync(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_MINIMIZE);
     }
@@ -1015,16 +1056,19 @@ int switchblade_win_menu_target(uint64_t *out_pid, uint64_t *out_hwnd) {
 static HWND wm_resolve_target(WmWindowId *out) {
     if (!out) return NULL;
     memset(out, 0, sizeof(*out));
-    HWND fg = GetForegroundWindow();
-    if (!fg) return NULL;
     AcquireSRWLockShared(&g_wm_target_lock);
     HWND panel = wm_panel;
     WmWindowId prev = wm_previous;
     ReleaseSRWLockShared(&g_wm_target_lock);
+    HWND fg = GetForegroundWindow();
     DWORD fg_pid = 0u;
-    (void)GetWindowThreadProcessId(fg, &fg_pid);
-    if (fg != panel && fg_pid != GetCurrentProcessId()) {
-        return wm_ident_capture(fg, out) ? fg : NULL;
+    if (fg) (void)GetWindowThreadProcessId(fg, &fg_pid);
+    int panel_visible = (panel && IsWindowVisible(panel)) ? 1 : 0;
+    if (!wm_should_use_previous_target(
+            (uint64_t)(uintptr_t)fg, (uint32_t)fg_pid,
+            (uint64_t)(uintptr_t)panel, panel_visible,
+            (uint32_t)GetCurrentProcessId())) {
+        return (fg && wm_ident_capture(fg, out)) ? fg : NULL;
     }
     if (!wm_ident_alive(&prev)) return NULL;
     *out = prev;

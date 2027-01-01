@@ -38,6 +38,8 @@ ext_state_file="$state_dir/extensions.state"
 ext_lock_dir="$state_dir/extensions.lock"
 menu_sync_status_file="$state_dir/menu-sync.status"
 integration_state_file="$state_dir/integration.state"
+update_status_file="$state_dir/update.status"
+update_lock_file="$state_dir/update.lock"
 bootstrap_status_file="$state_dir/bootstrap.status"
 user_menu_file="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/extensions/omarchy-menu.jsonc"
 bootstrap_lock_file="$state_dir/bootstrap.lock"
@@ -61,6 +63,13 @@ release_repo="bteixeira691/omablade"
 release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/releases/download}"
 release_base="${release_base%/}"
 release_workflow="$release_repo/.github/workflows/omablade-release.yml"
+terminal_dir="$state_dir/terminal"
+terminal_in="$terminal_dir/in"
+terminal_out="$terminal_dir/out"
+terminal_pid_file="$terminal_dir/pid"
+terminal_wrapper_file="$terminal_dir/wrapper"
+terminal_status_file="$terminal_dir/status"
+terminal_marker_file="$terminal_dir/marker"
 sdk_cleanup=""
 release_cleanup=""
 prebuilt_bin_path=""
@@ -128,6 +137,11 @@ Setup
                          CLI into ~/.local/bin, enable the Omarchy plugin, and
                          seed Omarchy corner_radius/font_family defaults when
                          those keys are not already in overrides.tsv
+  update [--check] [--auto] [--force]
+                         Check GitHub releases for bteixeira691/omablade and
+                         install the latest verified prebuilt launcher; --check
+                         only reports, --auto respects Automatic Updates and
+                         skips while Omablade is open, --force reinstalls
   setup hyprland [--yes] [--no-plugin] [--omarchy-keybindings]
                          Bind Omablade in ~/.config/hypr/omablade.lua; with
                          --omarchy-keybindings, also replace the standard
@@ -141,6 +155,13 @@ OpenCode
                          (`opencode serve --service`). Uses the OpenCode CLI
                          on PATH (or ~/.opencode/bin, ~/.local/bin); status
                          exits non-zero when the server is stopped
+
+Inline terminal
+  terminal start [--cols N] [--rows N] -- <command>
+                         Start an interactive PTY session for <command>
+  terminal input <text> Send text to the running terminal
+  terminal stop        Stop the terminal and remove its session files
+  terminal status      Print running, exited <code>, or stopped
 
 A development checkout passed to install is linked into
 ~/.config/omarchy/plugins and enabled.
@@ -208,6 +229,115 @@ omablade_version() {
     version="$(tr -d '[:space:]' < "$repo/VERSION" 2>/dev/null || true)"
   fi
   [[ $version =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]] || return 1
+  printf '%s' "$version"
+}
+
+# Print -1, 0 or 1 comparing dotted numeric versions (major.minor.patch), with
+# a plain release sorting after the same core prerelease.
+version_compare() {
+  local a="$1" b="$2" i av bv as bs
+  local -a ap bp
+  IFS='.' read -r -a ap <<< "${a%%-*}"
+  IFS='.' read -r -a bp <<< "${b%%-*}"
+  for i in 0 1 2; do
+    av="${ap[$i]:-0}"
+    bv="${bp[$i]:-0}"
+    if [[ $av =~ ^[0-9]+$ ]]; then av=$((10#$av)); else av=0; fi
+    if [[ $bv =~ ^[0-9]+$ ]]; then bv=$((10#$bv)); else bv=0; fi
+    if (( av > bv )); then printf '1'; return 0; fi
+    if (( av < bv )); then printf '%s' '-1'; return 0; fi
+  done
+  as="${a#*-}"
+  bs="${b#*-}"
+  [[ $as == "$a" ]] && as=""
+  [[ $bs == "$b" ]] && bs=""
+  if [[ -z $as && -n $bs ]]; then printf '1'; return 0; fi
+  if [[ -n $as && -z $bs ]]; then printf '%s' '-1'; return 0; fi
+  if [[ $as < $bs ]]; then printf '%s' '-1'; return 0; fi
+  if [[ $as > $bs ]]; then printf '1'; return 0; fi
+  printf '0'
+}
+
+# Automatic Updates is the `U` flag in overrides.tsv; it defaults to true.
+auto_updates_enabled() {
+  local file tag value rest
+  file="$(overrides_path)"
+  [[ -r $file ]] || return 0
+  while IFS=$'\t' read -r tag value rest || [[ -n ${tag:-} ]]; do
+    if [[ $tag == U ]]; then
+      [[ $value == 0 ]] && return 1
+      [[ $value == 1 ]] && return 0
+    fi
+  done < "$file"
+  return 0
+}
+
+write_update_status() {
+  local status="$1" current="${2:-}" latest="${3:-}" message="${4:-}" tmp
+  install -d -m 0700 "$state_dir" || return 0
+  tmp="$(mktemp "$state_dir/.update.XXXXXX")" || return 0
+  message="${message//$'\r'/ }"
+  message="${message//$'\n'/ }"
+  if (umask 077; {
+      printf 'version=1\n'
+      printf 'status=%s\n' "$status"
+      printf 'current=%s\n' "$current"
+      printf 'latest=%s\n' "$latest"
+      printf 'checked_at=%s\n' "$(date +%s)"
+      if [[ -n $message ]]; then printf 'message=%s\n' "$message"; fi
+    } > "$tmp") && chmod 0600 "$tmp" && mv -f "$tmp" "$update_status_file"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  return 0
+}
+
+installed_release_version() {
+  local release out
+  release="$(recorded_field release)"
+  if [[ -n $release ]]; then
+    printf '%s' "$release"
+    return 0
+  fi
+  if [[ -x $native_bin ]]; then
+    out="$("$native_bin" --version 2>/dev/null | head -n 1 || true)"
+    if [[ $out == switchblade\ * ]]; then
+      release="${out#switchblade }"
+      release="${release%% *}"
+      if [[ -n $release ]]; then
+        printf '%s' "$release"
+        return 0
+      fi
+    fi
+  fi
+  omablade_version 2>/dev/null || true
+}
+
+latest_release_version() {
+  local api="${OMABLADE_RELEASE_API:-https://api.github.com/repos/$release_repo/releases/latest}"
+  local json tag version
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "warning: curl is required to check for Omablade releases" >&2
+    return 1
+  fi
+  if ! json="$(curl -fsSL --connect-timeout 15 --max-time 30 \
+      -H 'Accept: application/vnd.github+json' "$api" 2>/dev/null)"; then
+    echo "warning: could not check Omablade releases at $api" >&2
+    return 1
+  fi
+  tag="$(printf '%s\n' "$json" |
+    grep -o '"tag_name"[[:space:]]*:[[:space:]]*"[^"]*"' |
+    head -n 1 |
+    sed 's/.*"\([^"]*\)"$/\1/')"
+  if [[ $tag != omablade-v* ]]; then
+    echo "warning: latest Omablade release tag is missing or invalid: ${tag:-<empty>}" >&2
+    return 1
+  fi
+  version="${tag#omablade-v}"
+  if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+    echo "warning: latest Omablade release version is invalid: $version" >&2
+    return 1
+  fi
   printf '%s' "$version"
 }
 
@@ -517,7 +647,7 @@ rollback_extension_static_files() {
 }
 
 install_binary() {
-  local src="${1:-$repo/.build/switchblade}" tmp sha release
+  local src="${1:-$repo/.build/switchblade}" release="${2:-}" tmp sha
   [[ -f $src && -x $src ]] || die "missing built binary at $src"
   verify_writable_target
   install -d -m 0755 "$bin_dir"
@@ -541,7 +671,9 @@ install_binary() {
     die "failed to install $native_bin"
   fi
   sha="$(file_sha256 "$native_bin")"
-  release="$(omablade_version || true)"
+  if [[ -z $release ]]; then
+    release="$(omablade_version || true)"
+  fi
   if [[ -z $sha ]] || ! write_install_state "$sha" "$release"; then
     if [[ -f $backup_bin ]]; then
       cp -p "$backup_bin" "$native_bin" || true
@@ -1155,10 +1287,10 @@ build_source() {
 }
 
 fetch_prebuilt_binary() {
-  local version asset tag url sha_url dir archive expected record_name extra actual bin
+  local version="${1:-}" asset tag url sha_url dir archive expected record_name extra actual bin
   local -a checksum_lines=()
   prebuilt_bin_path=""
-  if ! version="$(omablade_version)"; then
+  if [[ -z $version ]] && ! version="$(omablade_version)"; then
     echo "warning: cannot determine version from $repo/VERSION for the prebuilt release" >&2
     return 1
   fi
@@ -1253,7 +1385,7 @@ bootstrap_binary_ready() {
   [[ -n $version ]] || return 0
   release="$(recorded_field release)"
   if [[ -n $release ]]; then
-    [[ $release == "$version" ]]
+    [[ $(version_compare "$release" "$version") != "-1" ]]
     return
   fi
   # Older install receipts did not record a release. Trust a binary whose
@@ -1709,6 +1841,90 @@ finally:
 PY
 }
 
+cmd_update() {
+  local check_only=0 auto_mode=0 force=0
+  while (( $# > 0 )); do
+    case "$1" in
+      --check) check_only=1 ;;
+      --auto) auto_mode=1 ;;
+      --force) force=1 ;;
+      -h|--help) usage; return 0 ;;
+      *) die "usage: omablade-ctl update [--check] [--auto] [--force]" ;;
+    esac
+    shift
+  done
+
+  if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    die "update is for Linux/Omarchy x86_64"
+  fi
+  if (( auto_mode )) && ! auto_updates_enabled; then
+    write_update_status disabled "" "" "Automatic Updates is off"
+    return 0
+  fi
+
+  install -d -m 0700 "$state_dir" || die "cannot create $state_dir"
+  if (( check_only == 0 )) && command -v flock >/dev/null 2>&1; then
+    exec 9>>"$update_lock_file" || die "cannot open $update_lock_file"
+    flock -n 9 || return 0
+  fi
+
+  local current latest cmp
+  current="$(installed_release_version)"
+  if (( auto_mode )) && daemon_running "$native_bin" \
+      && "$native_bin" ctl status 2>/dev/null | grep -q '"visible":true'; then
+    write_update_status deferred "$current" "" "Omablade is open"
+    return 0
+  fi
+
+  if ! latest="$(latest_release_version)"; then
+    if (( auto_mode )); then
+      write_update_status error "$current" "" "could not check GitHub releases"
+      return 0
+    fi
+    return 1
+  fi
+
+  cmp="$(version_compare "${current:-0.0.0}" "$latest")"
+  if (( check_only )); then
+    if (( force )) || [[ ! -x $native_bin ]] || [[ $cmp == "-1" ]]; then
+      printf 'Update available: Omablade %s -> %s\n' "${current:-unknown}" "$latest"
+    elif [[ $cmp == "1" ]]; then
+      printf 'Omablade %s is newer than the latest release (%s).\n' "$current" "$latest"
+    else
+      printf 'Omablade %s is up to date (latest release: %s).\n' "$current" "$latest"
+    fi
+    return 0
+  fi
+
+  if (( ! force )) && [[ -x $native_bin ]] && [[ $cmp != "-1" ]]; then
+    if [[ $cmp == "1" ]]; then
+      echo "Omablade $current is newer than the latest release ($latest); keeping it."
+    else
+      echo "Omablade $current is up to date (latest release: $latest)."
+    fi
+    write_update_status up_to_date "$current" "$latest"
+    return 0
+  fi
+
+  echo "==> Updating Omablade ${current:-unknown} -> $latest"
+  if ! fetch_prebuilt_binary "$latest"; then
+    write_update_status error "$current" "$latest" "could not verify the Omablade release"
+    die "could not download and verify Omablade $latest"
+  fi
+  verify_writable_target
+  if binary_managed && daemon_running "$native_bin"; then
+    "$native_bin" ctl quit >/dev/null 2>&1 || true
+    sleep 0.3
+  fi
+  install_binary "$prebuilt_bin_path" "$latest"
+  cleanup_release
+  install_desktop "$native_bin"
+  link_cli
+  start_background
+  write_update_status installed "$latest" "$latest"
+  echo "==> Omablade $latest is installed"
+}
+
 cmd_install() {
   local force_build=0 no_plugin=0
   while (( $# > 0 )); do
@@ -1969,7 +2185,7 @@ cmd_uninstall() {
   if [[ -f $bootstrap_lock_file && ! -L $bootstrap_lock_file ]]; then
     rm -f "$bootstrap_lock_file"
   fi
-  rm -f "$bootstrap_status_file" "$integration_state_file" "$state_dir/.auto-hyprland.log"
+  rm -f "$bootstrap_status_file" "$integration_state_file" "$update_status_file" "$update_lock_file" "$state_dir/.auto-hyprland.log"
 
   local hotkey_present=0
   if [[ -f $hypr_file ]]; then hotkey_present=1; fi
@@ -2467,6 +2683,111 @@ cmd_opencode() {
   esac
 }
 
+terminal_stop() {
+  local pid wrapper marker
+  if [[ -f $terminal_pid_file ]]; then
+    pid="$(tr -d '[:space:]' < "$terminal_pid_file" 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]]; then
+      kill -TERM -- "-$pid" 2>/dev/null || true
+      kill -TERM "$pid" 2>/dev/null || true
+      local i
+      for i in 1 2 3 4 5; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  if [[ -f $terminal_wrapper_file ]]; then
+    wrapper="$(tr -d '[:space:]' < "$terminal_wrapper_file" 2>/dev/null || true)"
+    if [[ $wrapper =~ ^[0-9]+$ ]]; then
+      kill -TERM "$wrapper" 2>/dev/null || true
+      kill -KILL "$wrapper" 2>/dev/null || true
+    fi
+  fi
+  if [[ -f $terminal_marker_file ]]; then
+    marker="$(cat "$terminal_marker_file" 2>/dev/null || true)"
+    if [[ -n $marker ]] && command -v pkill >/dev/null 2>&1; then
+      pkill -TERM -f -- "$marker" 2>/dev/null || true
+      pkill -KILL -f -- "$marker" 2>/dev/null || true
+    fi
+  fi
+  rm -rf "$terminal_dir"
+}
+
+cmd_terminal() {
+  local sub="${1:-}"
+  if (( $# > 0 )); then shift; fi
+  case "$sub" in
+    start)
+      local cols=84 rows=24 command="" quoted inner marker rc
+      while (( $# > 0 )); do
+        case "$1" in
+          --cols) cols="${2:-84}"; shift 2 ;;
+          --rows) rows="${2:-18}"; shift 2 ;;
+          --) shift; command="$*"; break ;;
+          *) command="$1"; shift ;;
+        esac
+      done
+      command="${command#"${command%%[![:space:]]*}"}"
+      command="${command%"${command##*[![:space:]]}"}"
+      [[ -n $command ]] || die "terminal start requires a command"
+      [[ $cols =~ ^[0-9]+$ ]] || cols=84
+      [[ $rows =~ ^[0-9]+$ ]] || rows=24
+      (( cols < 20 )) && cols=20
+      (( cols > 240 )) && cols=240
+      (( rows < 5 )) && rows=5
+      (( rows > 80 )) && rows=80
+      command -v script >/dev/null 2>&1 || die "terminal start requires util-linux script"
+      command -v mkfifo >/dev/null 2>&1 || die "terminal start requires mkfifo"
+      terminal_stop
+      mkdir -p "$terminal_dir"
+      chmod 700 "$terminal_dir"
+      mkfifo -m 600 "$terminal_in"
+      : > "$terminal_out"
+      chmod 600 "$terminal_out"
+      marker="omablade-terminal-session-$$-$(date +%s)"
+      printf '%s\n' "$marker" > "$terminal_marker_file"
+      quoted="'${command//\'/\'\\\'\'}'"
+      inner="export TERM=xterm-256color; stty rows $rows cols $cols 2>/dev/null; exec /bin/bash -lc $quoted # $marker"
+      (
+        exec 3<> "$terminal_in"
+        if command -v setsid >/dev/null 2>&1; then
+          setsid script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
+        else
+          script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
+        fi
+        local child=$!
+        printf '%s\n' "$child" > "$terminal_pid_file"
+        rc=0
+        wait "$child" || rc=$?
+        printf '%s\n' "$rc" > "$terminal_status_file"
+      ) </dev/null >/dev/null 2>&1 &
+      printf '%s\n' "$!" > "$terminal_wrapper_file"
+      ;;
+    input)
+      [[ -p $terminal_in ]] || die "no inline terminal session is running"
+      printf '%s' "$*" 1<>"$terminal_in"
+      ;;
+    stop)
+      terminal_stop
+      ;;
+    status)
+      if [[ -f $terminal_status_file ]]; then
+        printf 'exited %s\n' "$(tr -d '[:space:]' < "$terminal_status_file")"
+      elif [[ -f $terminal_pid_file ]]; then
+        printf 'running %s\n' "$(tr -d '[:space:]' < "$terminal_pid_file")"
+      else
+        printf 'stopped\n'
+      fi
+      ;;
+    *)
+      die "usage: omablade-ctl terminal start [--cols N] [--rows N] -- <command> | input <text> | stop | status"
+      ;;
+  esac
+}
+
 cmd_show() {
   local exe
   exe="$(require_native_bin)"
@@ -2499,6 +2820,10 @@ case "$1" in
     shift
     cmd_install "$@"
     ;;
+  update)
+    shift
+    cmd_update "$@"
+    ;;
   uninstall)
     shift
     cmd_uninstall "$@"
@@ -2519,6 +2844,10 @@ case "$1" in
   opencode)
     shift
     cmd_opencode "$@"
+    ;;
+  terminal)
+    shift
+    cmd_terminal "$@"
     ;;
   --toggle)
     exec_native "$@"

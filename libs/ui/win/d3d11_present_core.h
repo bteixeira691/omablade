@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define UI_WIN_AMD_VENDOR_ID 0x1002u
+
 // Parses BLOOD_UI_D3D11_PRESENT: "0" -> 0, "1" -> 1, unset/empty/other -> -1.
 static inline int ui_win_parse_d3d11_present_env(const char *val, size_t len) {
     if (!val || len != 1u) return -1;
@@ -15,18 +17,20 @@ static inline int ui_win_parse_d3d11_present_env(const char *val, size_t len) {
 
 // Decides whether a UiGpu surface should present through a D3D11-owned swapchain
 // fed by a shared D3D12 texture so ID3D12CommandQueue never calls Present.
-// Keep the bridge opt-in until both the Radeon display corruption (#2008)
-// and hidden CPU usage (#1701) have been checked on hardware. Headless
-// surfaces never create a swapchain.
+//   - headless: always false (no swapchain is created).
+//   - env_override == 0: force off (escape hatch on AMD).
+//   - env_override == 1: force on (enables testing on WARP and non-AMD GPUs).
+//   - otherwise: AMD hardware only (!is_warp && vendor_id == 0x1002).
 static inline bool ui_win_should_use_d3d11_present(
     uint32_t vendor_id,
     bool is_warp,
     bool headless,
     int env_override
 ) {
-    (void)vendor_id;
-    (void)is_warp;
-    return !headless && env_override == 1;
+    if (headless) return false;
+    if (env_override == 0) return false;
+    if (env_override == 1) return true;
+    return !is_warp && vendor_id == UI_WIN_AMD_VENDOR_ID;
 }
 
 // Monotonic two-fence counters shared between D3D12 and D3D11.

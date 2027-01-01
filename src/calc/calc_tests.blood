@@ -260,7 +260,7 @@ test "base literals, base conversions, dates, and malformed thousands separators
     assert calc_is_none("2026-11-25")
     assert calc_is_none("2026-12-25 - 2026-11-25")
     assert calc_is_none("2024-11 - 2024-05")
-    assert calc_is_none("2026-1-5")
+    assert calc_matches("2026-1-5", "2020", "2026-1-5")
     assert calc_is_none("1,000,23 + 1")
     assert calc_is_none("1.2,345 + 1")
     assert calc_matches("1,000,000 + 1", "1000001", "1,000,000 + 1")
@@ -557,9 +557,20 @@ test "arithmetic containing a YYYY-MM substring is not dropped as a date" {
     assert calc_matches("1000-10 + 2000-12", "2978", "1000-10 + 2000-12")
     assert calc_matches("3*1500-12 in hex", "0x1188", "3*1500-12 in hex")
 
-    // Standalone ISO-like dates and date differences remain reserved for datetime.
+    // Slash divisions and unpadded/invalid dates are not parsed by datetime, so calc answers (#2200).
+    assert calc_matches("5000/12", "416.6666666667", "5000/12")
+    assert calc_matches("2027/12", "168.9166666667", "2027/12")
+    assert calc_matches("2027/01", "2027", "2027/01")
+    assert calc_matches("2024/11", "184", "2024/11")
+    assert calc_matches("1000-10-50", "940", "1000-10-50")
+    assert calc_matches("2024-02-30", "1992", "2024-02-30")
+    for q in ["5000/12", "2024/11", "2026-1-5", "1000-10-50", "2024-02-30"] {
+        assert eval_datetime(q, 0, 0) is .None
+    }
+
+    // Standalone ISO dates and date differences parsed by datetime remain reserved for it.
     for d in [
-        "2000-10", "2024-11", "2024/11", "2024-11-25", "2026-1-5",
+        "2000-10", "2024-11", "2024-11-25",
         "2024-11 - 2024-05", "2024-11-2024-05",
         "2026-12-25 - 2026-11-25", "2026-12-25-2026-11-25",
         "2026-12-25 - 2024-11", "2024-11 in hex",

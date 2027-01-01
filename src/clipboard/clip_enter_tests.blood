@@ -97,18 +97,19 @@ test "live Return with Enter Key set to Copy handles image copy failure and succ
     } }
 }
 
-test "live Cmd+C and CopyResult keep the panel open with toast when Enter Key is Copy" {
+test "live Cmd+C hides the panel while direct CopyResult stays open when Enter Key is Copy" {
     let host = HostHandle { raw: 0 }
     provide { std.sys.Host, ClipboardSimStore, AppTest } { provide { Clipboard.Sim, Windows.None, Apps.None } {
         let vs = LauncherViewState.new()
         let st = ce_launcher(ClipEnterAction.Copy)
 
         app_handle_key(mut st, mut vs, host, 'c', MOD_CMD, 500)
-        assert st.visible
+        assert !st.visible
         assert st.overlay.toast == "Copied clip"
         assert ClipboardSimControl.read_text() == "older clip"
         assert st.clipboard.items[0].text == "older clip"
 
+        st.visible = true
         st.selected = 1
         st.overlay.toast = ""
         app_exec_clip_action(mut st, host, RowActionKind.CopyResult, 600)

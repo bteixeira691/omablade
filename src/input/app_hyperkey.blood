@@ -61,7 +61,7 @@ priv fn app_hyperkey_on_ax_change(mut st: LauncherState, host: HostHandle, trust
     if !st.is_live() || !st.platform.is_macos() || !st.overrides.hyperkey.enabled { return () }
     let cur = st.panel.hyperkey_status
     let should_sync = if trusted {
-        cur == HyperkeyStatus.NeedsAccessibility || cur == HyperkeyStatus.Off || cur == HyperkeyStatus.Failed
+        cur == HyperkeyStatus.NeedsAccessibility || cur == HyperkeyStatus.Off || cur == HyperkeyStatus.Failed || cur == HyperkeyStatus.Pending
     } else {
         cur != HyperkeyStatus.Off && cur != HyperkeyStatus.NeedsAccessibility
     }
@@ -111,18 +111,15 @@ priv fn hyperkey_settings_summary(st: LauncherState) -> str {
     if label.len() > 0 { label } else { c.summary_for(st.platform) }
 }
 
-priv fn hyperkey_page_note(st: LauncherState) -> str {
-    let status = hyperkey_display_status(st)
-    if !st.overrides.hyperkey.enabled {
-        if status == HyperkeyStatus.Pending { return "Restoring your previous keyboard mapping" }
-        if status == HyperkeyStatus.Failed { return "Couldn’t restore the keyboard mapping. Press ⌘R to retry." }
-    }
-    hyperkey_status_note_for(st.platform, status)
-}
-
 /// Show the editor on row `sel` with the setting as the overrides hold it now.
 priv fn app_hyperkey_page_show(mut st: LauncherState, sel: u64) {
-    st.panel.settings.page = SettingsPage.Hyperkey { config: st.overrides.hyperkey, sel: std.num.min(sel, HYPERKEY_ROW_COUNT - 1), note: hyperkey_page_note(st), platform: st.platform, status: hyperkey_display_status(st) }
+    st.panel.settings.page = SettingsPage.Hyperkey {
+        config: st.overrides.hyperkey,
+        sel: std.num.min(sel, HYPERKEY_ROW_COUNT - 1),
+        platform: st.platform,
+        status: hyperkey_display_status(st),
+        needs_ax: st.platform.is_macos() && !st.panel.ax_trusted,
+    }
     st.dirty = true
 }
 
@@ -131,7 +128,8 @@ priv fn app_open_hyperkey_page(mut st: LauncherState) {
     app_hyperkey_page_show(mut st, 0)
 }
 
-/// ↵, ←, → or a click on row `sel`: change it, save, re-arm the host and say what changed.
+/// ↵, ←, → or a click on row `sel`: change it, save and re-arm the host. Only a failed save raises
+/// a footer toast.
 priv fn app_hyperkey_change(mut st: LauncherState, host: HostHandle, sel: u64, forward: bool, now_ns: u64) needs { AppServices } {
     let row = HyperkeyRow.from_ix(sel)
     let next = hyperkey_apply_row_for(st.overrides.hyperkey, row, forward, st.platform)
@@ -142,25 +140,26 @@ priv fn app_hyperkey_change(mut st: LauncherState, host: HostHandle, sel: u64, f
     host_haptic(host, HapticKind.Alignment)
     if !saved {
         app_set_toast(mut st, "Couldn't save settings", now_ns)
-        return ()
     }
-    if st.panel.hyperkey_status == HyperkeyStatus.Pending { return () }
-    let note = hyperkey_page_note(st)
-    app_set_toast(mut st, if note.len() > 0 { note } else { hyperkey_change_toast_for(next, row, st.platform) }, now_ns)
 }
 
-/// Keys in the Hyperkey editor: ↑/↓ pick a row, ↵ flips or steps it, ←/→ step a list row (or flip a
-/// switch), Esc returns to Settings.
+/// Keys in the Hyperkey editor: while the Accessibility primer shows, ↵ opens Accessibility
+/// Settings and Esc returns to Settings (navigation keys are ignored). Otherwise ↑/↓ pick a row,
+/// ↵ flips or steps it, ←/→ step a list row (or flip a switch), ⌘R re-syncs, and Esc returns.
 priv fn app_hyperkey_page_key(mut st: LauncherState, host: HostHandle, key: u32, mods: u32, now_ns: u64) needs { AppServices } {
-    let sel: u64 = match st.panel.settings.page {
-        SettingsPage.Hyperkey { sel, .. } => sel
+    let (sel, primer) = match st.panel.settings.page {
+        SettingsPage.Hyperkey { sel, status, platform, needs_ax, .. } => (sel, hyperkey_shows_ax_primer(platform, status, needs_ax))
         _ => return ()
     }
-    if mods == MOD_CMD && key == 'r' {
+    if key == KEY_ESCAPE {
+        app_close_settings_page(mut st)
+    } else if primer {
+        if key == KEY_RETURN {
+            app_settings_request_perm(mut st, host, PermissionKind.Accessibility, now_ns)
+        }
+    } else if mods == MOD_CMD && key == 'r' {
         app_hyperkey_sync(mut st, host)
         app_hyperkey_page_show(mut st, sel)
-    } else if key == KEY_ESCAPE {
-        app_close_settings_page(mut st)
     } else if key == KEY_UP {
         app_hyperkey_page_show(mut st, if sel > 0 { sel - 1 } else { 0 })
     } else if key == KEY_DOWN {
@@ -172,7 +171,14 @@ priv fn app_hyperkey_page_key(mut st: LauncherState, host: HostHandle, key: u32,
     }
 }
 
-/// A click on an editor row selects it and flips or steps it forward.
+/// A click on the Accessibility primer button opens Accessibility Settings; otherwise a click on
+/// an editor row selects it and flips or steps it forward.
 priv fn app_hyperkey_page_click(mut st: LauncherState, host: HostHandle, px: f32, py: f32, now_ns: u64) needs { AppServices } {
+    if st.panel.settings.page is SettingsPage.Hyperkey { status, platform, needs_ax, .. } && hyperkey_shows_ax_primer(platform, status, needs_ax) {
+        if hit_test_perm_primer_btn(px, py) {
+            app_settings_request_perm(mut st, host, PermissionKind.Accessibility, now_ns)
+        }
+        return ()
+    }
     if hit_test_hyperkey_row(px, py) is .Some(i) { app_hyperkey_change(mut st, host, i, true, now_ns) }
 }

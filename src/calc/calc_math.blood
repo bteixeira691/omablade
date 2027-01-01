@@ -389,47 +389,24 @@ priv fn calc_parse_span(input: str, start: u64, span: CalcNumSpan, exp10: u64) -
     parse_f64(calc_shift_pow10(raw, exp10))
 }
 
-/// Match a single trimmed ISO-like date token: `YYYY-MM` (or `YYYY/MM` when `allow_slash` is set)
-/// with month 01..12, or `YYYY-M[M]-D[D]`.
-priv fn calc_is_date_token(s: str, allow_slash: bool) -> bool {
-    if s.len() < 7 || s.len() > 10 { return false }
-    if !std.text.is_ascii_digit(s.byte(0)) || !std.text.is_ascii_digit(s.byte(1))
-        || !std.text.is_ascii_digit(s.byte(2)) || !std.text.is_ascii_digit(s.byte(3)) {
-        return false
-    }
-    if s.len() == 7 {
-        let sep_ok = s.byte(4) == '-' || (allow_slash && s.byte(4) == '/')
-        if !sep_ok || !std.text.is_ascii_digit(s.byte(5)) || !std.text.is_ascii_digit(s.byte(6)) {
-            return false
-        }
-        let mo = (s.byte(5) - '0').to_u64() * 10 + (s.byte(6) - '0').to_u64()
-        return mo >= 1 && mo <= 12
-    }
-    if s.byte(4) != '-' { return false }
-    let dashes: u64 = 1
-    let seg_len: u64 = 0
-    for i: u64 in 5..s.len() {
-        let c = s.byte(i)
-        if c == '-' {
-            if seg_len == 0 || seg_len > 2 { break false }
-            dashes = dashes + 1
-            seg_len = 0
-        } else if std.text.is_ascii_digit(c) { seg_len = seg_len + 1 }
-        else { break false }
-    } else { dashes == 2 && seg_len >= 1 && seg_len <= 2 }
+/// Match a single trimmed ISO date token accepted by `eval_datetime_in`: `YYYY-MM` (year
+/// 1000..9999, month 01..12) or a valid `YYYY-MM-DD`. Slash divisions (`5000/12`) and unpadded or
+/// out-of-range forms (`2026-1-5`, `1000-10-50`) are not parsed by datetime and stay arithmetic.
+priv fn calc_is_date_token(s: str) -> bool {
+    dt_parse_iso_ym(s) is .Some || dt_parse_iso_date(s) is .Some
 }
 
-/// Standalone ISO-like dates (`2024-01`, `2024/01`, `2024-01-30`, `2026-1-5`) and date
-/// differences (`2024-11 - 2024-05`, `2026-12-25-2026-11-25`) read as dates rather than math.
+/// Standalone ISO dates (`2024-01`, `2024-01-30`) and date differences (`2024-11 - 2024-05`,
+/// `2026-12-25-2026-11-25`) accepted by `eval_datetime_in` read as dates rather than math.
 /// Caller passes a trimmed string.
 priv fn calc_looks_like_date(s: str) -> bool {
-    if calc_is_date_token(s, true) { return true }
+    if calc_is_date_token(s) { return true }
     if s.len() < 15 || s.byte(4) != '-' { return false }
     for p: u64 in 7..(s.len() - 7) {
         if s.byte(p) == '-' {
             let lhs = std.text.trim(s[0..p])
             let rhs = std.text.trim(s[(p + 1)..s.len()])
-            if calc_is_date_token(lhs, false) && calc_is_date_token(rhs, false) { return true }
+            if calc_is_date_token(lhs) && calc_is_date_token(rhs) { return true }
         }
     }
     false

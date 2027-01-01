@@ -84,6 +84,7 @@ pub struct LauncherState {
     pub input: SearchInputState = SearchInputState {}
     pub catalog: CatalogRuntimeState = CatalogRuntimeState {}
     pub live: LiveWidgetsState = LiveWidgetsState {}
+    pub term: TerminalState = TerminalState {}
 }
 
 /// Encode `st` into `vs` (`buffers`, `icons`, `text`) using the live CoreText font atlas.
@@ -158,7 +159,7 @@ priv fn app_present(host: HostHandle, mut st: LauncherState, mut vs: LauncherVie
     }
     if !st.headless { app_sync_ime_cursor(mut st, host) }
     host_weather_sync(host, mut st, t_ns)
-    app_clip_stage_visible_images(st)
+    app_clip_stage_visible_images(host, st)
     app_encode_frame(mut st, mut vs, t_ns)
     let want_h = vs.panel_h.round().to_u64()
     if want_h != vs.host_panel_h && (!(st.mode is ViewMode.Camera) || !st.platform.is_macos() || st.headless) {
@@ -206,8 +207,8 @@ priv fn app_hit_mode_row(st: LauncherState, px: f32, py: f32) -> Option<u64> {
             hit_test_list_row(ql_picker_viewport(st.overlay.ql_editor.picker), px, py, st.scroll_y)
         } else if st.overlay.ql_editor.editing { .None }
         else { hit_test_ql_row(px, py, st.scroll_y, st.catalog.quicklink_indices.len()) }
-        ViewMode.Settings => if st.panel.settings.page is SettingsPage.Hyperkey {
-            hit_test_hyperkey_row(px, py)
+        ViewMode.Settings => if st.panel.settings.page is SettingsPage.Hyperkey { status, platform, needs_ax, .. } {
+            if hyperkey_shows_ax_primer(platform, status, needs_ax) { .None } else { hit_test_hyperkey_row(px, py) }
         } else if settings_has_page(st) { settings_page_hit_row(st.panel.settings.page, px, py) } else { hit_test_list_row(settings_state_viewport(st), px, py, st.scroll_y) }
         ViewMode.AppIcon => hit_test_studio3d_finish_card(px, py)
         ViewMode.Timers => hit_test_timer_row(px, py, st.scroll_y, st.live.timers.items.len())
@@ -563,7 +564,8 @@ priv fn app_next_wait_ms(st: LauncherState, vs: LauncherViewState) -> u64 needs 
     let has_toast = st.overlay.toast_until_ns > 0 && st.overlay.toast.len() > 0
     let wall_ns = std.sys.Clock.wall().ns
     let activity = WaitActivity { any_active: vs.any_active, has_toast, wall_subsec_ms: wall_subsec_ms(wall_ns) }
-    app_wait_ms_for(st, activity, wall_ns / 1_000_000_000, std.sys.Clock.now())
+    let wait_ms = app_wait_ms_for(st, activity, wall_ns / 1_000_000_000, std.sys.Clock.now())
+    if st.overlay.card is PanelCard.Terminal { std.num.min(wait_ms, 16) } else { wait_ms }
 }
 
 /// Keep one owner of scan scheduling across the normal and resident dev loops.
@@ -634,6 +636,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
     app_speedtest_tick(mut st, latest_t)
     app_plugin_tick(mut st, host, latest_t)
     app_plugin_images_tick(mut st, host, latest_t)
+    app_terminal_tick(mut st, host, latest_t)
     weather_suggest_tick(mut st, host, latest_t)
     weather_tick(mut st, latest_t)
     app_sysmon_tick(mut st, host, latest_t)
@@ -661,6 +664,7 @@ priv fn app_pump_frame(host: HostHandle, mut st: LauncherState, mut vs: Launcher
 
 /// Release application resources; a schema reset retains the native panel and control socket.
 pub fn app_shutdown(host: HostHandle, mut st: LauncherState, vs: LauncherViewState, close_host: bool) needs { AppServices, ui.WindowHost, switchblade_host.DesktopHost, std.os.Libc } {
+    if st.overlay.card is PanelCard.Terminal { app_terminal_discard(mut st) }
     if st.mode is ViewMode.Translate { app_tr_leave(mut st, host) }
     if st.mode is ViewMode.Scratchpad || st.live.scratchpad.dirty { app_scratchpad_leave(mut st, host) }
     app_plugin_hooks_close_all(mut st, host)

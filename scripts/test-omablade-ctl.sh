@@ -1577,6 +1577,131 @@ test_prebuilt_install() {
   echo "  ok"
 }
 
+test_auto_update() {
+  echo "== test 12e: Omablade automatic updates"
+  local h version release prebuilt api next_version next_prebuilt
+  version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
+  next_version="0.1.4"
+  release="$CASE_DIR/release"
+  prebuilt="$CASE_DIR/prebuilt-$version"
+  next_prebuilt="$CASE_DIR/prebuilt-$next_version"
+  api="$CASE_DIR/latest-$next_version.json"
+  write_prebuilt_binary "$prebuilt" "$version" "# release-$version"
+  write_prebuilt_binary "$next_prebuilt" "$next_version" "# release-$next_version"
+  make_release_asset "$release" "$version" "$prebuilt"
+  make_release_asset "$release" "$next_version" "$next_prebuilt"
+  printf '{"tag_name":"omablade-v%s","draft":false,"prerelease":false}\n' "$next_version" > "$api"
+  rm -f "$CASE_REPO/.build/switchblade"
+
+  # 12e1 --check reports a newer GitHub release without downloading or replacing the binary.
+  new_home update-check
+  h=$CASE_HOME
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  local before_sha
+  before_sha="$(sha256 "$h/.local/bin/omablade")"
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --check
+  assert_str_contains "$LAST_OUT" "Update available: Omablade $version -> $next_version" \
+    "--check output"
+  assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
+    "--check replaced the installed binary"
+  [[ ! -e "$h/.local/state/omablade/update.status" ]] \
+    || fail "--check wrote update.status"
+
+  # 12e2 update installs the latest verified Omablade release and records it.
+  local gh_log="$CASE_DIR/update-gh.log"
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    OMABLADE_GH_LOG="$gh_log" ctl_ok "$h" update
+  assert_str_contains "$LAST_OUT" "==> Omablade $next_version is installed" "update output"
+  assert_eq "$(sha256 "$next_prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
+    "update did not install the latest release binary"
+  assert_eq "$next_version" \
+    "$(receipt_field "$h/.local/state/omablade/install.state" release)" \
+    "update did not record the latest release"
+  assert_contains "$gh_log" "attestation verify" "update did not verify provenance"
+  assert_eq installed "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
+    "update status"
+  assert_eq "$next_version" \
+    "$(receipt_field "$h/.local/state/omablade/update.status" latest)" "update status latest"
+  [[ -z "$(find "$h/.tmp" -maxdepth 1 -name 'omablade-release.*' -print -quit)" ]] \
+    || fail "update left a release temp dir"
+
+  # 12e3 a second check reports up to date.
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --check
+  assert_str_contains "$LAST_OUT" \
+    "Omablade $next_version is up to date (latest release: $next_version)." \
+    "up-to-date output"
+
+  # 12e4 bootstrap must not downgrade a recorded release newer than the checkout VERSION.
+  OMABLADE_RELEASE_BASE="file://$CASE_DIR/no-release" ctl_ok "$h" --bootstrap
+  assert_eq "$(sha256 "$next_prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
+    "bootstrap downgraded a newer automatic update"
+  assert_eq "$next_version" \
+    "$(receipt_field "$h/.local/state/omablade/install.state" release)" \
+    "bootstrap rewrote the newer release receipt"
+
+  # 12e5 --auto honors Automatic Updates off (U=0 in overrides.tsv).
+  new_home update-auto-off
+  h=$CASE_HOME
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  mkdir -p "$h/.config/switchblade"
+  printf '# switchblade-overrides v2\nU\t0\n' > "$h/.config/switchblade/overrides.tsv"
+  before_sha="$(sha256 "$h/.local/bin/omablade")"
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --auto
+  assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
+    "update --auto ignored Automatic Updates off"
+  assert_eq disabled "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
+    "auto off status"
+
+  # 12e6 --auto installs the latest release when Automatic Updates is on.
+  new_home update-auto-on
+  h=$CASE_HOME
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --auto
+  assert_eq "$(sha256 "$next_prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
+    "update --auto did not install the latest release"
+  assert_eq installed "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
+    "auto on status"
+
+  # 12e7 --auto defers while the Omablade panel is visible.
+  new_home update-auto-visible
+  h=$CASE_HOME
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  cat > "$h/.local/bin/omablade" <<'SH'
+#!/usr/bin/env bash
+if [[ ${1:-} == ctl && ${2:-} == status ]]; then
+  printf '{"running":true,"visible":true}\n'
+  exit 0
+fi
+exit 0
+SH
+  chmod 0755 "$h/.local/bin/omablade"
+  before_sha="$(sha256 "$h/.local/bin/omablade")"
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --auto
+  assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
+    "update --auto installed while the panel was visible"
+  assert_eq deferred "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
+    "auto deferral status"
+
+  # 12e8 a malformed GitHub response fails safely and keeps the current binary.
+  new_home update-invalid-api
+  h=$CASE_HOME
+  OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  printf '{"tag_name":"not-an-omablade-release"}\n' > "$CASE_DIR/bad-latest.json"
+  before_sha="$(sha256 "$h/.local/bin/omablade")"
+  OMABLADE_RELEASE_BASE="file://$release" \
+    OMABLADE_RELEASE_API="file://$CASE_DIR/bad-latest.json" ctl_fail "$h" update --check
+  assert_str_contains "$LAST_ERR" "latest Omablade release tag is missing or invalid" \
+    "invalid release tag warning"
+  assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
+    "invalid release check replaced the binary"
+  echo "  ok"
+}
+
 # 13. Menu sync status doctor reporting and trimmed status.
 test_menu_sync_status_doctor() {
   echo "== test 13: menu sync status and doctor"
@@ -2477,6 +2602,59 @@ EOF
   echo "  ok"
 }
 
+test_inline_terminal() {
+  local h dir i pid
+  new_case inline-terminal
+  new_home term-live
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+
+  ctl_ok "$h" terminal status
+  assert_eq "stopped" "$LAST_OUT" "terminal status starts stopped"
+
+  ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo ready; read -r name; printf "got:%s\n" "$name"'
+  for i in $(seq 1 30); do
+    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'ready' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "ready" "terminal printed its first prompt"
+  ctl_ok "$h" terminal input $'Ada\n'
+  for i in $(seq 1 30); do
+    [[ -f $dir/out ]] && grep -qF 'got:Ada' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "got:Ada" "terminal received input"
+  for i in $(seq 1 30); do
+    [[ -f $dir/status ]] && break
+    sleep 0.1
+  done
+  ctl_ok "$h" terminal status
+  assert_eq "exited 0" "$LAST_OUT" "terminal status reports exit code"
+  ctl_ok "$h" terminal stop
+  [[ ! -e $dir ]] || fail "terminal stop left session directory behind"
+
+  new_home term-stop
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+  ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo live; sleep 30'
+  for i in $(seq 1 30); do
+    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'live' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "live" "terminal printed before being stopped"
+  pid="$(cat "$dir/pid")"
+  ctl_ok "$h" terminal stop
+  [[ ! -e $dir ]] || fail "terminal stop left session directory behind"
+  sleep 0.2
+  if kill -0 "$pid" 2>/dev/null; then
+    fail "terminal stop left the process running"
+  fi
+  ctl_ok "$h" terminal status
+  assert_eq "stopped" "$LAST_OUT" "terminal status reports stopped after stop"
+  echo "  ok"
+}
+
+test_inline_terminal
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -2490,6 +2668,7 @@ test_binary_ownership
 test_symlinks
 test_node_missing_fallback
 test_prebuilt_install
+test_auto_update
 test_menu_sync_status_doctor
 test_setup_hyprland
 test_bootstrap

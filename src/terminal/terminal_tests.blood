@@ -1,0 +1,187 @@
+/// Tests for the inline terminal parser, screen model, query detection and key encoding.
+namespace switchblade
+
+priv fn term_test_state() -> TerminalState {
+    TerminalState { screen: terminal_blank_screen(), lines: terminal_blank_lines() }
+}
+
+priv fn term_test_lines(t: TerminalState) -> Vec<str> {
+    terminal_render(t)
+}
+
+test "terminal query detection requires a non-empty command after >" {
+    assert terminal_command_from_query("> htop") == .Some("htop")
+    assert terminal_command_from_query("  > git status  ") == .Some("git status")
+    assert terminal_command_from_query(">") == .None
+    assert terminal_command_from_query(">   ") == .None
+    assert terminal_command_from_query("htop") == .None
+    assert terminal_command_from_query("") == .None
+}
+
+test "terminal row carries the command and the terminal uri key" {
+    let row = terminal_row("htop")
+    assert row.kind is DisplayRowKind.Command
+    assert row.title == "Run in terminal"
+    assert row.subtitle == "htop"
+    assert row.uri_key == TERM_ROW_URI_KEY
+    assert row.copy_text == "htop"
+}
+
+test "terminal parser writes text, handles CRLF, backspace and tabs" {
+    let t = term_test_state()
+    terminal_feed(mut t, "hello\r\nworld")
+    let lines = term_test_lines(t)
+    assert lines[0] == "hello"
+    assert lines[1] == "world"
+
+    let b = term_test_state()
+    terminal_feed(mut b, "ab\x08X")
+    assert term_test_lines(b)[0] == "aX"
+
+    let tab = term_test_state()
+    terminal_feed(mut tab, "a\tb")
+    assert term_test_lines(tab)[0] == "a       b"
+}
+
+test "terminal parser applies cursor movement, clear screen and erase line" {
+    let t = term_test_state()
+    terminal_feed(mut t, "alpha\x1b[2J\x1b[Hbeta")
+    assert term_test_lines(t)[0] == "beta"
+
+    terminal_feed(mut t, "\x1b[2;3HX")
+    let lines = term_test_lines(t)
+    assert lines[0] == "beta"
+    assert lines[1] == "  X"
+
+    let e = term_test_state()
+    terminal_feed(mut e, "12345\r\x1b[2C\x1b[K")
+    assert term_test_lines(e)[0] == "12"
+
+    let u = term_test_state()
+    terminal_feed(mut u, "abcdef\x1b[1;3H\x1b[1K")
+    assert term_test_lines(u)[0] == "   def"
+}
+
+test "terminal parser ignores SGR and OSC title sequences and survives split chunks" {
+    let t = term_test_state()
+    terminal_feed(mut t, "\x1b]0;htop\x07\x1b[31mred\x1b[0m")
+    assert term_test_lines(t)[0] == "red"
+
+    let split = term_test_state()
+    terminal_feed(mut split, "top\x1b[")
+    assert split.pending.len() == 2
+    terminal_feed(mut split, "2J\x1b[Hbot")
+    assert split.pending.len() == 0
+    assert term_test_lines(split)[0] == "bot"
+
+    let osc = term_test_state()
+    terminal_feed(mut osc, "\x1b]0;partial")
+    assert osc.pending.len() > 0
+    terminal_feed(mut osc, " title\x07ok")
+    assert osc.pending.len() == 0
+    assert term_test_lines(osc)[0] == "ok"
+}
+
+test "terminal parser scrolls lines off the top and clamps cursor movement" {
+    let t = term_test_state()
+    for n in 0..(TERM_ROWS + 2) {
+        terminal_feed(mut t, "row${n}\r\n")
+    }
+    let lines = term_test_lines(t)
+    assert lines.len() == TERM_ROWS
+    assert lines[0] == "row3"
+    assert lines[TERM_ROWS - 2] == "row${TERM_ROWS + 1}"
+    assert lines[TERM_ROWS - 1] == ""
+
+    let clamp = term_test_state()
+    terminal_feed(mut clamp, "\x1b[999;999HQ")
+    let clamped = term_test_lines(clamp)
+    assert clamped[TERM_ROWS - 1] == "${std.text.repeat(" ", TERM_COLS - 1)}Q"
+}
+
+test "terminal query row opens the card and Esc returns to Root" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let st = test_launcher(ViewMode.Root, true)
+            st.platform = Platform.Linux
+            st.query = "> htop".clone()
+            app_terminal_apply_query(mut st)
+            assert st.rows.len() == 1 && st.rows[0].uri_key == TERM_ROW_URI_KEY
+
+            let vs = LauncherViewState.new()
+            let host = HostHandle { raw: 0 }
+            app_activate_root_row(mut st, mut vs, host, 0, false, 100)
+            assert st.overlay.card is PanelCard.Terminal
+            assert st.term.command == "htop"
+            assert st.term.started && st.term.running && st.term.error.len() == 0
+
+            app_handle_card_key(mut st, mut vs, host, KEY_ESCAPE, 0, 0, 120)
+            assert st.overlay.card is PanelCard.None && st.query == ""
+        }
+    }
+}
+
+test "terminal card polls output incrementally, reads exit status and discards on close" {
+    provide { std.sys.Host } {
+        provide { AppTest } {
+            let td = std.r#test.TempDir.with_prefix("sb-terminal-")?
+            let root = td.path().clone()
+            let out_dir = "$root/state/omablade/terminal"
+            assert (try std.sys.Fs.make_dir_all(out_dir)).is_ok()
+            let out_path = "$out_dir/out"
+            assert (try std.sys.Fs.write(out_path, std.bytes.of_str("hello\r\n"))).is_ok()
+
+            let st = test_launcher(ViewMode.Root, true)
+            st.platform = Platform.Linux
+            st.rt.xdg_state_home = "$root/state".clone()
+            st.rt.user_home = "$root/home".clone()
+            st.overlay.card = PanelCard.Terminal
+            st.term = TerminalState {
+                command: "echo hi".clone(),
+                started: true,
+                running: true,
+                screen: terminal_blank_screen(),
+                lines: terminal_blank_lines(),
+            }
+            let host = HostHandle { raw: 0 }
+            app_terminal_tick(mut st, host, 100)
+            assert st.term.read_offset == 7
+            assert st.term.lines[0] == "hello"
+
+            assert (try std.sys.Fs.write(out_path, std.bytes.of_str("hello\r\nworld"))).is_ok()
+            app_terminal_tick(mut st, host, 100 + TERM_POLL_INTERVAL_NS + 1)
+            assert st.term.read_offset == 12
+            assert st.term.lines[1] == "world"
+
+            assert (try std.sys.Fs.write("$out_dir/status", std.bytes.of_str("0\n"))).is_ok()
+            app_terminal_tick(mut st, host, 100 + TERM_STATUS_INTERVAL_NS + 1)
+            assert !st.term.running && st.term.exit_note == "0"
+
+            let vs = LauncherViewState.new()
+            app_handle_card_key(mut st, mut vs, host, KEY_ESCAPE, 0, 0, 200)
+            assert st.overlay.card is PanelCard.None && st.term.command == ""
+            std.r#test.TempDir.close(move td)?
+        }
+    }
+}
+
+test "terminal key encoding covers control keys, arrows and navigation" {
+    assert terminal_key_sequence(KEY_RETURN, 0) == "\r"
+    assert terminal_key_sequence(KEY_BACKSPACE, 0) == "\x7f"
+    assert terminal_key_sequence(KEY_TAB, 0) == "\t"
+    assert terminal_key_sequence(KEY_TAB, MOD_SHIFT) == "\x1b[Z"
+    assert terminal_key_sequence(KEY_UP, 0) == "\x1b[A"
+    assert terminal_key_sequence(KEY_DOWN, 0) == "\x1b[B"
+    assert terminal_key_sequence(KEY_RIGHT, 0) == "\x1b[C"
+    assert terminal_key_sequence(KEY_LEFT, 0) == "\x1b[D"
+    assert terminal_key_sequence(KEY_HOME, 0) == "\x1b[H"
+    assert terminal_key_sequence(KEY_END, 0) == "\x1b[F"
+    assert terminal_key_sequence(KEY_PAGEUP, 0) == "\x1b[5~"
+    assert terminal_key_sequence(KEY_PAGEDOWN, 0) == "\x1b[6~"
+    assert terminal_key_sequence(KEY_DELETE, 0) == "\x1b[3~"
+    assert terminal_key_sequence('c', MOD_CTRL) == "\x03"
+    assert terminal_key_sequence('d', MOD_CTRL) == "\x04"
+    assert terminal_key_sequence('l', MOD_CTRL) == "\x0c"
+    assert terminal_key_sequence('z', MOD_CTRL) == "\x1a"
+    assert terminal_key_sequence(' ', 0) == " "
+}

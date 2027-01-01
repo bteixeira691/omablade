@@ -129,7 +129,7 @@ proofs (synthetic data only):
   --headless-ticks N           render N 120 Hz frames before the capture (default 36)
   --headless-actions           open the Cmd-K actions menu
   --headless-actions-query T   open it and type T
-  --headless-card NAME         open a card over the first frame: ax, ax-windows, open-with, file-preview,
+  --headless-card NAME         open a card over the first frame: ax, ax-windows, open-with, file-preview, terminal,
                                uninstall, uninstall-running, uninstall-cask, uninstall-zap, uninstall-empty, the Cmd-K hotkey recorder: hotkey, hotkey-hyper,
                                hotkey-error, the Set Alias editor: alias, alias-new,
                                alias-hover, alias-error, alias-deleted (demo), the
@@ -398,6 +398,7 @@ priv fn proof_card(name: str) -> PanelCard {
         "ax" => PanelCard.AxPrimer { copied: "😅", emoji: true, window_mgmt: false },
         "ax-windows" => PanelCard.AxPrimer { copied: "", emoji: false, window_mgmt: true },
         "file-preview" => PanelCard.FilePreview,
+        "terminal" => PanelCard.Terminal,
         _ => PanelCard.None,
     }
 }
@@ -413,11 +414,11 @@ priv fn proof_settings_page(name: str) -> SettingsPage {
         "ai-model" => SettingsPage.AiModel { editor: AiModelEditor {} },
         "ai-model-set" => SettingsPage.AiModel { editor: AiModelEditor.open("provider/model#variant") },
         "opencode-password" => SettingsPage.OpenCodePassword { draft: "demo-secret", has_existing: true, note: "" },
-        "hyperkey" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, quick: HyperkeyQuick.Escape }, sel: 0, note: "", status: HyperkeyStatus.Active },
-        "hyperkey-shift" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, key: HyperkeyKey.RightCmd, shift: true, quick: HyperkeyQuick.CapsLock }, sel: 3, note: "", status: HyperkeyStatus.Active },
-        "hyperkey-waiting" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NoKeyboard, note: hyperkey_status_note(HyperkeyStatus.NoKeyboard) },
-        "hyperkey-ax" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsAccessibility, note: hyperkey_status_note(HyperkeyStatus.NeedsAccessibility) },
-        "hyperkey-input" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsInputMonitoring, note: hyperkey_status_note(HyperkeyStatus.NeedsInputMonitoring) },
+        "hyperkey" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, quick: HyperkeyQuick.Escape }, sel: 0, status: HyperkeyStatus.Active },
+        "hyperkey-shift" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, key: HyperkeyKey.RightCmd, shift: true, quick: HyperkeyQuick.CapsLock }, sel: 3, status: HyperkeyStatus.Active },
+        "hyperkey-waiting" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NoKeyboard },
+        "hyperkey-ax" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsAccessibility, needs_ax: true },
+        "hyperkey-input" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsInputMonitoring },
         _ => SettingsPage.None,
     }
 }

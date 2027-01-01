@@ -127,9 +127,10 @@ test "settings changes keep their normal confirmations when saving succeeds (#12
         app_currency_page_choose(mut st, "eur", 0, 80)
         assert st.overlay.toast == "Default currency: Euro"
 
+        app_clear_toast(mut st)
         app_open_hyperkey_page(mut st)
         app_hyperkey_change(mut st, host, 3, true, 90)
-        assert st.overlay.toast != "Couldn't save settings" && st.overlay.toast.len() > 0
+        assert st.overlay.toast == ""
     }
 }
 

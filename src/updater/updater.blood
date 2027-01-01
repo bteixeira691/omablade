@@ -13,6 +13,7 @@ priv const UPDATE_IDLE_BEFORE_INSTALL_S: u64 = 300
 priv const UPDATE_IDLE_POLL_S: i64 = 60
 
 priv const UPDATE_OFF_MESSAGE: str = "Updates are off for local builds"
+priv const UPDATE_OMABLADE_OFF_MESSAGE: str = "Omablade updates automatically; run: omablade-ctl update"
 
 /// Pinned Ed25519 release-signing public key (64 hex chars) for Linux self-updates.
 /// While empty, `update_sig_policy` uses `SignaturePolicy.Optional` so unsigned live v1
@@ -258,7 +259,13 @@ priv fn update_off_pill_state(reason: str) -> str {
 }
 
 pub fn UpdateState.off_message(st: UpdateState) -> str {
-    if st.off_reason.len() > 0 { st.off_reason.clone() } else { UPDATE_OFF_MESSAGE }
+    if st.off_reason.len() > 0 {
+        st.off_reason.clone()
+    } else if st.build_channel == "omablade" {
+        UPDATE_OMABLADE_OFF_MESSAGE
+    } else {
+        UPDATE_OFF_MESSAGE
+    }
 }
 
 pub fn UpdateState.summary(st: UpdateState) -> str {

@@ -681,7 +681,7 @@ test "selection keeps row and pill text at regular weight so labels do not shift
             filtered: [0, 1],
         }
         let ovs = LauncherViewState.new()
-        view_emit_panel_card(mut ovs, PanelCard.OpenWith { shown: 2 }, ow, FilePreviewState {}, clip)
+        view_emit_panel_card(mut ovs, PanelCard.OpenWith { shown: 2 }, ow, FilePreviewState {}, TerminalState {}, clip)
         assert vt_find_run(ovs, "Alpha Editor") is .Some(a0) && a0.face == ui.FACE_REGULAR
         assert vt_find_run(ovs, "Beta Editor") is .Some(b0) && b0.face == ui.FACE_REGULAR
 

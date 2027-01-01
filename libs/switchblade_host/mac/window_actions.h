@@ -604,10 +604,13 @@ static inline uint32_t sb_win_mac_copy_focused_wid(AXUIElementRef app_el, SbWinG
     const CFStringRef attrs[2] = { kAXFocusedWindowAttribute, kAXMainWindowAttribute };
     for (int i = 0; i < 2; i++) {
         CFTypeRef v = NULL;
-        if (AXUIElementCopyAttributeValue(app_el, attrs[i], &v) != kAXErrorSuccess || !v) continue;
+        AXError err = AXUIElementCopyAttributeValue(app_el, attrs[i], &v);
+        if (err == kAXErrorCannotComplete || err == kAXErrorInvalidUIElement) { if (v) CFRelease(v); break; }
+        if (err != kAXErrorSuccess || !v) continue;
         uint32_t out = 0u;
         if (CFGetTypeID(v) == AXUIElementGetTypeID()) {
             AXUIElementRef w = (AXUIElementRef)v;
+            AXUIElementSetMessagingTimeout(w, 0.025f);
             CGWindowID cwid = 0u;
             if ((!is_listed || is_listed(w))
                 && get_wid(w, &cwid) == kAXErrorSuccess && sb_win_is_real_wid(cwid)) {

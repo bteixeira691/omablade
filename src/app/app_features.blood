@@ -30,12 +30,17 @@ priv fn build_tabs_view_actions(tabs: TabsState) -> Vec<RowAction> {
 }
 
 priv fn build_timers_view_actions(timers: TimersState) -> Vec<RowAction> {
-    let raw = timers_build_actions(timers)
+    build_timers_view_actions_for(timers, Platform.Linux, 0)
+}
+
+priv fn build_timers_view_actions_for(timers: TimersState, platform: Platform, floating_id: u32) -> Vec<RowAction> {
+    let raw = timers_build_actions_for(timers, platform.is_macos(), floating_id)
     let out: Vec<RowAction> = []
     for a in raw {
         let rk = match a.kind {
             TimerActionKind.Pause => RowActionKind.TimerPause
             TimerActionKind.Resume => RowActionKind.TimerResume
+            TimerActionKind.Float => RowActionKind.TimerFloat
             TimerActionKind.AddMinute => RowActionKind.TimerAddMinute
             TimerActionKind.Reset => RowActionKind.TimerReset
             TimerActionKind.Remove => RowActionKind.TimerRemove
@@ -48,6 +53,7 @@ priv fn build_timers_view_actions(timers: TimersState) -> Vec<RowAction> {
         let action = act_make(rk, a.title, a.symbol, a.shortcut)
         action.payload_idx = a.id.to_u64()
         if rk is RowActionKind.TimerClearDone { action.keywords = "clear done" }
+        if rk is RowActionKind.TimerFloat { action.keywords = "float pin overlay" }
         out.push(action)
     }
     out
@@ -76,6 +82,7 @@ priv fn app_sync_menu_bar_timer(mut st: LauncherState, host: HostHandle, now_s: 
         st.live.menu_bar_title = next.clone()
         host_set_menu_bar_title(host, next)
     }
+    app_sync_floating_timer(mut st, host, now_s)
 }
 
 priv fn app_timers_ensure_notify_auth(mut st: LauncherState, host: HostHandle) needs { Notify } {
@@ -139,6 +146,10 @@ priv fn app_exec_timer_action(mut st: LauncherState, host: HostHandle, act: RowA
         RowActionKind.TimerPause | RowActionKind.TimerResume => {
             if sel_id > 0 { timers_pause_toggle_local_ms(mut st.live.timers, sel_id, now_ms, st.rt.tz_offset_s) }
         }
+        RowActionKind.TimerFloat => {
+            app_toggle_floating_timer(mut st, host, sel_id, now_s, now_ns)
+            return ()
+        }
         RowActionKind.TimerAddMinute => if sel_id > 0 && TimersState.add_seconds(mut st.live.timers, sel_id, 60, now_s) {
             app_set_toast(mut st, "+1 minute", now_ns)
         }
@@ -188,8 +199,10 @@ priv fn app_exec_timer_action(mut st: LauncherState, host: HostHandle, act: RowA
     if !app_timers_commit(mut st, host, now_s) {
         app_set_toast(mut st, timers_save_error_toast(st.live.timers), now_ns)
     }
-    let max_s = timers_max_scroll(st.live.timers.items.len())
-    if st.scroll_y > max_s { st.scroll_y = max_s }
+    if st.mode is ViewMode.Timers {
+        let max_s = timers_max_scroll(st.live.timers.items.len())
+        if st.scroll_y > max_s { st.scroll_y = max_s }
+    }
 }
 
 priv fn app_exec_tab_action(mut st: LauncherState, host: HostHandle, act: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {

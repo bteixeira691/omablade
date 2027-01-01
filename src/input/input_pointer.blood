@@ -363,7 +363,7 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
     } else if app_template_form_click(mut st, mut vs, host, px, py, now_ns) || app_script_output_click(mut st, mut vs, host, px, py, now_ns) || app_whats_new_click(mut st, mut vs, host, px, py, now_ns) || app_emoji_combo_editor_click(mut st, vs, host, px, py, now_ns) || app_snip_editor_click(mut st, vs, host, px, py, now_ns) || app_win_layout_editor_click(mut st, vs, px, py, now_ns) {
         ()
     } else if st.mode is ViewMode.Onboarding {
-        if !app_onboarding_click(mut st, mut vs, host, px, py, now_ns) {
+        if !app_onboarding_click(mut st, mut vs, host, px, py, now_ns) && in_panel_drag_band(px, py) {
             let _ = host_start_drag(host)
         }
     } else if st.mode is ViewMode.Storage && hit_test_mode_back(px, py) {
@@ -655,6 +655,8 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         HostMenuEvent.StatusKeepAwakeOff => app_on_keep_awake_off(mut st, host, now_ns)
         HostMenuEvent.StatusOpenSchedule => app_status_open_schedule(mut st, mut vs, host, now_ns)
         HostMenuEvent.StatusDismissMeeting => app_dismiss_menu_bar_meeting(mut st, host, now_epoch_s())
+        HostMenuEvent.FloatingTimerToggle => app_floating_timer_toggle_run(mut st, host, ev.b.to_u32(), now_ns)
+        HostMenuEvent.FloatingTimerDismiss => app_floating_timer_dismiss(mut st, host, ev.b.to_u32(), now_epoch_s(), now_ns)
         HostMenuEvent.ColorPicked => {
             let packed = ev.b.to_u32()
             let r = ((packed >> 16) & 255).to_u8()
