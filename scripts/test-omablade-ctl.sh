@@ -1324,6 +1324,15 @@ JSON
       found && /^icon = / { print; exit }
     ' "$m"
   }
+  cmd_mode() {
+    awk -v want="name = \"$1\"" '
+      $0 == want { found = 1; next }
+      found && /^mode = / { print; exit }
+      found && /^\[\[commands\]\]/ { print "none"; exit }
+    ' "$m"
+  }
+  assert_eq 'mode = "silent"' "$(cmd_mode system-reboot)" "executable command hides launcher"
+  assert_eq 'none' "$(cmd_mode system)" "menu container has no mode"
   assert_eq 'icon = "󰵮"' "$(dev_icon install-development)" "development root icon"
   assert_eq 'icon = ""' "$(awk 'NR==1 { f=1 } f && /^icon = / { print; exit }' "$m")" "manifest root icon"
   assert_eq 'icon = ""' "$(dev_icon system)" "system icon"
