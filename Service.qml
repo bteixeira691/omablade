@@ -3,9 +3,10 @@ import Quickshell
 
 // Bootstraps Omablade whenever the plugin is enabled, with no manual terminal setup:
 // ensures the native binary, installs the Omarchy extension pack and a managed desktop
-// entry, and keeps the daemon and menu watcher running. Repeated shell starts are
-// idempotent; `omablade-ctl uninstall` removes the managed pieces. User configuration
-// is never touched by this service.
+// entry, keeps the daemon and menu watcher running, and adds the Omablade Hyprland
+// keymaps and Omarchy menu entry when safe. Existing custom files and conflicting
+// chords are left untouched. Repeated shell starts are idempotent; uninstall removes
+// the managed pieces.
 QtObject {
   id: root
 
