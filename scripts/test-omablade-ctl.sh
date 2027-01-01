@@ -1845,7 +1845,7 @@ LUA
     "doctor reports legacy binding chord"
   echo "  ok"
 
-  # 14f opt-in replaces stock Omarchy submenu shortcuts and keeps a stock-menu fallback.
+  # 14f opt-in replaces stock Omarchy submenu shortcuts without touching Super+Space.
   new_home hypr-omarchy-keybindings
   h=$CASE_HOME
   hypr="$h/.config/hypr"
@@ -1891,11 +1891,12 @@ EOF
   assert_contains "$omabladefile" 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)",' \
     "emoji shortcut rebound"
   assert_contains "$omabladefile" 'switchblade://mode/emoji' "emoji deep link"
-  assert_contains "$omabladefile" \
-    'o.bind("SUPER + CTRL + ALT + SPACE", "Omarchy menu", { menu = "root" })' \
-    "stock Omarchy menu fallback"
+  assert_eq 0 "$(grep -c 'SUPER + CTRL + ALT + SPACE' "$omabladefile")" \
+    "no invented fallback chord"
+  assert_eq 0 "$(grep -c 'SUPER + SPACE' "$omabladefile")" \
+    "stock Super+Space menu binding untouched"
   assert_eq 8 "$(grep -c '^o\.rebind(' "$omabladefile")" "eight Omarchy shortcut rebinds"
-  assert_eq 2 "$(grep -c '^o\.bind(' "$omabladefile")" "toggle and fallback binds"
+  assert_eq 1 "$(grep -c '^o\.bind(' "$omabladefile")" "toggle binding only"
   assert_eq 1 "$(grep -c '^-- Omarchy submenu shortcuts' "$omabladefile")" \
     "Omarchy shortcuts comment"
   assert_eq 0 "$(grep -c 'o\.exec_on_start(' "$omabladefile")" \
@@ -1938,27 +1939,6 @@ EOF
   assert_eq 0 "$(grep -c 'hypr.omablade' "$hypr/hyprland.lua" 2>/dev/null || true)" \
     "conflict did not touch hyprland.lua"
 
-  new_home hypr-omarchy-fallback-conflict
-  h=$CASE_HOME
-  hypr="$h/.config/hypr"
-  mkdir -p "$hypr" "$h/.config/omarchy" "$h/.local/bin"
-  : > "$hypr/hyprland.lua"
-  write_stub_binary "$h/.local/bin/omablade"
-  cat > "$h/.config/omarchy/stub-keybindings.txt" <<'EOF'
-SUPER CTRL + C                        → Capture menu
-SUPER CTRL + O                        → Toggle menu
-SUPER CTRL + H                        → Hardware menu
-SUPER CTRL + T                        → Theme menu
-SUPER SHIFT CTRL + SPACE              → Theme menu
-SUPER + ESCAPE                        → System menu
-SUPER CTRL + V                        → Clipboard manager
-SUPER CTRL + E                        → Emojis
-SUPER CTRL ALT + SPACE                → Custom fallback   exec  custom
-EOF
-  ctl_fail "$h" setup hyprland --yes --omarchy-keybindings
-  assert_str_contains "$LAST_ERR" "SUPER + CTRL + ALT + SPACE" \
-    "fallback conflict reported"
-  [[ ! -e "$hypr/omablade.lua" ]] || fail "fallback conflict still wrote omablade.lua"
   echo "  ok"
 }
 

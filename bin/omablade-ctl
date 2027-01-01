@@ -832,10 +832,6 @@ binding_conflicts() {
       print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+E[[:space:]]'
       legacy_pattern="(\"SUPER \+ CTRL \+ E\"|'SUPER \+ CTRL \+ E'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?E|=[[:space:]]*SUPER, ?CTRL, ?E)"
       ;;
-    "SUPER + CTRL + ALT + SPACE")
-      print_pattern='^(SUPER[ +]+CTRL[ +]+ALT|SUPER[ +]+ALT[ +]+CTRL)[ +]+SPACE[[:space:]]'
-      legacy_pattern="(\"SUPER \+ CTRL \+ ALT \+ SPACE\"|'SUPER \+ CTRL \+ ALT \+ SPACE'|=[[:space:]]*SUPER CTRL ALT, ?SPACE|=[[:space:]]*SUPER, ?CTRL, ?ALT, ?SPACE)"
-      ;;
     *)
       return 0
       ;;
@@ -1516,7 +1512,7 @@ cmd_setup_hyprland() {
   local -a omarchy_chords=(
     "SUPER + CTRL + C" "SUPER + CTRL + O" "SUPER + CTRL + H"
     "SUPER + CTRL + T" "SUPER + SHIFT + CTRL + SPACE" "SUPER + ESCAPE"
-    "SUPER + CTRL + V" "SUPER + CTRL + E" "SUPER + CTRL + ALT + SPACE"
+    "SUPER + CTRL + V" "SUPER + CTRL + E"
   )
   local hypr_existed=0
   if [[ -f $hypr_file ]]; then hypr_existed=1; fi
@@ -1570,7 +1566,6 @@ cmd_setup_hyprland() {
         die "unbind them, or leave --omarchy-keybindings off"
       fi
       plan+=("override the standard Omarchy submenu shortcuts with Omablade actions")
-      plan+=("bind SUPER + CTRL + ALT + SPACE to the stock Omarchy menu")
     fi
   fi
 
@@ -1621,7 +1616,7 @@ cmd_setup_hyprland() {
         printf 'o.exec_on_start(%s)\n' "$watch_cmd"
       fi
       if (( omarchy_keybindings )); then
-        printf '%s\n' "-- Omarchy submenu shortcuts open Omablade mirrors; Super+Ctrl+Alt+Space opens Omarchy's stock menu."
+        printf '%s\n' "-- Omarchy submenu shortcuts open Omablade mirrors; Super+Space stays Omarchy's own menu."
         printf 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", %s)\n' "$capture_cmd"
         printf 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", %s)\n' "$toggle_menu_cmd"
         printf 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", %s)\n' "$hardware_cmd"
@@ -1630,7 +1625,6 @@ cmd_setup_hyprland() {
         printf 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", %s)\n' "$system_cmd"
         printf 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", %s)\n' "$clipboard_cmd"
         printf 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", %s)\n' "$emoji_cmd"
-        printf '%s\n' 'o.bind("SUPER + CTRL + ALT + SPACE", "Omarchy menu", { menu = "root" })'
       fi
     } > "$hypr_file"
     echo "wrote $hypr_file (binds $chosen_chord to Omablade)"
