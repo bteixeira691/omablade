@@ -125,8 +125,10 @@ Setup
                          CLI into ~/.local/bin, enable the Omarchy plugin, and
                          seed Omarchy corner_radius/font_family defaults when
                          those keys are not already in overrides.tsv
-  setup hyprland [--yes] [--no-plugin]
-                         Bind Omablade in ~/.config/hypr/omablade.lua
+  setup hyprland [--yes] [--no-plugin] [--omarchy-keybindings]
+                         Bind Omablade in ~/.config/hypr/omablade.lua; with
+                         --omarchy-keybindings, also replace the standard
+                         Omarchy submenu shortcuts with Omablade actions
   doctor                 Check that the pieces are in place
   uninstall [--yes]      Stop Omablade, offer to remove the hotkey, and remove the plugin
 
@@ -760,9 +762,24 @@ omablade_chord_from_file() {
   fi
 }
 
-# Print binding lines that conflict with `chord`, treating existing Omablade bindings as free.
+# Stock Omarchy submenu binding descriptions that the opt-in Omablade shortcuts replace.
+omarchy_stock_description() {
+  case "$1" in
+    "SUPER + CTRL + C") printf 'Capture menu' ;;
+    "SUPER + CTRL + O") printf 'Toggle menu' ;;
+    "SUPER + CTRL + H") printf 'Hardware menu' ;;
+    "SUPER + CTRL + T"|"SUPER + SHIFT + CTRL + SPACE") printf 'Theme menu' ;;
+    "SUPER + ESCAPE") printf 'System menu' ;;
+    "SUPER + CTRL + V") printf 'Clipboard manager' ;;
+    "SUPER + CTRL + E") printf 'Emojis' ;;
+    *) printf '' ;;
+  esac
+}
+
+# Print binding lines that conflict with `chord`, treating existing Omablade bindings
+# and (when given) the stock Omarchy binding description `allowed_description` as free.
 binding_conflicts() {
-  local chord="$1" print_pattern legacy_pattern
+  local chord="$1" allowed_description="${2:-}" print_pattern legacy_pattern conflicts
   case "$chord" in
     "ALT + SPACE")
       print_pattern='^ALT[ +]+SPACE[[:space:]]'
@@ -776,20 +793,72 @@ binding_conflicts() {
       print_pattern='^(SUPER[ +]+SHIFT[ +]+ALT|SUPER[ +]+ALT[ +]+SHIFT)[ +]+SPACE[[:space:]]'
       legacy_pattern="(\"SUPER \+ SHIFT \+ ALT \+ SPACE\"|'SUPER \+ SHIFT \+ ALT \+ SPACE'|=[[:space:]]*SUPER SHIFT ALT, ?SPACE|=[[:space:]]*SUPER, ?SHIFT, ?ALT, ?SPACE)"
       ;;
+    "SUPER + CTRL + C")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+C[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ C\"|'SUPER \+ CTRL \+ C'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?C|=[[:space:]]*SUPER, ?CTRL, ?C)"
+      ;;
+    "SUPER + CTRL + O")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+O[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ O\"|'SUPER \+ CTRL \+ O'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?O|=[[:space:]]*SUPER, ?CTRL, ?O)"
+      ;;
+    "SUPER + CTRL + H")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+H[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ H\"|'SUPER \+ CTRL \+ H'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?H|=[[:space:]]*SUPER, ?CTRL, ?H)"
+      ;;
+    "SUPER + CTRL + T")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+T[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ T\"|'SUPER \+ CTRL \+ T'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?T|=[[:space:]]*SUPER, ?CTRL, ?T)"
+      ;;
+    "SUPER + SHIFT + CTRL + SPACE")
+      print_pattern='^(SUPER[ +]+SHIFT[ +]+CTRL|SUPER[ +]+CTRL[ +]+SHIFT|SHIFT[ +]+CTRL[ +]+SUPER|CTRL[ +]+SHIFT[ +]+SUPER)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"SUPER \+ SHIFT \+ CTRL \+ SPACE\"|'SUPER \+ SHIFT \+ CTRL \+ SPACE'|=[[:space:]]*(SUPER SHIFT CTRL|SHIFT CTRL SUPER), ?SPACE|=[[:space:]]*SUPER, ?SHIFT, ?CTRL, ?SPACE)"
+      ;;
+    "SUPER + ESCAPE")
+      print_pattern='^SUPER[ +]+ESCAPE[[:space:]]'
+      legacy_pattern="(\"SUPER \+ ESCAPE\"|'SUPER \+ ESCAPE'|=[[:space:]]*SUPER, ?ESCAPE)"
+      ;;
+    "SUPER + CTRL + V")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+V[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ V\"|'SUPER \+ CTRL \+ V'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?V|=[[:space:]]*SUPER, ?CTRL, ?V)"
+      ;;
+    "SUPER + CTRL + E")
+      print_pattern='^(SUPER[ +]+CTRL|CTRL[ +]+SUPER)[ +]+E[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ E\"|'SUPER \+ CTRL \+ E'|=[[:space:]]*(SUPER CTRL|CTRL SUPER), ?E|=[[:space:]]*SUPER, ?CTRL, ?E)"
+      ;;
+    "SUPER + CTRL + ALT + SPACE")
+      print_pattern='^(SUPER[ +]+CTRL[ +]+ALT|SUPER[ +]+ALT[ +]+CTRL)[ +]+SPACE[[:space:]]'
+      legacy_pattern="(\"SUPER \+ CTRL \+ ALT \+ SPACE\"|'SUPER \+ CTRL \+ ALT \+ SPACE'|=[[:space:]]*SUPER CTRL ALT, ?SPACE|=[[:space:]]*SUPER, ?CTRL, ?ALT, ?SPACE)"
+      ;;
     *)
       return 0
       ;;
   esac
   if command -v omarchy >/dev/null 2>&1; then
-    omarchy menu keybindings --print 2>/dev/null |
+    conflicts="$(omarchy menu keybindings --print 2>/dev/null |
       grep -E "$print_pattern" |
-      grep -viF -e 'Omablade' || true
+      grep -viF -e 'Omablade' || true)"
   else
-    grep -rnE "$legacy_pattern" "$hypr_dir" 2>/dev/null |
+    conflicts="$(grep -rnE "$legacy_pattern" "$hypr_dir" 2>/dev/null |
       grep -vF -e "$hypr_file:" |
       grep -vE '^\S+:[0-9]+:\s*(--|#)' |
-      grep -viF -e 'Omablade' || true
+      grep -viF -e 'Omablade' || true)"
   fi
+  if [[ -n $conflicts && -n $allowed_description ]]; then
+    conflicts="$(printf '%s\n' "$conflicts" | grep -vF -e "$allowed_description" || true)"
+  fi
+  if [[ -n $conflicts ]]; then
+    printf '%s\n' "$conflicts"
+  fi
+}
+
+# Print a Lua-quoted shell command invoking the Omablade binary with arguments.
+omablade_lua_cmd() {
+  local cmd arg
+  cmd="$(shell_quote_single "$native_bin")"
+  for arg in "$@"; do
+    cmd+=" $(shell_quote_single "$arg")"
+  done
+  lua_quote "$cmd"
 }
 
 shell_quote_single() {
@@ -1417,13 +1486,14 @@ cmd_install() {
 }
 
 cmd_setup_hyprland() {
-  local assume_yes=0 no_plugin=0 arg
+  local assume_yes=0 no_plugin=0 omarchy_keybindings=0 arg
   for arg in "$@"; do
     case "$arg" in
       --yes|-y) assume_yes=1 ;;
       --no-plugin) no_plugin=1 ;;
+      --omarchy-keybindings) omarchy_keybindings=1 ;;
       -h|--help) usage; return 0 ;;
-      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin] [--omarchy-keybindings]" ;;
     esac
   done
 
@@ -1436,6 +1506,13 @@ cmd_setup_hyprland() {
 
   local plan=() legacy_files=() file chosen_chord="" final_chord="" conflicts="" conflict_report="" candidate
   local -a candidate_chords=("ALT + SPACE" "ALT + SHIFT + SPACE" "SUPER + SHIFT + ALT + SPACE")
+  local -a omarchy_chords=(
+    "SUPER + CTRL + C" "SUPER + CTRL + O" "SUPER + CTRL + H"
+    "SUPER + CTRL + T" "SUPER + SHIFT + CTRL + SPACE" "SUPER + ESCAPE"
+    "SUPER + CTRL + V" "SUPER + CTRL + E" "SUPER + CTRL + ALT + SPACE"
+  )
+  local hypr_existed=0
+  if [[ -f $hypr_file ]]; then hypr_existed=1; fi
   for file in "$legacy_bindings" "$legacy_autostart"; do
     if grep -q -- '-- omablade: begin' "$file" 2>/dev/null; then
       legacy_files+=("$file")
@@ -1472,6 +1549,26 @@ cmd_setup_hyprland() {
     else
       plan+=("write $hypr_file, binding $chosen_chord to Omablade (starts daemon and watcher at login)")
     fi
+    if (( omarchy_keybindings )); then
+      local omarchy_conflict_report="" expected_description
+      for candidate in "${omarchy_chords[@]}"; do
+        expected_description="$(omarchy_stock_description "$candidate")"
+        conflicts="$(binding_conflicts "$candidate" "$expected_description")"
+        [[ -z $conflicts ]] && continue
+        omarchy_conflict_report+="${candidate}:"$'\n'"${conflicts}"$'\n'
+      done
+      if [[ -n $omarchy_conflict_report ]]; then
+        echo "these Omarchy keybinding chords are already bound by something other than Omarchy's stock submenu:" >&2
+        printf '%s' "$omarchy_conflict_report" >&2
+        die "unbind them, or leave --omarchy-keybindings off"
+      fi
+      plan+=("override the standard Omarchy submenu shortcuts with Omablade actions")
+      plan+=("bind SUPER + CTRL + ALT + SPACE to the stock Omarchy menu")
+    fi
+  fi
+
+  if (( omarchy_keybindings )) && (( hypr_existed )) && ! grep -q '^-- Omarchy submenu shortcuts' "$hypr_file" 2>/dev/null; then
+    echo "note: existing $hypr_file kept; remove it and rerun with --omarchy-keybindings to add the Omarchy shortcuts" >&2
   fi
 
   local needs_require=1
@@ -1493,10 +1590,18 @@ cmd_setup_hyprland() {
 
   if [[ ! -f $hypr_file ]]; then
     [[ -x $native_bin ]] || echo "warning: $native_bin is not installed yet; run: omablade-ctl install" >&2
-    local toggle_cmd background_cmd watch_cmd
+    local toggle_cmd background_cmd watch_cmd capture_cmd toggle_menu_cmd hardware_cmd
+    local theme_cmd system_cmd clipboard_cmd emoji_cmd
     toggle_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --toggle")"
     background_cmd="$(lua_quote "$(shell_quote_single "$native_bin") --background")"
     watch_cmd="$(lua_quote "$(shell_quote_single "$ext_dir/watch.sh")")"
+    capture_cmd="$(omablade_lua_cmd run "ext:omarchy/trigger-capture" --reveal)"
+    toggle_menu_cmd="$(omablade_lua_cmd run "ext:omarchy/trigger-toggle" --reveal)"
+    hardware_cmd="$(omablade_lua_cmd run "ext:omarchy/trigger-hardware" --reveal)"
+    theme_cmd="$(omablade_lua_cmd run "ext:omarchy/appearance-theme")"
+    system_cmd="$(omablade_lua_cmd run "ext:omarchy/system" --reveal)"
+    clipboard_cmd="$(omablade_lua_cmd "switchblade://mode/clipboard")"
+    emoji_cmd="$(omablade_lua_cmd "switchblade://mode/emoji")"
     {
       printf '%s\n' '-- Written by `omablade-ctl setup hyprland`. Safe to edit; rerunning setup keeps it.'
       printf '%s\n' "-- $chosen_chord opens Omablade; Super+Space stays Omarchy's own menu."
@@ -1507,6 +1612,18 @@ cmd_setup_hyprland() {
         printf '%s\n' '-- Start the launcher daemon and live Omarchy menu watcher at login.'
         printf 'o.exec_on_start(%s)\n' "$background_cmd"
         printf 'o.exec_on_start(%s)\n' "$watch_cmd"
+      fi
+      if (( omarchy_keybindings )); then
+        printf '%s\n' "-- Omarchy submenu shortcuts open Omablade mirrors; Super+Ctrl+Alt+Space opens Omarchy's stock menu."
+        printf 'o.rebind("SUPER + CTRL + C", "Capture menu (Omablade)", %s)\n' "$capture_cmd"
+        printf 'o.rebind("SUPER + CTRL + O", "Toggle menu (Omablade)", %s)\n' "$toggle_menu_cmd"
+        printf 'o.rebind("SUPER + CTRL + H", "Hardware menu (Omablade)", %s)\n' "$hardware_cmd"
+        printf 'o.rebind("SUPER + CTRL + T", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
+        printf 'o.rebind("SUPER + SHIFT + CTRL + SPACE", "Theme menu (Omablade)", %s)\n' "$theme_cmd"
+        printf 'o.rebind("SUPER + ESCAPE", "System menu (Omablade)", %s)\n' "$system_cmd"
+        printf 'o.rebind("SUPER + CTRL + V", "Clipboard (Omablade)", %s)\n' "$clipboard_cmd"
+        printf 'o.rebind("SUPER + CTRL + E", "Emoji (Omablade)", %s)\n' "$emoji_cmd"
+        printf '%s\n' 'o.bind("SUPER + CTRL + ALT + SPACE", "Omarchy menu", { menu = "root" })'
       fi
     } > "$hypr_file"
     echo "wrote $hypr_file (binds $chosen_chord to Omablade)"
@@ -1817,7 +1934,7 @@ case "$1" in
         shift
         cmd_setup_hyprland "$@"
         ;;
-      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin]" ;;
+      *) die "usage: omablade-ctl setup hyprland [--yes] [--no-plugin] [--omarchy-keybindings]" ;;
     esac
     ;;
   doctor)
