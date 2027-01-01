@@ -173,17 +173,19 @@ priv fn app_rebuild_rows(mut st: LauncherState, host: HostHandle) needs { AppSer
     match st.mode {
         ViewMode.Root => {
             if st.input.active_arg is .Some(StagedRootArg.Quicklink { ql }) {
+                let staged_browser = browser_quicklink_is_staged(ql)
                 let url = quicklink_url_for(ql, st.query)
                 let title = if std.text.trim(st.query).len() > 0 { quicklink_search_title(ql, st.query) } else { "Search ${ql.name}..." }
                 st.rows = [DisplayRow {
                     kind: DisplayRowKind.Quicklink,
                     title,
-                    subtitle: url.clone(),
-                    kind_label: "Quicklink",
+                    subtitle: if staged_browser { ql.name.clone() } else { url.clone() },
+                    kind_label: if staged_browser { "Browser" } else { "Quicklink" },
                     copy_text: url.clone(),
                     uri_key: quicklink_key(ql),
                     quicklink_id: ql.id,
                     quicklink_takes_arg: false,
+                    quicklink_browser: if staged_browser { ql.app.clone() } else { "" },
                     sf_symbol: ql.symbol.clone(),
                     url,
                 }]
