@@ -107,8 +107,8 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
 
     // Embedded release notes are Omablade's own, sorted newest-first, and keep literal dollar signs.
     let real = embedded_changelog_entries()
-    assert real.len() == 6
-    assert real[0].version == "0.1.5" && real[1].version == "0.1.4" && real[2].version == "0.1.3" && real[3].version == "0.1.2" && real[4].version == "0.1.1" && real[5].version == "0.1.0"
+    assert real.len() == 7
+    assert real[0].version == "0.1.6" && real[1].version == "0.1.5" && real[2].version == "0.1.4" && real[3].version == "0.1.3" && real[4].version == "0.1.2" && real[5].version == "0.1.1" && real[6].version == "0.1.0"
     assert whats_new_semver_cmp(real[0].version, real[1].version) == .Some(1)
     let dollar_b: u8 = '$'
     let dollar = std.text.from_scalar(dollar_b.to_u32())
@@ -116,17 +116,18 @@ test "whats_new combines skipped versions newest-first and drops other-platform 
     for e in real {
         assert release_is_valid_semver(e.version) && e.body.len() > 0
     }
-    assert std.text.contains(real[0].body, "Switchblade sync through v0.1.42")
-    assert std.text.contains(real[0].body, "Inline terminal sessions in a terminal window")
-    assert std.text.contains(real[1].body, "Inline interactive terminal")
-    assert std.text.contains(real[1].body, "Switchblade sync through v0.1.40")
-    assert std.text.contains(real[2].body, "Switchblade sync through v0.1.39")
-    assert std.text.contains(real[2].body, "Automatic Omarchy integration")
-    assert std.text.contains(real[3].body, "Switchblade through v0.1.29")
-    assert std.text.contains(real[3].body, "In-launcher file preview")
-    assert std.text.contains(real[4].body, "Send Feedback targets Omablade")
-    assert std.text.contains(real[4].body, want_state)
-    assert !std.text.contains(real[4].body, "Signed Windows builds")
+    assert std.text.contains(real[0].body, "Selecting any Omarchy menu action now hides Omablade")
+    assert std.text.contains(real[1].body, "Switchblade sync through v0.1.42")
+    assert std.text.contains(real[1].body, "Inline terminal sessions in a terminal window")
+    assert std.text.contains(real[2].body, "Inline interactive terminal")
+    assert std.text.contains(real[2].body, "Switchblade sync through v0.1.40")
+    assert std.text.contains(real[3].body, "Switchblade sync through v0.1.39")
+    assert std.text.contains(real[3].body, "Automatic Omarchy integration")
+    assert std.text.contains(real[4].body, "Switchblade through v0.1.29")
+    assert std.text.contains(real[4].body, "In-launcher file preview")
+    assert std.text.contains(real[5].body, "Send Feedback targets Omablade")
+    assert std.text.contains(real[5].body, want_state)
+    assert !std.text.contains(real[5].body, "Signed Windows builds")
 }
 
 test "whats_new release links point at Omablade releases" {
