@@ -64,12 +64,10 @@ release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/
 release_base="${release_base%/}"
 release_workflow="$release_repo/.github/workflows/omablade-release.yml"
 terminal_dir="$state_dir/terminal"
-terminal_in="$terminal_dir/in"
+terminal_sessions_dir="$terminal_dir/sessions"
+terminal_current_file="$terminal_dir/current"
 terminal_out="$terminal_dir/out"
-terminal_pid_file="$terminal_dir/pid"
-terminal_wrapper_file="$terminal_dir/wrapper"
 terminal_status_file="$terminal_dir/status"
-terminal_marker_file="$terminal_dir/marker"
 sdk_cleanup=""
 release_cleanup=""
 prebuilt_bin_path=""
@@ -160,6 +158,7 @@ Inline terminal
   terminal start [--cols N] [--rows N] -- <command>
                          Start an interactive PTY session for <command>
   terminal input <text> Send text to the running terminal
+  terminal open        Migrate the current inline session into a terminal window
   terminal stop        Stop the terminal and remove its session files
   terminal status      Print running, exited <code>, or stopped
 
@@ -2683,14 +2682,44 @@ cmd_opencode() {
   esac
 }
 
-terminal_stop() {
-  local pid wrapper marker
-  if [[ -f $terminal_pid_file ]]; then
-    pid="$(tr -d '[:space:]' < "$terminal_pid_file" 2>/dev/null || true)"
+terminal_current_id() {
+  local id=""
+  if [[ -r $terminal_current_file ]]; then
+    id="$(tr -d '[:space:]' < "$terminal_current_file" 2>/dev/null || true)"
+  fi
+  [[ $id =~ ^[A-Za-z0-9._-]+$ ]] || id=""
+  printf '%s' "$id"
+}
+
+terminal_session_dir() {
+  printf '%s/%s' "$terminal_sessions_dir" "$1"
+}
+
+shell_quote_single() {
+  local s="$1"
+  printf "'%s'" "${s//\'/\'\\\'\'}"
+}
+
+terminal_tmux_name() {
+  local sdir="$1" name=""
+  if [[ -r $sdir/tmux-name ]]; then
+    name="$(tr -d '[:space:]' < "$sdir/tmux-name" 2>/dev/null || true)"
+  fi
+  [[ $name =~ ^[A-Za-z0-9_-]+$ ]] || name=""
+  printf '%s' "$name"
+}
+
+terminal_stop_session() {
+  local sdir="$1" tmux_name="" pid wrapper marker i
+  tmux_name="$(terminal_tmux_name "$sdir")"
+  if [[ -n $tmux_name ]] && command -v tmux >/dev/null 2>&1; then
+    tmux -L "$tmux_name" kill-server >/dev/null 2>&1 || true
+  fi
+  if [[ -f $sdir/pid ]]; then
+    pid="$(tr -d '[:space:]' < "$sdir/pid" 2>/dev/null || true)"
     if [[ $pid =~ ^[0-9]+$ ]]; then
       kill -TERM -- "-$pid" 2>/dev/null || true
       kill -TERM "$pid" 2>/dev/null || true
-      local i
       for i in 1 2 3 4 5; do
         kill -0 "$pid" 2>/dev/null || break
         sleep 0.1
@@ -2699,21 +2728,186 @@ terminal_stop() {
       kill -KILL "$pid" 2>/dev/null || true
     fi
   fi
-  if [[ -f $terminal_wrapper_file ]]; then
-    wrapper="$(tr -d '[:space:]' < "$terminal_wrapper_file" 2>/dev/null || true)"
+  if [[ -f $sdir/wrapper ]]; then
+    wrapper="$(tr -d '[:space:]' < "$sdir/wrapper" 2>/dev/null || true)"
     if [[ $wrapper =~ ^[0-9]+$ ]]; then
       kill -TERM "$wrapper" 2>/dev/null || true
       kill -KILL "$wrapper" 2>/dev/null || true
     fi
   fi
-  if [[ -f $terminal_marker_file ]]; then
-    marker="$(cat "$terminal_marker_file" 2>/dev/null || true)"
+  if [[ -f $sdir/marker ]]; then
+    marker="$(cat "$sdir/marker" 2>/dev/null || true)"
     if [[ -n $marker ]] && command -v pkill >/dev/null 2>&1; then
       pkill -TERM -f -- "$marker" 2>/dev/null || true
       pkill -KILL -f -- "$marker" 2>/dev/null || true
     fi
   fi
-  rm -rf "$terminal_dir"
+  rm -rf "$sdir"
+}
+
+terminal_stop() {
+  local id sdir
+  id="$(terminal_current_id)"
+  if [[ -n $id ]]; then
+    sdir="$(terminal_session_dir "$id")"
+    terminal_stop_session "$sdir"
+  fi
+  rm -f "$terminal_current_file" "$terminal_out" "$terminal_status_file"
+  rmdir "$terminal_sessions_dir" 2>/dev/null || true
+  if [[ ! -d $terminal_sessions_dir && -d $terminal_dir ]]; then
+    rm -f "$terminal_dir/in" "$terminal_dir/pid" "$terminal_dir/wrapper" "$terminal_dir/status" "$terminal_dir/marker"
+    rm -rf "$terminal_dir"
+  fi
+}
+
+terminal_start_session() {
+  local cols="$1" rows="$2" command="$3"
+  local id="s$(date +%s)$$${RANDOM:-0}"
+  local sdir tmux_name
+  sdir="$(terminal_session_dir "$id")"
+  tmux_name="omb-$id"
+  local out="$sdir/out" status="$sdir/status"
+  mkdir -p "$sdir"
+  chmod 700 "$terminal_dir" "$terminal_sessions_dir" "$sdir" 2>/dev/null || true
+  : > "$out"
+  chmod 600 "$out"
+  if command -v tmux >/dev/null 2>&1; then
+    printf '%s\n' "$tmux_name" > "$sdir/tmux-name"
+    local qinner
+    printf -v qinner 'export TERM=xterm-256color; pwd > %s; %s; rc=$?; pwd > %s; printf "%%s\\n" "$rc" > %s; exit "$rc"' \
+      "$(shell_quote_single "$sdir/cwd")" "$command" "$(shell_quote_single "$sdir/cwd")" "$(shell_quote_single "$status")"
+    tmux -L "$tmux_name" -f /dev/null new-session -d -s term -x "$cols" -y "$rows" "sleep 5" || {
+      rm -rf "$sdir"
+      die "terminal start could not create a tmux session"
+    }
+    tmux -L "$tmux_name" set-option -g status off >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" set-option -g remain-on-exit on >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" set-option -g remain-on-exit-format "" >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" set-option -g history-limit 50000 >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" set-option -g default-terminal "xterm-256color" >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" set-option -g mouse on >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" pipe-pane -o -t term "exec cat >> $(shell_quote_single "$out")" >/dev/null 2>&1 || true
+    tmux -L "$tmux_name" respawn-pane -k -t term "/bin/bash -lc $(shell_quote_single "$qinner")" || {
+      tmux -L "$tmux_name" kill-server >/dev/null 2>&1 || true
+      rm -rf "$sdir"
+      die "terminal start could not start the command"
+    }
+  else
+    command -v script >/dev/null 2>&1 || die "terminal start requires tmux or util-linux script"
+    command -v mkfifo >/dev/null 2>&1 || die "terminal start requires mkfifo"
+    mkfifo -m 600 "$sdir/in"
+    local marker="omablade-terminal-session-$id"
+    printf '%s\n' "$marker" > "$sdir/marker"
+    local quoted
+    quoted="$(shell_quote_single "$command")"
+    local inner="export TERM=xterm-256color; stty rows $rows cols $cols 2>/dev/null; exec /bin/bash -lc $quoted # $marker"
+    (
+      exec 3<> "$sdir/in"
+      if command -v setsid >/dev/null 2>&1; then
+        setsid script -q -f -e -c "$inner" /dev/null <&3 >"$out" 2>&1 &
+      else
+        script -q -f -e -c "$inner" /dev/null <&3 >"$out" 2>&1 &
+      fi
+      local child=$!
+      printf '%s\n' "$child" > "$sdir/pid"
+      local rc=0
+      wait "$child" || rc=$?
+      printf '%s\n' "$rc" > "$status"
+    ) </dev/null >/dev/null 2>&1 &
+    printf '%s\n' "$!" > "$sdir/wrapper"
+  fi
+  printf '%s\n' "$id" > "$terminal_current_file"
+  ln -sfn "sessions/$id/out" "$terminal_out"
+  ln -sfn "sessions/$id/status" "$terminal_status_file"
+}
+
+terminal_input_text() {
+  local text="$1" id sdir tmux_name dead hex
+  id="$(terminal_current_id)"
+  [[ -n $id ]] || die "no inline terminal session is running"
+  sdir="$(terminal_session_dir "$id")"
+  tmux_name="$(terminal_tmux_name "$sdir")"
+  if [[ -n $tmux_name ]] && command -v tmux >/dev/null 2>&1 && tmux -L "$tmux_name" has-session -t term 2>/dev/null; then
+    dead="$(tmux -L "$tmux_name" display-message -p -t term '#{pane_dead}' 2>/dev/null || true)"
+    [[ $dead == "1" ]] && return 0
+    hex="$(printf '%s' "$text" | od -An -v -tx1 | tr -s ' \n' ' ')"
+    hex="${hex# }"
+    hex="${hex% }"
+    [[ -n $hex ]] || return 0
+    # Word splitting is intended: send-keys -H takes a list of hex byte arguments.
+    tmux -L "$tmux_name" send-keys -t term -H $hex 2>/dev/null || true
+  elif [[ -p $sdir/in ]]; then
+    printf '%s' "$text" 1<>"$sdir/in"
+  else
+    die "no inline terminal session is running"
+  fi
+}
+
+terminal_launch_external() {
+  local sdir="$1" self="$2" title="Omablade Terminal"
+  local -a launcher
+  if command -v omarchy-launch-tui >/dev/null 2>&1; then
+    launcher=(omarchy-launch-tui --app-id=org.omablade.terminal --title="$title" "$self" terminal attach-view "$sdir")
+  elif command -v omarchy-launch-terminal >/dev/null 2>&1; then
+    launcher=(omarchy-launch-terminal --dir="$PWD" -e "$self" terminal attach-view "$sdir")
+  elif command -v xdg-terminal-exec >/dev/null 2>&1; then
+    launcher=(xdg-terminal-exec -- "$self" terminal attach-view "$sdir")
+  elif [[ -n ${TERMINAL:-} ]]; then
+    local -a term_argv
+    read -r -a term_argv <<< "$TERMINAL"
+    launcher=("${term_argv[@]}" -e "$self" terminal attach-view "$sdir")
+  else
+    return 1
+  fi
+  if [[ ${launcher[0]} == omarchy-launch-tui ]]; then
+    OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}" nohup "${launcher[@]}" </dev/null >/dev/null 2>&1 &
+  else
+    nohup "${launcher[@]}" </dev/null >/dev/null 2>&1 &
+  fi
+}
+
+terminal_attach_view() {
+  local sdir="$1"
+  [[ -n $sdir && -d $sdir ]] || die "terminal session is unavailable"
+  local tmux_name="" tmux_bin="" dead="" history="" cwd=""
+  tmux_bin="$(command -v tmux 2>/dev/null || true)"
+  tmux_name="$(terminal_tmux_name "$sdir")"
+  terminal_attach_sdir="$sdir"
+  terminal_attach_tmux="$tmux_name"
+  trap 'if [[ -n ${terminal_attach_tmux:-} ]] && command -v tmux >/dev/null 2>&1; then tmux -L "$terminal_attach_tmux" kill-server >/dev/null 2>&1 || true; fi; rm -rf "${terminal_attach_sdir:-}"' HUP TERM INT
+  if [[ -n $tmux_bin && -n $tmux_name ]] && "$tmux_bin" -L "$tmux_name" has-session -t term 2>/dev/null; then
+    dead="$("$tmux_bin" -L "$tmux_name" display-message -p -t term '#{pane_dead}' 2>/dev/null || true)"
+    if [[ $dead != "1" ]]; then
+      "$tmux_bin" -L "$tmux_name" set-option -g mouse on >/dev/null 2>&1 || true
+      "$tmux_bin" -L "$tmux_name" set-option -g remain-on-exit on >/dev/null 2>&1 || true
+      "$tmux_bin" -L "$tmux_name" set-option -g remain-on-exit-format "" >/dev/null 2>&1 || true
+      "$tmux_bin" -L "$tmux_name" set-hook -g pane-died 'detach-client' >/dev/null 2>&1 || true
+      "$tmux_bin" -L "$tmux_name" attach -t term || true
+      dead="$("$tmux_bin" -L "$tmux_name" display-message -p -t term '#{pane_dead}' 2>/dev/null || true)"
+    fi
+    if [[ $dead == "1" ]]; then
+      history="$("$tmux_bin" -L "$tmux_name" capture-pane -p -J -S - -E - -t term 2>/dev/null | tr -d '\000' |
+        awk '{ lines[NR] = $0 } END { last = NR; while (last > 0 && lines[last] == "") last--; for (i = 1; i <= last; i++) print lines[i] }')"
+      "$tmux_bin" -L "$tmux_name" kill-server >/dev/null 2>&1 || true
+      if [[ -f $sdir/cwd ]]; then cwd="$(cat "$sdir/cwd" 2>/dev/null || true)"; fi
+      if [[ -n $history ]]; then
+        printf '\033[2J\033[H'
+        printf '%s\n' "$history"
+      fi
+      if [[ -n $cwd && -d $cwd ]]; then cd "$cwd" || true; fi
+      rm -rf "$sdir"
+      exec "${SHELL:-/bin/bash}" -l
+    fi
+    "$tmux_bin" -L "$tmux_name" kill-server >/dev/null 2>&1 || true
+    rm -rf "$sdir"
+  elif [[ -f $sdir/out ]]; then
+    printf '\033[2J\033[H'
+    cat "$sdir/out" 2>/dev/null || true
+    terminal_stop_session "$sdir"
+  else
+    terminal_stop_session "$sdir"
+  fi
+  exec "${SHELL:-/bin/bash}" -l
 }
 
 cmd_terminal() {
@@ -2721,11 +2915,11 @@ cmd_terminal() {
   if (( $# > 0 )); then shift; fi
   case "$sub" in
     start)
-      local cols=84 rows=24 command="" quoted inner marker rc
+      local cols=84 rows=24 command=""
       while (( $# > 0 )); do
         case "$1" in
           --cols) cols="${2:-84}"; shift 2 ;;
-          --rows) rows="${2:-18}"; shift 2 ;;
+          --rows) rows="${2:-24}"; shift 2 ;;
           --) shift; command="$*"; break ;;
           *) command="$1"; shift ;;
         esac
@@ -2739,51 +2933,50 @@ cmd_terminal() {
       (( cols > 240 )) && cols=240
       (( rows < 5 )) && rows=5
       (( rows > 80 )) && rows=80
-      command -v script >/dev/null 2>&1 || die "terminal start requires util-linux script"
-      command -v mkfifo >/dev/null 2>&1 || die "terminal start requires mkfifo"
       terminal_stop
-      mkdir -p "$terminal_dir"
-      chmod 700 "$terminal_dir"
-      mkfifo -m 600 "$terminal_in"
-      : > "$terminal_out"
-      chmod 600 "$terminal_out"
-      marker="omablade-terminal-session-$$-$(date +%s)"
-      printf '%s\n' "$marker" > "$terminal_marker_file"
-      quoted="'${command//\'/\'\\\'\'}'"
-      inner="export TERM=xterm-256color; stty rows $rows cols $cols 2>/dev/null; exec /bin/bash -lc $quoted # $marker"
-      (
-        exec 3<> "$terminal_in"
-        if command -v setsid >/dev/null 2>&1; then
-          setsid script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
-        else
-          script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
-        fi
-        local child=$!
-        printf '%s\n' "$child" > "$terminal_pid_file"
-        rc=0
-        wait "$child" || rc=$?
-        printf '%s\n' "$rc" > "$terminal_status_file"
-      ) </dev/null >/dev/null 2>&1 &
-      printf '%s\n' "$!" > "$terminal_wrapper_file"
+      terminal_start_session "$cols" "$rows" "$command"
       ;;
     input)
-      [[ -p $terminal_in ]] || die "no inline terminal session is running"
-      printf '%s' "$*" 1<>"$terminal_in"
+      terminal_input_text "$*"
+      ;;
+    open)
+      local id sdir self
+      id="$(terminal_current_id)"
+      [[ -n $id ]] || die "no inline terminal session is open"
+      sdir="$(terminal_session_dir "$id")"
+      [[ -d $sdir ]] || die "terminal session is unavailable"
+      self="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+      terminal_launch_external "$sdir" "$self" || die "no terminal emulator found (install omarchy-launch-tui or set TERMINAL)"
+      rm -f "$terminal_current_file" "$terminal_out" "$terminal_status_file"
+      ;;
+    attach-view)
+      terminal_attach_view "${1:-}"
       ;;
     stop)
       terminal_stop
       ;;
     status)
-      if [[ -f $terminal_status_file ]]; then
-        printf 'exited %s\n' "$(tr -d '[:space:]' < "$terminal_status_file")"
-      elif [[ -f $terminal_pid_file ]]; then
-        printf 'running %s\n' "$(tr -d '[:space:]' < "$terminal_pid_file")"
-      else
+      local id sdir tmux_name dead
+      id="$(terminal_current_id)"
+      if [[ -z $id ]]; then
         printf 'stopped\n'
+      elif [[ -f $terminal_status_file ]]; then
+        printf 'exited %s\n' "$(tr -d '[:space:]' < "$terminal_status_file")"
+      else
+        sdir="$(terminal_session_dir "$id")"
+        tmux_name="$(terminal_tmux_name "$sdir")"
+        if [[ -n $tmux_name ]] && command -v tmux >/dev/null 2>&1 && tmux -L "$tmux_name" has-session -t term 2>/dev/null; then
+          dead="$(tmux -L "$tmux_name" display-message -p -t term '#{pane_dead}' 2>/dev/null || true)"
+          if [[ $dead == "1" ]]; then printf 'exited 0\n'; else printf 'running %s\n' "$id"; fi
+        elif [[ -f $sdir/pid ]] && kill -0 "$(tr -d '[:space:]' < "$sdir/pid" 2>/dev/null || echo 0)" 2>/dev/null; then
+          printf 'running %s\n' "$(tr -d '[:space:]' < "$sdir/pid")"
+        else
+          printf 'stopped\n'
+        fi
       fi
       ;;
     *)
-      die "usage: omablade-ctl terminal start [--cols N] [--rows N] -- <command> | input <text> | stop | status"
+      die "usage: omablade-ctl terminal start [--cols N] [--rows N] -- <command> | input <text> | open | stop | status"
       ;;
   esac
 }

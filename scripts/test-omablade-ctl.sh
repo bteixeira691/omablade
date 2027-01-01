@@ -101,6 +101,11 @@ cat > "$STUB_BIN/omarchy-shell" <<'SH'
 #!/usr/bin/env bash
 exit 0
 SH
+cat > "$STUB_BIN/omarchy-launch-tui" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$HOME/terminal-launch.log"
+exit 0
+SH
 cat > "$STUB_BIN/hyprctl" <<'SH'
 #!/usr/bin/env bash
 exit 0
@@ -1581,7 +1586,8 @@ test_auto_update() {
   echo "== test 12e: Omablade automatic updates"
   local h version release prebuilt api next_version next_prebuilt
   version="$(tr -d '[:space:]' < "$CASE_REPO/VERSION")"
-  next_version="0.1.4"
+  IFS=. read -r major minor patch <<< "$version"
+  next_version="$major.$minor.$((patch + 1))"
   release="$CASE_DIR/release"
   prebuilt="$CASE_DIR/prebuilt-$version"
   next_prebuilt="$CASE_DIR/prebuilt-$next_version"
@@ -2603,7 +2609,7 @@ EOF
 }
 
 test_inline_terminal() {
-  local h dir i pid
+  local h dir i id sdir
   new_case inline-terminal
   new_home term-live
   h=$CASE_HOME
@@ -2614,7 +2620,7 @@ test_inline_terminal() {
 
   ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo ready; read -r name; printf "got:%s\n" "$name"'
   for i in $(seq 1 30); do
-    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'ready' "$dir/out" && break
+    [[ -s $dir/current && -f $dir/out ]] && grep -qF 'ready' "$dir/out" && break
     sleep 0.1
   done
   assert_contains "$dir/out" "ready" "terminal printed its first prompt"
@@ -2638,23 +2644,83 @@ test_inline_terminal() {
   dir="$h/.local/state/omablade/terminal"
   ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo live; sleep 30'
   for i in $(seq 1 30); do
-    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'live' "$dir/out" && break
+    [[ -s $dir/current && -f $dir/out ]] && grep -qF 'live' "$dir/out" && break
     sleep 0.1
   done
   assert_contains "$dir/out" "live" "terminal printed before being stopped"
-  pid="$(cat "$dir/pid")"
+  id="$(tr -d '[:space:]' < "$dir/current")"
+  sdir="$dir/sessions/$id"
   ctl_ok "$h" terminal stop
   [[ ! -e $dir ]] || fail "terminal stop left session directory behind"
-  sleep 0.2
-  if kill -0 "$pid" 2>/dev/null; then
-    fail "terminal stop left the process running"
-  fi
+  [[ ! -e $sdir ]] || fail "terminal stop left the session directory behind"
   ctl_ok "$h" terminal status
   assert_eq "stopped" "$LAST_OUT" "terminal status reports stopped after stop"
   echo "  ok"
 }
 
+test_inline_terminal_migration() {
+  local h dir i id sdir shell_log tmux_name
+  new_case inline-terminal-migration
+  new_home term-migrate
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+
+  ctl_ok "$h" terminal start --cols 60 --rows 10 -- 'echo migrated-history; sleep 30'
+  for i in $(seq 1 30); do
+    [[ -s $dir/current && -f $dir/out ]] && grep -qF 'migrated-history' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "migrated-history" "terminal produced migration history"
+  id="$(tr -d '[:space:]' < "$dir/current")"
+  sdir="$dir/sessions/$id"
+
+  ctl_ok "$h" terminal open
+  [[ ! -e $dir/current && ! -L $dir/out ]] || fail "terminal open did not detach the inline session"
+  [[ -d $sdir ]] || fail "terminal open removed the tmux session directory"
+  for i in $(seq 1 30); do
+    [[ -f $h/terminal-launch.log ]] && break
+    sleep 0.1
+  done
+  assert_contains "$h/terminal-launch.log" "attach-view" "terminal open launched the terminal helper"
+  assert_contains "$h/terminal-launch.log" "$sdir" "terminal open passed the session directory"
+  ctl_ok "$h" terminal status
+  assert_eq "stopped" "$LAST_OUT" "detached session is no longer the inline session"
+  if command -v tmux >/dev/null 2>&1 && [[ -r $sdir/tmux-name ]]; then
+    tmux_name="$(tr -d '[:space:]' < "$sdir/tmux-name" 2>/dev/null || true)"
+    [[ -n $tmux_name ]] && tmux -L "$tmux_name" kill-server 2>/dev/null || true
+  fi
+  rm -rf "$sdir"
+
+  # Replaying a finished session prints its full scrollback before starting a shell.
+  new_home term-replay
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+  mkdir -p "$CASE_DIR/shell"
+  printf '#!/bin/sh\necho SHELL-READY\n' > "$CASE_DIR/shell/fake"
+  chmod +x "$CASE_DIR/shell/fake"
+  ctl_ok "$h" terminal start --cols 40 --rows 6 -- 'echo history-one; echo history-two; sleep 0.2'
+  for i in $(seq 1 30); do
+    id="$(tr -d '[:space:]' < "$dir/current" 2>/dev/null || true)"
+    [[ -n $id && -f "$dir/sessions/$id/status" ]] && break
+    sleep 0.1
+  done
+  sdir="$dir/sessions/$id"
+  shell_log="$CASE_DIR/attach-view.out"
+  if ! env HOME="$h" XDG_STATE_HOME="$h/.local/state" SHELL="$CASE_DIR/shell/fake" \
+      "$CASE_REPO/bin/omablade-ctl" terminal attach-view "$sdir" > "$shell_log" 2>&1; then
+    cat "$shell_log" >&2
+    fail "attach-view failed"
+  fi
+  assert_contains "$shell_log" "history-one" "attach-view replayed scrollback"
+  assert_contains "$shell_log" "history-two" "attach-view replayed the full scrollback"
+  assert_contains "$shell_log" "SHELL-READY" "attach-view opened a shell after replay"
+  [[ ! -e $sdir ]] || fail "attach-view left the session directory behind"
+  ctl_ok "$h" terminal stop
+  echo "  ok"
+}
+
 test_inline_terminal
+test_inline_terminal_migration
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
