@@ -1,0 +1,202 @@
+/// Inline terminal lifecycle, key encoding and background output polling.
+/// The PTY itself lives in `bin/omablade-ctl terminal`; Blood talks to it through
+/// session files under the XDG state directory so the daemon never blocks on a child.
+namespace switchblade
+
+pub fn terminal_state_dir(st: LauncherState) -> str {
+    if st.rt.xdg_state_home.len() > 0 {
+        "${st.rt.xdg_state_home}/omablade/terminal"
+    } else if st.rt.user_home.len() > 0 {
+        "${st.rt.user_home}/.local/state/omablade/terminal"
+    } else {
+        "${st.home}/.local/state/omablade/terminal"
+    }
+}
+
+pub fn terminal_helper_path(st: LauncherState) -> str {
+    if st.rt.user_home.len() > 0 { "${st.rt.user_home}/.local/bin/omablade-ctl" } else { "omablade-ctl" }
+}
+
+pub fn terminal_out_path(st: LauncherState) -> str {
+    "${terminal_state_dir(st)}/out"
+}
+
+pub fn terminal_status_path(st: LauncherState) -> str {
+    "${terminal_state_dir(st)}/status"
+}
+
+/// Replace Root results with the `Run in terminal` row while the query starts with `>`.
+pub fn app_terminal_apply_query(mut st: LauncherState) {
+    if !(st.scope is SearchScope.Root) || st.input.active_arg is .Some || screenshots_is_active(st) { return }
+    match terminal_command_from_query(st.query) {
+        .Some(cmd) => st.rows = [terminal_row(cmd)]
+        .None => ()
+    }
+}
+
+pub fn app_terminal_open(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, command: str, now_ns: u64) needs { AppServices, std.sys.Clock } {
+    st.term = TerminalState {
+        command: command.clone(),
+        started: true,
+        running: true,
+        screen: terminal_blank_screen(),
+        lines: terminal_blank_lines(),
+        last_poll_ns: now_ns,
+    }
+    st.overlay.card = PanelCard.Terminal
+    app_set_query_plain(mut st, "")
+    let helper = terminal_helper_path(st)
+    let started = Shell.run_process(helper, [
+        "terminal".clone(),
+        "start".clone(),
+        "--cols".clone(),
+        "${TERM_COLS}",
+        "--rows".clone(),
+        "${TERM_ROWS}",
+        "--".clone(),
+        command.clone(),
+    ])
+    if !started {
+        st.term.running = false
+        st.term.error = "Couldn't start the inline terminal".clone()
+    }
+    app_refresh_results(mut st, mut vs, host)
+    st.dirty = true
+}
+
+pub fn app_terminal_stop(mut st: LauncherState) needs { Shell } {
+    if !st.term.started { return }
+    let helper = terminal_helper_path(st)
+    let _ = Shell.run_process(helper, ["terminal".clone(), "stop".clone()])
+    st.term.started = false
+    st.term.running = false
+}
+
+/// Stop the session and drop its state without refreshing Root (hide, click outside).
+pub fn app_terminal_discard(mut st: LauncherState) needs { Shell } {
+    app_terminal_stop(mut st)
+    st.term = TerminalState {}
+    if st.overlay.card is PanelCard.Terminal { app_close_card(mut st) }
+}
+
+/// Esc: stop the terminal, close the card and return to an empty Root query.
+pub fn app_terminal_close(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    app_terminal_discard(mut st)
+    app_set_query_plain(mut st, "")
+    app_refresh_results(mut st, mut vs, host)
+    st.dirty = true
+}
+
+/// Encode one key event into the bytes a PTY expects and queue them for the next tick.
+pub fn app_terminal_handle_card_key(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, key: u32, mods: u32, now_ns: u64) needs { AppServices, std.sys.Fs, std.sys.Clock } {
+    if key == KEY_ESCAPE {
+        app_terminal_close(mut st, mut vs, host, now_ns)
+    } else if KeyMods.from_bits(mods).only_cmd() && key == 'q' {
+        st.should_quit = true
+    } else {
+        app_terminal_key(mut st, key, mods)
+    }
+}
+
+pub fn terminal_key_sequence(key: u32, mods: u32) -> str {
+    let m = KeyMods.from_bits(mods)
+    if m.ctrl && key >= 'a' && key <= 'z' {
+        std.text.from_scalar(key - 'a' + 1)
+    } else if key == KEY_RETURN {
+        "\r".clone()
+    } else if key == KEY_BACKSPACE {
+        "\x7f".clone()
+    } else if key == KEY_TAB {
+        if m.shift { "\x1b[Z".clone() } else { "\t".clone() }
+    } else if key == KEY_UP {
+        "\x1b[A".clone()
+    } else if key == KEY_DOWN {
+        "\x1b[B".clone()
+    } else if key == KEY_RIGHT {
+        "\x1b[C".clone()
+    } else if key == KEY_LEFT {
+        "\x1b[D".clone()
+    } else if key == KEY_HOME {
+        "\x1b[H".clone()
+    } else if key == KEY_END {
+        "\x1b[F".clone()
+    } else if key == KEY_PAGEUP {
+        "\x1b[5~".clone()
+    } else if key == KEY_PAGEDOWN {
+        "\x1b[6~".clone()
+    } else if key == KEY_DELETE {
+        "\x1b[3~".clone()
+    } else if key == ' ' {
+        " ".clone()
+    } else {
+        "".clone()
+    }
+}
+
+pub fn app_terminal_key(mut st: LauncherState, key: u32, mods: u32) {
+    let seq = terminal_key_sequence(key, mods)
+    if seq.len() > 0 && st.term.started { st.term.pending_input.push(seq) }
+}
+
+/// Queue printable text (typed characters, paste) for the terminal.
+pub fn app_terminal_text(mut st: LauncherState, text: str) {
+    if st.term.started && text.len() > 0 { st.term.pending_input.push(text) }
+}
+
+pub fn app_terminal_tick(mut st: LauncherState, host: HostHandle, now_ns: u64) needs { Shell, std.sys.Fs } {
+    if !(st.overlay.card is PanelCard.Terminal) { return }
+    if st.term.pending_input.len() > 0 {
+        let input = st.term.pending_input.clone()
+        st.term.pending_input = ""
+        if st.term.started {
+            let helper = terminal_helper_path(st)
+            let _ = Shell.run_process(helper, ["terminal".clone(), "input".clone(), input])
+        }
+    }
+    if !st.term.started { return }
+    if st.term.last_poll_ns != 0 && now_ns >= st.term.last_poll_ns && now_ns - st.term.last_poll_ns < TERM_POLL_INTERVAL_NS { return }
+    st.term.last_poll_ns = now_ns
+    terminal_poll_output(mut st)
+    if st.term.running && (st.term.last_status_ns == 0 || now_ns >= st.term.last_status_ns && now_ns - st.term.last_status_ns >= TERM_STATUS_INTERVAL_NS) {
+        st.term.last_status_ns = now_ns
+        terminal_poll_status(mut st)
+    }
+}
+
+priv fn terminal_poll_output(mut st: LauncherState) needs { std.sys.Fs } {
+    let path = terminal_out_path(st)
+    let meta = match (try std.sys.Fs.stat(path)).ok() {
+        .Some(m) => m
+        .None => return
+    }
+    if meta.len <= st.term.read_offset { return }
+    let want = std.num.min(meta.len - st.term.read_offset, 524288)
+    let fd = match (try std.sys.Fs.open(path, std.sys.OpenHow.Read)).ok() {
+        .Some(f) => f
+        .None => return
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    let buf = std.bytes.Bytes.with_capacity(want + 1)
+    let n = match (try std.sys.Fs.read_at(fd, st.term.read_offset, want, mut buf)).ok() {
+        .Some(count) => count
+        .None => 0
+    }
+    if n == 0 { return }
+    st.term.read_offset += n
+    terminal_feed(mut st.term, std.text.from_utf8_lossy(buf.view_of()))
+    st.term.lines = terminal_render(st.term)
+    st.dirty = true
+}
+
+priv fn terminal_poll_status(mut st: LauncherState) needs { std.sys.Fs } {
+    let path = terminal_status_path(st)
+    let raw = match (try std.sys.Fs.read_text(path)).ok() {
+        .Some(text) => text
+        .None => return
+    }
+    let code = std.text.trim(raw)
+    if code.len() == 0 { return }
+    st.term.running = false
+    st.term.exit_note = code.clone()
+    st.dirty = true
+}

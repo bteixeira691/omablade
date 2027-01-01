@@ -63,6 +63,13 @@ release_repo="bteixeira691/omablade"
 release_base="${OMABLADE_RELEASE_BASE:-https://github.com/bteixeira691/omablade/releases/download}"
 release_base="${release_base%/}"
 release_workflow="$release_repo/.github/workflows/omablade-release.yml"
+terminal_dir="$state_dir/terminal"
+terminal_in="$terminal_dir/in"
+terminal_out="$terminal_dir/out"
+terminal_pid_file="$terminal_dir/pid"
+terminal_wrapper_file="$terminal_dir/wrapper"
+terminal_status_file="$terminal_dir/status"
+terminal_marker_file="$terminal_dir/marker"
 sdk_cleanup=""
 release_cleanup=""
 prebuilt_bin_path=""
@@ -148,6 +155,13 @@ OpenCode
                          (`opencode serve --service`). Uses the OpenCode CLI
                          on PATH (or ~/.opencode/bin, ~/.local/bin); status
                          exits non-zero when the server is stopped
+
+Inline terminal
+  terminal start [--cols N] [--rows N] -- <command>
+                         Start an interactive PTY session for <command>
+  terminal input <text> Send text to the running terminal
+  terminal stop        Stop the terminal and remove its session files
+  terminal status      Print running, exited <code>, or stopped
 
 A development checkout passed to install is linked into
 ~/.config/omarchy/plugins and enabled.
@@ -2669,6 +2683,111 @@ cmd_opencode() {
   esac
 }
 
+terminal_stop() {
+  local pid wrapper marker
+  if [[ -f $terminal_pid_file ]]; then
+    pid="$(tr -d '[:space:]' < "$terminal_pid_file" 2>/dev/null || true)"
+    if [[ $pid =~ ^[0-9]+$ ]]; then
+      kill -TERM -- "-$pid" 2>/dev/null || true
+      kill -TERM "$pid" 2>/dev/null || true
+      local i
+      for i in 1 2 3 4 5; do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.1
+      done
+      kill -KILL -- "-$pid" 2>/dev/null || true
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+  if [[ -f $terminal_wrapper_file ]]; then
+    wrapper="$(tr -d '[:space:]' < "$terminal_wrapper_file" 2>/dev/null || true)"
+    if [[ $wrapper =~ ^[0-9]+$ ]]; then
+      kill -TERM "$wrapper" 2>/dev/null || true
+      kill -KILL "$wrapper" 2>/dev/null || true
+    fi
+  fi
+  if [[ -f $terminal_marker_file ]]; then
+    marker="$(cat "$terminal_marker_file" 2>/dev/null || true)"
+    if [[ -n $marker ]] && command -v pkill >/dev/null 2>&1; then
+      pkill -TERM -f -- "$marker" 2>/dev/null || true
+      pkill -KILL -f -- "$marker" 2>/dev/null || true
+    fi
+  fi
+  rm -rf "$terminal_dir"
+}
+
+cmd_terminal() {
+  local sub="${1:-}"
+  if (( $# > 0 )); then shift; fi
+  case "$sub" in
+    start)
+      local cols=84 rows=18 command="" quoted inner marker rc
+      while (( $# > 0 )); do
+        case "$1" in
+          --cols) cols="${2:-84}"; shift 2 ;;
+          --rows) rows="${2:-18}"; shift 2 ;;
+          --) shift; command="$*"; break ;;
+          *) command="$1"; shift ;;
+        esac
+      done
+      command="${command#"${command%%[![:space:]]*}"}"
+      command="${command%"${command##*[![:space:]]}"}"
+      [[ -n $command ]] || die "terminal start requires a command"
+      [[ $cols =~ ^[0-9]+$ ]] || cols=84
+      [[ $rows =~ ^[0-9]+$ ]] || rows=18
+      (( cols < 20 )) && cols=20
+      (( cols > 240 )) && cols=240
+      (( rows < 5 )) && rows=5
+      (( rows > 80 )) && rows=80
+      command -v script >/dev/null 2>&1 || die "terminal start requires util-linux script"
+      command -v mkfifo >/dev/null 2>&1 || die "terminal start requires mkfifo"
+      terminal_stop
+      mkdir -p "$terminal_dir"
+      chmod 700 "$terminal_dir"
+      mkfifo -m 600 "$terminal_in"
+      : > "$terminal_out"
+      chmod 600 "$terminal_out"
+      marker="omablade-terminal-session-$$-$(date +%s)"
+      printf '%s\n' "$marker" > "$terminal_marker_file"
+      quoted="'${command//\'/\'\\\'\'}'"
+      inner="export TERM=xterm-256color; stty rows $rows cols $cols 2>/dev/null; exec /bin/bash -lc $quoted # $marker"
+      (
+        exec 3<> "$terminal_in"
+        if command -v setsid >/dev/null 2>&1; then
+          setsid script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
+        else
+          script -q -f -e -c "$inner" /dev/null <&3 >"$terminal_out" 2>&1 &
+        fi
+        local child=$!
+        printf '%s\n' "$child" > "$terminal_pid_file"
+        rc=0
+        wait "$child" || rc=$?
+        printf '%s\n' "$rc" > "$terminal_status_file"
+      ) </dev/null >/dev/null 2>&1 &
+      printf '%s\n' "$!" > "$terminal_wrapper_file"
+      ;;
+    input)
+      [[ -p $terminal_in ]] || die "no inline terminal session is running"
+      printf '%s' "$*" 1<>"$terminal_in"
+      ;;
+    stop)
+      terminal_stop
+      ;;
+    status)
+      if [[ -f $terminal_status_file ]]; then
+        printf 'exited %s\n' "$(tr -d '[:space:]' < "$terminal_status_file")"
+      elif [[ -f $terminal_pid_file ]]; then
+        printf 'running %s\n' "$(tr -d '[:space:]' < "$terminal_pid_file")"
+      else
+        printf 'stopped\n'
+      fi
+      ;;
+    *)
+      die "usage: omablade-ctl terminal start [--cols N] [--rows N] -- <command> | input <text> | stop | status"
+      ;;
+  esac
+}
+
 cmd_show() {
   local exe
   exe="$(require_native_bin)"
@@ -2725,6 +2844,10 @@ case "$1" in
   opencode)
     shift
     cmd_opencode "$@"
+    ;;
+  terminal)
+    shift
+    cmd_terminal "$@"
     ;;
   --toggle)
     exec_native "$@"

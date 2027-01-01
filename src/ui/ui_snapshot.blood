@@ -223,6 +223,7 @@ priv fn ui_card_slug(card: PanelCard) -> str {
         PanelCard.AxPrimer { .. } => "ax_primer"
         PanelCard.OpenWith { .. } => "open_with"
         PanelCard.FilePreview => "file_preview"
+        PanelCard.Terminal => "terminal"
     }
 }
 
@@ -416,6 +417,11 @@ priv fn ui_emit_overlays(st: LauncherState, vs: LauncherViewState, mut els: Vec<
             let p = st.overlay.file_preview
             let label = if p.title.len() > 0 { p.title.clone() } else { "File Preview" }
             els.push(UiElement { ref_id: "card:file_preview", role: UiRole.ModalCard, label, subtitle: p.path.clone(), rect: panel_card_rect(st.overlay.card), layer: 2 })
+        }
+        PanelCard.Terminal => {
+            let t = st.term
+            let label = if t.running { "Terminal" } else if t.error.len() > 0 { "Terminal" } else { "Terminal (exited)" }
+            els.push(UiElement { ref_id: "card:terminal", role: UiRole.ModalCard, label, subtitle: t.command.clone(), rect: panel_card_rect(st.overlay.card), layer: 2 })
         }
     }
 }

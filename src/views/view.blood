@@ -788,7 +788,7 @@ priv fn render_launcher(
     }
     vs.fade = 1.0
     if card_open {
-        view_emit_panel_card(mut vs, st.overlay.card, st.overlay.open_with, st.overlay.file_preview, full_clip)
+        view_emit_panel_card(mut vs, st.overlay.card, st.overlay.open_with, st.overlay.file_preview, st.term, full_clip)
     } else if st.overlay.actions.open || vs.pop_p > 0.01 {
         view_emit_actions_popover(mut vs, st.overlay.actions, full_clip)
     }

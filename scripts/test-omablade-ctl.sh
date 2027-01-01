@@ -2602,6 +2602,59 @@ EOF
   echo "  ok"
 }
 
+test_inline_terminal() {
+  local h dir i pid
+  new_case inline-terminal
+  new_home term-live
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+
+  ctl_ok "$h" terminal status
+  assert_eq "stopped" "$LAST_OUT" "terminal status starts stopped"
+
+  ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo ready; read -r name; printf "got:%s\n" "$name"'
+  for i in $(seq 1 30); do
+    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'ready' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "ready" "terminal printed its first prompt"
+  ctl_ok "$h" terminal input $'Ada\n'
+  for i in $(seq 1 30); do
+    [[ -f $dir/out ]] && grep -qF 'got:Ada' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "got:Ada" "terminal received input"
+  for i in $(seq 1 30); do
+    [[ -f $dir/status ]] && break
+    sleep 0.1
+  done
+  ctl_ok "$h" terminal status
+  assert_eq "exited 0" "$LAST_OUT" "terminal status reports exit code"
+  ctl_ok "$h" terminal stop
+  [[ ! -e $dir ]] || fail "terminal stop left session directory behind"
+
+  new_home term-stop
+  h=$CASE_HOME
+  dir="$h/.local/state/omablade/terminal"
+  ctl_ok "$h" terminal start --cols 80 --rows 12 -- 'echo live; sleep 30'
+  for i in $(seq 1 30); do
+    [[ -s $dir/pid && -f $dir/out ]] && grep -qF 'live' "$dir/out" && break
+    sleep 0.1
+  done
+  assert_contains "$dir/out" "live" "terminal printed before being stopped"
+  pid="$(cat "$dir/pid")"
+  ctl_ok "$h" terminal stop
+  [[ ! -e $dir ]] || fail "terminal stop left session directory behind"
+  sleep 0.2
+  if kill -0 "$pid" 2>/dev/null; then
+    fail "terminal stop left the process running"
+  fi
+  ctl_ok "$h" terminal status
+  assert_eq "stopped" "$LAST_OUT" "terminal status reports stopped after stop"
+  echo "  ok"
+}
+
+test_inline_terminal
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
