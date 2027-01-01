@@ -6,7 +6,8 @@ import Quickshell
 // entry, keeps the daemon and menu watcher running, and adds the Omablade Hyprland
 // keymaps and Omarchy menu entry when safe. Existing custom files and conflicting
 // chords are left untouched. Repeated shell starts are idempotent; uninstall removes
-// the managed pieces.
+// the managed pieces. While the shell is running, it also checks GitHub releases for a
+// newer Omablade build and installs it when Automatic Updates is enabled.
 QtObject {
   id: root
 
@@ -17,8 +18,26 @@ QtObject {
 
   readonly property string helper: localPath(Qt.resolvedUrl("bin/omablade-ctl"))
 
+  property Timer initialUpdateTimer: Timer {
+    interval: 2 * 60 * 1000
+    repeat: false
+    onTriggered: {
+      if (root.helper !== "") Quickshell.execDetached([root.helper, "update", "--auto"])
+      root.autoUpdateTimer.start()
+    }
+  }
+
+  property Timer autoUpdateTimer: Timer {
+    interval: 6 * 60 * 60 * 1000
+    repeat: true
+    onTriggered: {
+      if (root.helper !== "") Quickshell.execDetached([root.helper, "update", "--auto"])
+    }
+  }
+
   Component.onCompleted: {
     if (root.helper === "") return
     Quickshell.execDetached([root.helper, "--bootstrap"])
+    initialUpdateTimer.start()
   }
 }
