@@ -10,7 +10,9 @@ priv fn app_handle_camera_key(mut st: LauncherState, mut vs: LauncherViewState, 
         app_escape_to_root(mut st, mut vs, host)
     } else if cmd && key == 'c' {
         if CameraState.has_scan(st.live.cam) {
+            let before_seq = st.overlay.copy_seq
             app_camera_copy_scan(mut st, host, now_ns)
+            app_finish_copy_shortcut(mut st, host, before_seq, now_ns)
         }
     } else if cmd && key == 's' {
         app_snap_camera(mut st, host, CameraSnapMode.SaveAndCopy, now_ns)
@@ -340,9 +342,11 @@ priv fn app_try_cmd_chord(mut st: LauncherState, mut vs: LauncherViewState, host
             app_exec_timer_action(mut st, host, RowActionKind.TimerClearDone, 0, now_ns)
         }
     } else if key == 'c' && st.mode is ViewMode.Root && st.overlay.dev_inspect.open {
+        let before_seq = st.overlay.copy_seq
         if m.shift { app_dev_inspect_copy_all(mut st, host, now_ns) } else { app_dev_inspect_copy_field(mut st, host, now_ns) }
+        app_finish_copy_shortcut(mut st, host, before_seq, now_ns)
     } else if key == 'c' && app_copy_shortcut_action(st, m.shift) is .Some(copy_act) {
-        app_dispatch_picked_action(mut st, mut vs, host, copy_act, 0, now_ns)
+        app_dispatch_copy_shortcut(mut st, mut vs, host, copy_act, 0, now_ns)
     } else if !m.shift && key == 'j' && st.mode is ViewMode.Chat {
         app_chat_graduate(mut st, host)
     } else if !m.shift && key == 'j' && root_selected_kind(st) is .Some(DisplayRowKind.OpenCodeSession) {

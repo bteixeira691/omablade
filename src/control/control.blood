@@ -100,7 +100,7 @@ pub enum ControlOp {
     Status, Inspect, Screenshot, LogsTail, Quit, Show, Hide, Pin, ReloadShaders, Reload, DevSet,
     Mode, Toast, ActiveTab, Search, Run, OpenUrl, Commands,
     QuicklinksList, QuicklinksAdd, QuicklinksRemove, QuicklinksSaveTab,
-    SnippetsList, SnippetsAdd, SnippetsRemove, Import, OpenCodeUrl, OpenCodePassword, AiModel,
+    SnippetsList, SnippetsAdd, SnippetsRemove, ClipboardIngest, Import, OpenCodeUrl, OpenCodePassword, AiModel,
     ConfigList, ConfigGet, ConfigSet, ConfigReset, Unknown,
 }
 
@@ -118,6 +118,7 @@ priv fn control_parse_op(op: str) -> ControlOp {
         "quicklinks.add" => ControlOp.QuicklinksAdd, "quicklinks.remove" => ControlOp.QuicklinksRemove,
         "quicklinks.save_tab" => ControlOp.QuicklinksSaveTab, "snippets.list" => ControlOp.SnippetsList,
         "snippets.add" => ControlOp.SnippetsAdd, "snippets.remove" => ControlOp.SnippetsRemove,
+        "clipboard.ingest" => ControlOp.ClipboardIngest,
         "import" => ControlOp.Import,
         "config.list" => ControlOp.ConfigList, "config.get" => ControlOp.ConfigGet,
         "config.set" => ControlOp.ConfigSet, "config.reset" => ControlOp.ConfigReset,
@@ -573,6 +574,7 @@ priv fn ctl_dispatch_live(
             }
             m.reply
         }
+        ControlOp.ClipboardIngest => ctl_clipboard_ingest_live(mut st, req),
         ControlOp.Import => ctl_import_live(mut st, host, req, now_ns),
         ControlOp.ConfigList | ControlOp.ConfigGet | ControlOp.ConfigSet | ControlOp.ConfigReset => {
             ctl_config_dispatch_live(mut st, host, parsed_op, req, now_ns)
@@ -761,7 +763,7 @@ priv fn ctl_dispatch_offline(home: str, raw_json: str) -> str needs { AppService
         ControlOp.Commands => ctl_ok_json(deep_link_catalog_json(Platform.detect())),
         ControlOp.Inspect | ControlOp.Screenshot | ControlOp.LogsTail | ControlOp.Quit
             | ControlOp.Show | ControlOp.Hide | ControlOp.Pin | ControlOp.Reload | ControlOp.ReloadShaders | ControlOp.DevSet
-            | ControlOp.Mode | ControlOp.Toast | ControlOp.Run | ControlOp.OpenUrl | ControlOp.Unknown => {
+            | ControlOp.Mode | ControlOp.Toast | ControlOp.Run | ControlOp.OpenUrl | ControlOp.ClipboardIngest | ControlOp.Unknown => {
             let app = if std.os.macos() { "Switchblade.app" } else { "Switchblade" }
             ctl_err_json("Switchblade is not running — launch $app or --headless-daemon to run '$op_str'")
         }

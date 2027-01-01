@@ -308,6 +308,7 @@ priv fn run_linux_in(cc_prog: str, work: str) needs { std.sys.Env, std.sys.Fs, s
     } else {
         skip_suite(mut counts, "bookmarks_sqlite_test", "libsqlite3.so.0 not found")
     }
+    run_suite(cc, mut counts, "clip_blob_mem_test", ["tests/clip_blob_mem_test.c", "-lpthread"])?
     run_suite_parts(cc, mut counts, "clip_paste_linux_test",
         ["tests/clip_paste_linux_test.c", "libs/gui2/linux/os_linux.c", "libs/gui2/linux/os_linux_clip.c", "libs/switchblade_host/mac/clip_blob_mem.c"], fl.wl_xcb, ["-lpthread"])?
     run_suite_parts(cc, mut counts, "daemon_linux_test",
@@ -493,6 +494,7 @@ priv fn run_mac_in(work: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
     run_mac_suite(cc, mut counts, "camera_mac_test", cc.cflags,
         ["Cocoa", "AVFoundation", "CoreMedia", "CoreVideo", "IOSurface", "ImageIO", "UniformTypeIdentifiers", "Vision"],
         ["tests/camera_mac_test.m"])?
+    run_suite(cc, mut counts, "clip_blob_mem_test", ["tests/clip_blob_mem_test.c"])?
     run_mac_suite(cc, mut counts, "clip_image_mac_test", cc.cflags,
         ["Cocoa", "ImageIO", "UniformTypeIdentifiers", "Quartz", "Vision"], ["tests/clip_image_mac_test.m"])?
     run_mac_suite(cc, mut counts, "clip_pasteback_mac_test", cc.cflags,
@@ -529,7 +531,7 @@ priv fn run_mac_in(work: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
     run_mac_suite(cc, mut counts, "uninstall_mac_test", cc.cflags, ["Cocoa"], ["tests/uninstall_mac_test.m"])?
     run_mac_suite(cc, mut counts, "update_mac_test", cc.cflags,
         ["Foundation", "Security", "CoreGraphics", "IOKit"], ["tests/update_mac_test.m"])?
-    run_mac_suite(cc, mut counts, "window_actions_mac_test", cc.cflags, [], ["tests/window_actions_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "window_actions_mac_test", cc.cflags, ["Foundation", "ApplicationServices"], ["tests/window_actions_mac_test.m"])?
     run_mac_suite(cc, mut counts, "window_frame_write_test", cc.cflags, ["ApplicationServices", "CoreGraphics"], ["tests/window_frame_write_test.m"])?
     println("$MAC_TAG: all ${counts.passed} suites passed")
 }

@@ -130,6 +130,7 @@ layer PagePanel: switchblade.Panel needs { Browser } {
     fn confetti_fire(_host: switchblade.HostHandle, _particles: [switchblade_host.ConfettiParticle], _uniforms: [switchblade_host.ConfettiUniforms]) -> bool { false }
     fn upload_image(_host: switchblade.HostHandle, _id: u64, _rgba: [u8], _w: u64, _h: u64) -> u64 { 0 }
     fn release_image(_host: switchblade.HostHandle, _id: u64) {}
+    fn peek_thumb(_host: switchblade.HostHandle, _req: switchblade.ThumbReq, _spec: str) -> bool { false }
     fn app_icon_path(_slug: str) -> str { "" }
 }
 

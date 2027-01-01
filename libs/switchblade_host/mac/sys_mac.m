@@ -460,7 +460,7 @@ static void collect_app_bundles(
     Gui2AppPathCb changed,
     void *changedCtx
 ) {
-    for (NSString *nm in names) {
+    for (NSString *nm in names) @autoreleasepool {
         NSString *full = [dirPath stringByAppendingPathComponent:nm];
         struct stat st;
         if (stat(full.fileSystemRepresentation, &st) != 0 || !S_ISDIR(st.st_mode)) continue;

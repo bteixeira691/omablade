@@ -436,7 +436,7 @@ static SbWinCatProbe awc_probe_cb(const SbWinCatGuard *g, void *ctx) {
 }
 
 static void test_apps_win_core_cat_guard_paths(void) {
-    assert(strcmp(SB_WIN_CAT_CACHE_MAGIC, "#SB_WIN_CAT_V4\t") == 0);
+    assert(strcmp(SB_WIN_CAT_CACHE_MAGIC, "#SB_WIN_CAT_V5\t") == 0);
 
     // Local drive-rooted paths are eligible and return 0..25.
     assert(sb_win_cat_guard_drive_index_w(L"A:\\") == 0);
@@ -624,6 +624,120 @@ static void test_apps_win_core_cat_guard_parse_and_validate(void) {
     free(many);
 }
 
+static void test_apps_win_core_desktop_lnk_filter(void) {
+    const wchar_t *win = L"C:\\Windows";
+
+    // Accepted local .exe targets (games, portable apps, mixed case, slashes, extended prefix,
+    // wt.exe, PWA proxies, Squirrel Update.exe, and sibling dirs near Windows/System32).
+    static const wchar_t *const kAllow[] = {
+        L"C:\\Games\\Indie\\Game.exe",
+        L"D:\\Portable\\Tool\\tool.EXE",
+        L"c:/Apps/My App/app.Exe",
+        L"\\\\?\\C:\\Games\\Long\\Game.exe",
+        L"C:\\Users\\Demo\\AppData\\Local\\Microsoft\\WindowsApps\\wt.exe",
+        L"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+        L"C:\\Program Files\\Google\\Chrome\\Application\\chrome_proxy.exe",
+        L"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge_proxy.exe",
+        L"C:\\Users\\Demo\\AppData\\Local\\Discord\\Update.exe",
+        L"C:\\Windows2\\System32\\CustomApp.exe",
+        L"C:\\Windows\\System32Extra\\CustomApp.exe",
+        L"C:\\Apps\\System32\\CustomApp.exe",
+        L"C:\\Apps\\uninspired.exe",
+        L"C:\\Apps\\cmdr.exe",
+        L"C:\\Apps\\my-setup.exe",
+        L"C:\\Apps\\a.exe",
+        L"C:\\Apps\\dir.with.dots\\game.v2.exe",
+    };
+    for (size_t i = 0u; i < sizeof(kAllow) / sizeof(kAllow[0]); i++) {
+        assert(sb_win_desktop_lnk_target_allowed_w(kAllow[i], win));
+    }
+
+    // Rejected non-local, malformed, non-.exe, script, document, folder, ADS, and traversal paths.
+    static const wchar_t *const kRejectPath[] = {
+        NULL, L"", L"C:", L"C:\\", L"C:app.exe", L"Apps\\app.exe", L"\\Apps\\app.exe",
+        L"\\\\server\\share\\app.exe", L"\\\\?\\UNC\\server\\share\\app.exe",
+        L"\\\\.\\C:\\Apps\\app.exe", L"\\\\?\\C:/Apps/app.exe",
+        L"https://example.com/app.exe", L"steam://rungameid/440", L"file:///C:/Apps/app.exe",
+        L"shell:AppsFolder\\Vendor.Pkg_8wekyb3d8bbwe!App",
+        L"C:\\Apps\\Folder", L"C:\\Apps\\Folder\\", L"C:\\Apps\\Folder.exe\\",
+        L"C:\\Apps\\.exe", L"C:\\Apps\\app.exe ", L"C:\\Apps\\app.exe.",
+        L"C:\\Apps\\app.exe.txt", L"C:\\Apps\\notes.txt", L"C:\\Apps\\doc.pdf",
+        L"C:\\Apps\\page.url", L"C:\\Apps\\pkg.msi", L"C:\\Apps\\app.appref-ms",
+        L"C:\\Apps\\tool.msc", L"C:\\Apps\\tool.cpl", L"C:\\Apps\\lib.dll",
+        L"C:\\Apps\\run.bat", L"C:\\Apps\\run.cmd", L"C:\\Apps\\run.ps1",
+        L"C:\\Apps\\run.vbs", L"C:\\Apps\\run.js", L"C:\\Apps\\run.py",
+        L"C:\\Apps\\run.wsf", L"C:\\Apps\\run.ahk", L"C:\\Apps\\run.sh",
+        L"C:\\Apps\\note.txt:evil.exe", L"C:\\Apps\\app.exe:stream",
+        L"C:\\Apps\\..\\Windows\\System32\\calc.exe",
+        L"C:\\Windows\\.\\System32\\calc.exe",
+        L"C:\\.\\Windows\\System32\\calc.exe",
+        L"C:\\Apps\\sub\\..\\app.exe",
+        L"C:\\Apps\\bad\tapp.exe",
+    };
+    for (size_t i = 0u; i < sizeof(kRejectPath) / sizeof(kRejectPath[0]); i++) {
+        assert(!sb_win_desktop_lnk_target_allowed_w(kRejectPath[i], win));
+    }
+
+    // Rejected Windows system subdirectories (including trailing slash, mixed case, extended prefix,
+    // repeated separators, and non-C: windir).
+    static const wchar_t *const kRejectSys[] = {
+        L"C:\\Windows\\System32\\notepad.exe",
+        L"c:\\windows\\SYSTEM32\\WindowsPowerShell\\v1.0\\custom.exe",
+        L"C:/Windows/SysWOW64/custom.exe",
+        L"C:\\Windows\\\\SysArm32\\\\custom.exe",
+        L"C:\\Windows\\Sysnative\\custom.exe",
+        L"C:\\Windows\\WinSxS\\amd64_pkg\\custom.exe",
+        L"C:\\Windows\\Installer\\{GUID}\\stub.exe",
+        L"\\\\?\\C:\\Windows\\System32\\custom.exe",
+    };
+    for (size_t i = 0u; i < sizeof(kRejectSys) / sizeof(kRejectSys[0]); i++) {
+        assert(!sb_win_desktop_lnk_target_allowed_w(kRejectSys[i], win));
+        assert(!sb_win_desktop_lnk_target_allowed_w(kRejectSys[i], L"C:\\Windows\\"));
+        assert(!sb_win_desktop_lnk_target_allowed_w(kRejectSys[i], L"\\\\?\\c:\\windows\\"));
+    }
+    assert(!sb_win_desktop_lnk_target_allowed_w(L"D:\\WINNT\\System32\\custom.exe", L"D:\\WINNT"));
+    assert(sb_win_desktop_lnk_target_allowed_w(L"C:\\Windows\\System32\\custom.exe", L"D:\\WINNT"));
+    assert(sb_win_desktop_lnk_target_allowed_w(L"C:\\Apps\\custom.exe", NULL));
+    assert(sb_win_desktop_lnk_target_allowed_w(L"C:\\Apps\\custom.exe", L""));
+
+    // Rejected shells, script hosts, system/host tools, and uninstallers even outside System32.
+    static const wchar_t *const kRejectExe[] = {
+        L"C:\\Tools\\cmd.exe", L"C:\\Tools\\CMD.EXE", L"C:\\Tools\\powershell.exe",
+        L"C:\\Tools\\powershell_ise.exe", L"C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        L"C:\\Tools\\conhost.exe", L"C:\\Tools\\openconsole.exe",
+        L"C:\\Tools\\wscript.exe", L"C:\\Tools\\cscript.exe", L"C:\\Tools\\mshta.exe",
+        L"C:\\Tools\\rundll32.exe", L"C:\\Tools\\regsvr32.exe", L"C:\\Tools\\msiexec.exe",
+        L"C:\\Windows\\explorer.exe", L"C:\\Tools\\control.exe", L"C:\\Tools\\mmc.exe",
+        L"C:\\Tools\\svchost.exe", L"C:\\Tools\\taskmgr.exe", L"C:\\Windows\\regedit.exe",
+        L"C:\\Tools\\reg.exe", L"C:\\Windows\\hh.exe", L"C:\\Tools\\certutil.exe",
+        L"C:\\Tools\\bitsadmin.exe", L"C:\\Tools\\schtasks.exe", L"C:\\Tools\\shutdown.exe",
+        L"C:\\Tools\\dllhost.exe", L"C:\\Tools\\wmic.exe", L"C:\\Tools\\forfiles.exe",
+        L"C:\\Tools\\pcalua.exe", L"C:\\Tools\\helpctr.exe", L"C:\\Tools\\iexplore.exe",
+        L"C:\\Tools\\wsl.exe", L"C:\\Tools\\wslg.exe", L"C:\\Tools\\bash.exe", L"C:\\Tools\\sh.exe",
+        L"C:\\Tools\\python.exe", L"C:\\Tools\\pythonw.exe", L"C:\\Tools\\py.exe",
+        L"C:\\Tools\\pyw.exe", L"C:\\Tools\\node.exe", L"C:\\Tools\\bun.exe",
+        L"C:\\Tools\\AutoHotkey64.exe",
+        L"C:\\Games\\G\\uninstall.exe", L"C:\\Games\\G\\Uninstall_Game.exe",
+        L"C:\\Games\\G\\uninstaller.exe", L"C:\\Games\\G\\unins000.exe",
+        L"C:\\Games\\G\\UNINS012.EXE", L"C:\\Games\\G\\uninst.exe",
+        L"C:\\Games\\G\\unwise.exe", L"C:\\Games\\G\\setup.exe",
+        L"C:\\Games\\G\\install.exe", L"C:\\Games\\G\\updater.exe",
+    };
+    for (size_t i = 0u; i < sizeof(kRejectExe) / sizeof(kRejectExe[0]); i++) {
+        assert(!sb_win_desktop_lnk_target_allowed_w(kRejectExe[i], win));
+    }
+
+    // Dedup: Start Menu / earlier entries win on bid, title, Squirrel target, or bare target;
+    // a shortcut with distinct args, bid, and title (e.g. a second browser profile) is kept.
+    assert(!sb_win_desktop_lnk_is_duplicate(false, false, false, false, false));
+    assert(sb_win_desktop_lnk_is_duplicate(true, false, false, false, true));
+    assert(sb_win_desktop_lnk_is_duplicate(false, true, false, false, true));
+    assert(sb_win_desktop_lnk_is_duplicate(false, false, true, false, false));
+    assert(!sb_win_desktop_lnk_is_duplicate(false, false, true, false, true));
+    assert(sb_win_desktop_lnk_is_duplicate(false, false, false, true, true));
+    assert(sb_win_desktop_lnk_is_duplicate(false, true, true, false, true));
+}
+
 static void run_apps_win_core_tests(void) {
     test_apps_win_core_parse_aumid();
     test_apps_win_core_parse_appexeclink_v3();
@@ -632,6 +746,7 @@ static void run_apps_win_core_tests(void) {
     test_apps_win_core_compute_bid();
     test_apps_win_core_cat_guard_paths();
     test_apps_win_core_cat_guard_parse_and_validate();
+    test_apps_win_core_desktop_lnk_filter();
 }
 
 #ifndef SB_APPS_WIN_CORE_TEST_EMBED

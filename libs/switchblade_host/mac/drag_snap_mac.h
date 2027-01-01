@@ -495,6 +495,12 @@ static inline void sb_drag_snap_cancel(void) {
     }
 }
 
+// Onboarding (and temporary system-UI yields) sit at NSNormalWindowLevel; moving the
+// panel aside there must not overwrite the launcher's saved placement (#2211).
+static inline bool sb_drag_snap_should_persist(NSWindowLevel level) {
+    return level != NSNormalWindowLevel;
+}
+
 // Track the drag synchronously in NSEventTrackingRunLoopMode instead of calling
 // performWindowDragWithEvent:, because WindowServer-owned drags cannot be snapped
 // cleanly with setFrameOrigin:.
@@ -591,15 +597,17 @@ static inline bool sb_drag_snap_run(SwitchbladeDesktop *d, NSWindow *win, NSEven
 
     if (st.moved) {
         SwitchbladeDesktop *cur = desktop_for(host_id);
-        if (cur && cur == d && !cur->headless && win.isVisible) {
-            if (dropped && !cancelled) {
+        if (cur && cur == d && !cur->headless) {
+            if (!sb_drag_snap_should_persist(win.level)) {
+                panel_placement_reset(&cur->automatic_frame);
+            } else if (win.isVisible && dropped && !cancelled) {
                 NSRect vf = !NSIsEmptyRect(st.last_visible_frame)
                     ? st.last_visible_frame
                     : (win.screen ? win.screen.visibleFrame : NSZeroRect);
                 CGFloat anchor_h = (cur->h_pt >= 16u) ? (CGFloat)cur->h_pt : win.frame.size.height;
                 desktop_save_panel_placement(cur, win.frame, vf, st.snapped_x, (uint8_t)st.snapped_y, anchor_h);
             }
-            [win invalidateShadow];
+            if (win.isVisible) [win invalidateShadow];
         }
     }
     if (repost && NSApp) {

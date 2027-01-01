@@ -674,11 +674,15 @@ static inline float txb_text_coverage(float cov, float luminance, uint pol) {
     return mix(txb_srgb_cov(a, ink_lin, ink_srgb, 0.94f), txb_srgb_cov(a, ink_lin, ink_srgb, 0.06f), t);
 }
 
-fragment float4 glyph_fs(
-    GlyphVOut in                  [[stage_in]],
-    constant FrameUniforms &u     [[buffer(1)]],
-    texture2d<float> atlas        [[texture(0)]],
-    device const ClipRect *clips  [[buffer(2)]]
+// Shared glyph fragment body. Ordinary text uses glyph_fs_plain (ReelBlur = false) so the
+// 17-tap rolling-digit blur loop compiles out completely without runtime function-constant
+// specialization overhead; glyph_fs keeps ReelBlur = true for moving number reels.
+template <bool ReelBlur>
+static inline float4 glyph_fs_impl(
+    GlyphVOut in,
+    constant FrameUniforms &u,
+    texture2d<float> atlas,
+    device const ClipRect *clips
 ) {
     float coverage_scale = 1.0f;
     // Bits 0..15 select one of MAX_CLIPS (0xFFFF = none); bits 16..29 carry a 14-bit vertical
@@ -712,7 +716,7 @@ fragment float4 glyph_fs(
     float2 uv_min = in.uv_rect.xy + half_texel;
     float2 uv_max = max(uv_min, in.uv_rect.xy + in.uv_rect.zw - half_texel);
     float cov = 0.0f;
-    if (sigma > 0.0f) {
+    if (ReelBlur && sigma > 0.0f) {
         // Only advancing number reels enter this path. Sample Gaussian
         // coverage along the direction of travel, before the stationary
         // drum mask. Clamp every tap to the glyph's transparent atlas rim.
@@ -757,6 +761,24 @@ fragment float4 glyph_fs(
     float boosted = txb_text_coverage(cov, luminance, pol) * coverage_scale;
     if (boosted <= 0.002f) discard_fragment();
     return lin * boosted;
+}
+
+fragment float4 glyph_fs(
+    GlyphVOut in                  [[stage_in]],
+    constant FrameUniforms &u     [[buffer(1)]],
+    texture2d<float> atlas        [[texture(0)]],
+    device const ClipRect *clips  [[buffer(2)]]
+) {
+    return glyph_fs_impl<true>(in, u, atlas, clips);
+}
+
+fragment float4 glyph_fs_plain(
+    GlyphVOut in                  [[stage_in]],
+    constant FrameUniforms &u     [[buffer(1)]],
+    texture2d<float> atlas        [[texture(0)]],
+    device const ClipRect *clips  [[buffer(2)]]
+) {
+    return glyph_fs_impl<false>(in, u, atlas, clips);
 }
 
 // One icon instance from the BGRA8_sRGB icon atlas, positioned by glyph_vs: positive color.a tints

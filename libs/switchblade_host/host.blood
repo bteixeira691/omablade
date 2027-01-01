@@ -12,6 +12,10 @@ pub const THUMB_CARD: u64 = 3u64
 pub const THUMB_PREVIEW: u64 = 4u64
 /// Snapshot-scoped contact thumbnail; never a file path or URL.
 pub const THUMB_CONTACT: u64 = 5
+/// Flag bit OR'd into `DesktopHost.resolve_thumb`'s `kind`: probe without decoding, queuing, or
+/// marking failed. Returns a fresh cached handle, `1 << 63` (slot 0) when an in-flight or
+/// pending-upload decode already retains a staged blob, or 0 on a miss.
+pub const THUMB_PEEK: u64 = 256
 
 /// `DesktopHost.app_lifecycle` operation codes: Quit, Force Quit, Restart, Hide, and Unhide.
 pub const APP_OP_QUIT: u64 = 1u64
@@ -58,6 +62,10 @@ pub const BLOB_OP_PUT: u64 = 2
 pub const BLOB_OP_GET: u64 = 3
 pub const BLOB_OP_REMOVE: u64 = 4
 pub const BLOB_OP_CLEAR: u64 = 5
+pub const BLOB_OP_PUT_PERSISTED: u64 = 6
+pub const BLOB_OP_GET_SEQ: u64 = 7
+pub const BLOB_OP_MARK_PERSISTED: u64 = 8
+pub const BLOB_OP_TRIM_PERSISTED: u64 = 9
 
 /// `HostEvent.a` Menu event code fired once `emoji_semantic_init` has warmed the offline emoji matcher (`SWITCHBLADE_MENU_EMOJI_SEMANTIC_READY`).
 pub const MENU_EMOJI_SEMANTIC_READY: i32 = 411
@@ -72,6 +80,16 @@ pub const MENU_FILES_DROPPED: i32 = 415
 pub const MENU_SCREEN_CAPTURE_READY: i32 = 416
 /// Async offline Apple Translation finished (`SWITCHBLADE_MENU_TRANSLATE_READY`).
 pub const MENU_TRANSLATE_READY: i32 = 417
+/// Floating timer pill Pause/Resume button clicked (`SWITCHBLADE_MENU_FLOATING_TIMER_TOGGLE`).
+pub const MENU_FLOATING_TIMER_TOGGLE: i32 = 418
+/// Floating timer pill Close/Dismiss button clicked (`SWITCHBLADE_MENU_FLOATING_TIMER_DISMISS`).
+pub const MENU_FLOATING_TIMER_DISMISS: i32 = 419
+
+/// State codes for `DesktopHost.set_floating_timer` (`SWITCHBLADE_FLOAT_TIMER_*`).
+pub const FLOAT_TIMER_HIDDEN: u64 = 0
+pub const FLOAT_TIMER_RUNNING: u64 = 1
+pub const FLOAT_TIMER_PAUSED: u64 = 2
+pub const FLOAT_TIMER_DONE: u64 = 3
 
 /// Flags bitmask for `DesktopHost.http_send` (`SWITCHBLADE_HTTP_*` in `mac/switchblade_abi.h`).
 pub const HTTP_NO_REDIRECT: u64 = 1
@@ -186,6 +204,8 @@ pub extern service DesktopHost {
     /// Sets or clears the monospaced countdown title beside Switchblade's NSStatusItem icon.
     fn set_menu_bar_title(host: u64, title: [u8]) -> u64 = "switchblade_mac_set_menu_bar_title"
     fn set_menu_bar_meeting(host: u64, line: [u8]) -> u64 = "switchblade_mac_set_menu_bar_meeting"
+    /// Shows, updates, or hides (`state == 0`) the optional always-on-top floating timer pill (macOS).
+    fn set_floating_timer(host: u64, timer_id: u64, state: u64, clock: [u8]) -> u64 = "switchblade_mac_set_floating_timer"
     /// Sets NSApp's live Dock and ⌘Tab icon from `icons/<slug>.png` without touching the signed bundle on disk.
     fn set_app_icon(slug: [u8]) -> u64 = "switchblade_mac_set_app_icon"
     /// Resolves `icons/<slug>.png` into `out`, returning the UTF-8 byte length or 0 when missing.

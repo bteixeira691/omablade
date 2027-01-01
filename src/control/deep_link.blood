@@ -222,18 +222,18 @@ pub fn deep_link_action_policy(action: SystemAction) -> DeepLinkPolicy {
         SystemAction.WindowLeftHalf | SystemAction.WindowRightHalf
         | SystemAction.WindowTopHalf | SystemAction.WindowBottomHalf
         | SystemAction.WindowFirstThird | SystemAction.WindowCenterThird | SystemAction.WindowLastThird
-        | SystemAction.WindowFirstTwoThirds | SystemAction.WindowLastTwoThirds
+        | SystemAction.WindowFirstTwoThirds | SystemAction.WindowCenterTwoThirds | SystemAction.WindowLastTwoThirds
         | SystemAction.WindowTopLeftQuarter | SystemAction.WindowTopRightQuarter
         | SystemAction.WindowBottomLeftQuarter | SystemAction.WindowBottomRightQuarter
         | SystemAction.WindowMaximize | SystemAction.WindowAlmostMaximize
         | SystemAction.WindowMaximizeWidth | SystemAction.WindowMaximizeHeight
         | SystemAction.WindowCenter | SystemAction.WindowReasonableSize | SystemAction.WindowRestore
-        | SystemAction.WindowNextDisplay | SystemAction.WindowPreviousDisplay | SystemAction.WindowDisplayBelow
+        | SystemAction.WindowNextDisplay | SystemAction.WindowPreviousDisplay | SystemAction.WindowDisplayAbove | SystemAction.WindowDisplayBelow
         | SystemAction.WindowMakeLarger | SystemAction.WindowMakeSmaller
         | SystemAction.WindowMoveUp | SystemAction.WindowMoveDown
         | SystemAction.WindowMoveLeft | SystemAction.WindowMoveRight
-        | SystemAction.WindowCenterHalf | SystemAction.WindowFirstThreeFourths
-        | SystemAction.WindowCenterThreeFourths | SystemAction.WindowLastThreeFourths | SystemAction.WindowTopCenterSixth
+        | SystemAction.WindowCenterHalf | SystemAction.WindowFirstFourth | SystemAction.WindowSecondFourth | SystemAction.WindowThirdFourth | SystemAction.WindowLastFourth | SystemAction.WindowFirstThreeFourths
+        | SystemAction.WindowCenterThreeFourths | SystemAction.WindowLastThreeFourths | SystemAction.WindowTopLeftSixth | SystemAction.WindowTopCenterSixth | SystemAction.WindowTopRightSixth | SystemAction.WindowBottomLeftSixth | SystemAction.WindowBottomCenterSixth | SystemAction.WindowBottomRightSixth
         | SystemAction.WindowMoveToLeftEdge | SystemAction.WindowMoveToRightEdge
         | SystemAction.WindowMoveToTopEdge | SystemAction.WindowMoveToBottomEdge
         | SystemAction.WindowToggleFullscreen

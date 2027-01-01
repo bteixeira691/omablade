@@ -158,7 +158,7 @@ priv fn app_present(host: HostHandle, mut st: LauncherState, mut vs: LauncherVie
     }
     if !st.headless { app_sync_ime_cursor(mut st, host) }
     host_weather_sync(host, mut st, t_ns)
-    app_clip_stage_visible_images(st)
+    app_clip_stage_visible_images(host, st)
     app_encode_frame(mut st, mut vs, t_ns)
     let want_h = vs.panel_h.round().to_u64()
     if want_h != vs.host_panel_h && (!(st.mode is ViewMode.Camera) || !st.platform.is_macos() || st.headless) {
@@ -206,8 +206,8 @@ priv fn app_hit_mode_row(st: LauncherState, px: f32, py: f32) -> Option<u64> {
             hit_test_list_row(ql_picker_viewport(st.overlay.ql_editor.picker), px, py, st.scroll_y)
         } else if st.overlay.ql_editor.editing { .None }
         else { hit_test_ql_row(px, py, st.scroll_y, st.catalog.quicklink_indices.len()) }
-        ViewMode.Settings => if st.panel.settings.page is SettingsPage.Hyperkey {
-            hit_test_hyperkey_row(px, py)
+        ViewMode.Settings => if st.panel.settings.page is SettingsPage.Hyperkey { status, platform, needs_ax, .. } {
+            if hyperkey_shows_ax_primer(platform, status, needs_ax) { .None } else { hit_test_hyperkey_row(px, py) }
         } else if settings_has_page(st) { settings_page_hit_row(st.panel.settings.page, px, py) } else { hit_test_list_row(settings_state_viewport(st), px, py, st.scroll_y) }
         ViewMode.AppIcon => hit_test_studio3d_finish_card(px, py)
         ViewMode.Timers => hit_test_timer_row(px, py, st.scroll_y, st.live.timers.items.len())

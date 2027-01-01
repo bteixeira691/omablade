@@ -132,18 +132,20 @@ typedef struct {
 } CTFrameCacheEntry;
 
 // Render-thread only. A shaped CTLine can move, recolor, realign and clip every frame without
-// asking Core Text to lay the same label out again. 1024 sets x 4 ways (4096 lines), keyed by
-// (bytes, size, face) and verified byte-exactly; keys live out of line so labels up to
-// LABEL_MAX_BYTES cache too. Each slot also keeps its last ellipsis cut for one width, so a
-// static truncated label builds neither its token line nor its truncated line again.
-#define LABEL_SETS 1024
-#define LABEL_WAYS 4
+// asking Core Text to lay the same label out again. 128 sets x 16 ways (2048 lines), keyed by
+// (bytes, size, face) with a stored hash and verified byte-exactly; keys live out of line so
+// labels up to LABEL_MAX_BYTES cache too. Each slot also keeps its last ellipsis cut for one
+// width, so a static truncated label builds neither its token line nor its truncated line again.
+#define LABEL_SETS 128
+#define LABEL_WAYS 16
 #define LABEL_MAX_BYTES 1024u
+_Static_assert(LABEL_SETS > 0 && (LABEL_SETS & (LABEL_SETS - 1)) == 0, "LABEL_SETS must be a power of two");
 typedef struct {
     CTLineRef line;
     CTLineRef trunc;      // `line` cut with "…" to `trunc_w` points, or NULL.
     double width;
     double trunc_width;
+    uint64_t hash;
     uint64_t used;
     uint8_t *bytes;       // Owned key copy (`len` bytes, `cap` allocated).
     uint32_t len, cap;
@@ -226,13 +228,15 @@ typedef struct {
     uint32_t        base_g_count;
     uint32_t        ov_g_start;
     uint32_t        ov_g_count;
+    bool            base_g_blur;
+    bool            ov_g_blur;
     uint32_t        frost_n;
     FrostUniforms   frost[MAX_FROSTED];
     FrameUniforms   uniforms;
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_SCROLL, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_BLUR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR, PIPE_FROST, PIPE_SCROLL, PIPE_COUNT
 } UiPipeline;
 
 // One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
@@ -1299,6 +1303,12 @@ uint32_t ui_metal_test_pipeline_count(UiMetal *m) {
     pthread_mutex_unlock(&m->pso_mu);
     return count;
 }
+bool ui_metal_test_has_glyph_pipeline(UiMetal *m, bool reel_blur) {
+    pthread_mutex_lock(&m->pso_mu);
+    bool has = m->pipelines.state[reel_blur ? PIPE_GLYPH_BLUR : PIPE_GLYPH] != nil;
+    pthread_mutex_unlock(&m->pso_mu);
+    return has;
+}
 uint64_t ui_metal_test_glyph_uploads(UiMetal *m) { return m->glyph_uploads; }
 uint32_t ui_metal_test_large_glyph_count(UiMetal *m) { return m->large_glyph_count; }
 uint64_t ui_metal_test_frame_builds(UiMetal *m) { return m->txb_frame_builds; }
@@ -1819,16 +1829,17 @@ static bool emit_ct_line_glyphs(
 static CTLineRef copy_label(UiMetal *m, CTFontRef font, const TextRun *run,
                             const uint8_t *text, double *width, Label **out_slot) {
     uint32_t len = run->byte_len;
+    uint64_t h = 0;
     Label *slot = NULL;
     *out_slot = NULL;
     if (len <= LABEL_MAX_BYTES) {
-        uint64_t h = text_hash(text, len, run->size_milli, run->face);
+        h = text_hash(text, len, run->size_milli, run->face);
         Label *set = m->labels[(h ^ (h >> 32)) & (LABEL_SETS - 1)];
         slot = set;
         for (uint32_t i = 0; i < LABEL_WAYS; i++) {
             Label *item = &set[i];
             if (!item->line) { slot = item; break; }
-            if (item->face == run->face && item->size == run->size_milli &&
+            if (item->hash == h && item->face == run->face && item->size == run->size_milli &&
                 item->len == len && memcmp(item->bytes, text, len) == 0) {
                 item->used = ++m->label_clock;
                 *width = item->width;
@@ -1872,6 +1883,7 @@ static CTLineRef copy_label(UiMetal *m, CTFontRef font, const TextRun *run,
         slot->trunc_w = 0.0f;
         slot->trunc_width = 0.0;
         slot->width = *width;
+        slot->hash = h;
         slot->used = ++m->label_clock;
         slot->size = run->size_milli;
         slot->face = run->face;
@@ -1917,12 +1929,17 @@ static CTLineRef copy_truncated(UiMetal *m, Label *slot, CTLineRef line, CTFontR
     return trunc;
 }
 
+// Matches glyph_fs's exact reel-blur gate: drum bit set (slot < 16384) and non-zero sigma.
+static inline bool glyph_needs_reel_blur(uint32_t clip_ix) {
+    return (clip_ix & 0xC000u) == 0x4000u && ((clip_ix >> 16) & 0x3FFFu) != 0u;
+}
+
 static bool shape_runs_to_glyphs(
     UiMetal *m,
     const TextRun *runs, uint32_t run_count,
     const uint8_t *text_bytes, uint64_t text_len,
     bool want_overlay,
-    InstanceBuffer *out_glyphs, uint32_t *out_glyph_count,
+    InstanceBuffer *out_glyphs, uint32_t *out_glyph_count, bool *out_reel_blur,
     ClipRect *out_clips, uint32_t *out_clip_count, uint32_t fb_cn
 ) {
     for (uint32_t i = 0; i < run_count; i++) {
@@ -2027,6 +2044,7 @@ static bool shape_runs_to_glyphs(
         CTFontRef font = copy_font(m, tr->size_milli, tr->face);
         if (!font) continue;
         float size_pt = (float)tr->size_milli / 16.0f;
+        uint32_t glyph_start = *out_glyph_count;
         bool ok = true;
         if (tr->rect[3] > size_pt * 2.2f) {
             const uint8_t *run_text = text_bytes + tr->byte_off;
@@ -2127,6 +2145,9 @@ static bool shape_runs_to_glyphs(
         }
         CFRelease(font);
         if (!ok) return false;
+        if (out_reel_blur && *out_glyph_count > glyph_start && glyph_needs_reel_blur(clip_ix)) {
+            *out_reel_blur = true;
+        }
     }
     return true;
 }
@@ -3052,19 +3073,25 @@ static id<MTLLibrary> source_library(id<MTLDevice> dev, const char *msl_src, siz
 // Startup, first use and live reload share the same entry points and blend contracts.
 static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, size_t cap) {
     static NSString *const names[PIPE_COUNT][2] = {
-        [PIPE_QUAD]   = { @"quad_vs", @"quad_fs" },
-        [PIPE_TRI]    = { @"tri_vs", @"tri_fs" },
-        [PIPE_GLYPH]  = { @"glyph_vs", @"glyph_fs" },
-        [PIPE_ICON]   = { @"glyph_vs", @"icon_fs" },
-        [PIPE_STROKE] = { @"stroke_vs", @"stroke_fs" },
-        [PIPE_IMAGE]  = { @"image_vs", @"image_fs" },
-        [PIPE_SCROLL] = { @"vs_frosted", @"fs_scroll_vertical" },
-    [PIPE_BLUR]   = { @"vs_fullscreen", @"fs_blur" },
-        [PIPE_FROST]  = { @"vs_frosted", @"fs_frosted" },
+        [PIPE_QUAD]       = { @"quad_vs", @"quad_fs" },
+        [PIPE_TRI]        = { @"tri_vs", @"tri_fs" },
+        [PIPE_GLYPH]      = { @"glyph_vs", @"glyph_fs_plain" },
+        [PIPE_GLYPH_BLUR] = { @"glyph_vs", @"glyph_fs" },
+        [PIPE_ICON]       = { @"glyph_vs", @"icon_fs" },
+        [PIPE_STROKE]     = { @"stroke_vs", @"stroke_fs" },
+        [PIPE_IMAGE]      = { @"image_vs", @"image_fs" },
+        [PIPE_SCROLL]     = { @"vs_frosted", @"fs_scroll_vertical" },
+        [PIPE_BLUR]       = { @"vs_fullscreen", @"fs_blur" },
+        [PIPE_FROST]      = { @"vs_frosted", @"fs_frosted" },
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
     pd.fragmentFunction = [p->library newFunctionWithName:names[pass][1]];
+    bool used_plain_glyph = (pass == PIPE_GLYPH && pd.fragmentFunction != nil);
+    if (!pd.fragmentFunction && pass == PIPE_GLYPH) {
+        // Allow reloaded custom shaders that only supply glyph_fs to keep working.
+        pd.fragmentFunction = [p->library newFunctionWithName:@"glyph_fs"];
+    }
     if (!pd.vertexFunction || !pd.fragmentFunction) {
         copy_shader_diag("missing required Metal shader entrypoint", diag, cap);
         return false;
@@ -3084,6 +3111,15 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, char *diag, siz
     }
     NSError *err = nil;
     p->state[pass] = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
+    if (!p->state[pass] && used_plain_glyph) {
+        // Fall back to the full glyph_fs pipeline if the plain specialization fails.
+        id<MTLFunction> fallback = [p->library newFunctionWithName:@"glyph_fs"];
+        if (fallback) {
+            pd.fragmentFunction = fallback;
+            err = nil;
+            p->state[pass] = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
+        }
+    }
     if (!p->state[pass]) copy_shader_diag(err.localizedDescription.UTF8String, diag, cap);
     return p->state[pass] != nil;
 }
@@ -3112,7 +3148,7 @@ static bool open_ui_pipelines(UiMetal *m, char *diag, size_t cap) {
     return p->library && build_pipeline(p, PIPE_QUAD, diag, cap);
 }
 
-// Reload validates all nine stages, including effects the current window hasn't used.
+// Reload validates all stages, including effects the current window hasn't used.
 static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
                                UiMetalPipelines *out, char *diag, size_t cap) {
     out->library = source_library(dev, src, len, diag, cap);
@@ -3126,7 +3162,8 @@ static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
 static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool frost, UiMetalPipelines *out) {
     const bool needed[PIPE_COUNT] = {
         [PIPE_TRI] = f->base_t_count || f->ov_t_count,
-        [PIPE_GLYPH] = f->base_g_count || f->ov_g_count,
+        [PIPE_GLYPH] = (f->base_g_count && !f->base_g_blur) || (f->ov_g_count && !f->ov_g_blur),
+        [PIPE_GLYPH_BLUR] = (f->base_g_count && f->base_g_blur) || (f->ov_g_count && f->ov_g_blur),
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
@@ -3723,7 +3760,7 @@ static bool encode_frame_passes(
         [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:f->base_ic_count baseInstance:0];
     }
     if (f->base_g_count > 0 && m->atlas_tex) {
-        [enc setRenderPipelineState:psos.state[PIPE_GLYPH]];
+        [enc setRenderPipelineState:psos.state[f->base_g_blur ? PIPE_GLYPH_BLUR : PIPE_GLYPH]];
         [enc setVertexBuffer:m->slots[ri].glyphs.buffer offset:0 atIndex:0];
         [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
         [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
@@ -3827,7 +3864,7 @@ static bool encode_frame_passes(
             [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:f->ov_ic_count baseInstance:f->ov_ic_start];
         }
         if (f->ov_g_count > 0 && m->atlas_tex) {
-            [enc setRenderPipelineState:psos.state[PIPE_GLYPH]];
+            [enc setRenderPipelineState:psos.state[f->ov_g_blur ? PIPE_GLYPH_BLUR : PIPE_GLYPH]];
             [enc setVertexBuffer:m->slots[ri].glyphs.buffer offset:0 atIndex:0];
             [enc setVertexBytes:&u length:sizeof(u) atIndex:1];
             [enc setFragmentBytes:&u length:sizeof(u) atIndex:1];
@@ -4080,14 +4117,15 @@ uint64_t ui_metal_render_frame(
         m->capturing_offscreen = false;
         uint32_t ov_ic_count = ic_n - ov_ic_start;
 
+        bool base_g_blur = false, ov_g_blur = false;
         if (runs && run_count && !shape_runs_to_glyphs(m, runs, run_count, text_bytes, text_len, false,
-                                                      &slot->glyphs, &gn, cdst, &cn, fb_cn)) {
+                                                      &slot->glyphs, &gn, &base_g_blur, cdst, &cn, fb_cn)) {
             return drop_frame(m);
         }
         uint32_t base_g_count = gn;
         uint32_t ov_g_start = gn;
         if (runs && run_count && !shape_runs_to_glyphs(m, runs, run_count, text_bytes, text_len, true,
-                                                      &slot->glyphs, &gn, cdst, &cn, fb_cn)) {
+                                                      &slot->glyphs, &gn, &ov_g_blur, cdst, &cn, fb_cn)) {
             return drop_frame(m);
         }
         uint32_t ov_g_count = gn - ov_g_start;
@@ -4239,6 +4277,8 @@ uint64_t ui_metal_render_frame(
             .base_g_count = base_g_count,
             .ov_g_start = ov_g_start,
             .ov_g_count = ov_g_count,
+            .base_g_blur = base_g_blur,
+            .ov_g_blur = ov_g_blur,
             .frost_n = frost_n,
             .uniforms = u,
         };

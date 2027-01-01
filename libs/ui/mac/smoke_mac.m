@@ -286,6 +286,7 @@ extern bool ui_shell_test_panel_level_behavior(void);
 extern bool ui_shell_test_mouse_moved_routing(void);
 extern bool ui_metal_test_used_metallib(UiMetal *);
 extern uint32_t ui_metal_test_pipeline_count(UiMetal *);
+extern bool ui_metal_test_has_glyph_pipeline(UiMetal *, bool reel_blur);
 extern uint64_t ui_metal_test_frame_builds(UiMetal *);
 extern uint64_t ui_metal_test_label_builds(UiMetal *);
 extern uint64_t ui_metal_test_label_trunc_builds(UiMetal *);
@@ -330,7 +331,7 @@ static bool verify_shader_startup(void) {
     // Replaying the last submission with the source-compiled shader must match
     // the embedded library. Then an actual edit must change the replay.
     ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
-        ui_metal_test_pipeline_count(m) == 9 &&
+        ui_metal_test_pipeline_count(m) == 10 &&
         ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
         memcmp(before, after, sizeof(before)) == 0;
     NSString *green = [NSString stringWithFormat:@"#define quad_fs old_quad_fs\n%s\n#undef quad_fs\n"
@@ -344,6 +345,67 @@ static bool verify_shader_startup(void) {
         ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
         after[16][16][1] == 255 && after[16][16][0] == 0;
     ui_metal_set_shader_ready_cb(m, NULL, NULL);
+    ui_metal_destroy(m);
+    return ok;
+}
+
+// Ordinary text, stationary drums, sub-LSB drums and whitespace-only drums stay on the plain
+// glyph pipeline; the 17-tap blur pipeline is compiled only when a moving drum glyph emits.
+static bool verify_glyph_blur_specialization(void) {
+    UiMetal *m = ui_metal_create(NULL, 120, 48, 2.0f, true);
+    if (!m) return false;
+    static const uint8_t text[] = "0123   ";
+    uint8_t still[96][240][4] = {0}, blurred[96][240][4] = {0}, reloaded[96][240][4] = {0};
+
+    TextRun plain = run(8, 8, 100, 32, 0, 4, 20, 0);
+    bool ok = ui_metal_render(m, NULL, 0, &plain, 1, text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+              ui_metal_test_has_glyph_pipeline(m, false) &&
+              !ui_metal_test_has_glyph_pipeline(m, true) &&
+              ui_metal_test_pipeline_count(m) == 2;
+
+    // Stationary drum (fade_y == 0), sub-LSB drum (rounds to 0 at 2x), and whitespace-only drum.
+    TextRun drum = plain;
+    drum.clip = drum.rect;
+    drum.align = 4u;
+    drum.fade_y = 0.0f;
+    ok = ok && ui_metal_render(m, NULL, 0, &drum, 1, text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_read_pixels(m, &still[0][0][0], sizeof(still)) == sizeof(still) &&
+         !ui_metal_test_has_glyph_pipeline(m, true);
+
+    drum.fade_y = 0.0005f;
+    ok = ok && ui_metal_render(m, NULL, 0, &drum, 1, text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+         !ui_metal_test_has_glyph_pipeline(m, true);
+
+    TextRun spaces = drum;
+    spaces.byte_off = 4;
+    spaces.byte_len = 3;
+    spaces.fade_y = 2.0f;
+    ok = ok && ui_metal_render(m, NULL, 0, &spaces, 1, text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+         !ui_metal_test_has_glyph_pipeline(m, true);
+
+    // Moving drum glyph lazily compiles the blur pipeline and visibly differs from still.
+    drum.fade_y = 2.0f;
+    ok = ok && ui_metal_render(m, NULL, 0, &drum, 1, text, sizeof(text) - 1, NULL, 0, NULL, 0, false, 0) > 0 &&
+         ui_metal_test_has_glyph_pipeline(m, true) &&
+         ui_metal_test_pipeline_count(m) == 3 &&
+         ui_metal_read_pixels(m, &blurred[0][0][0], sizeof(blurred)) == sizeof(blurred) &&
+         memcmp(still, blurred, sizeof(still)) != 0;
+
+    // Live reload from source preserves both pipelines and matches the blurred replay.
+    char diag[512];
+    ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
+         ui_metal_test_has_glyph_pipeline(m, false) &&
+         ui_metal_test_has_glyph_pipeline(m, true) &&
+         ui_metal_read_pixels(m, &reloaded[0][0][0], sizeof(reloaded)) == sizeof(reloaded) &&
+         memcmp(blurred, reloaded, sizeof(blurred)) == 0;
+
+    // Reloading a custom shader without glyph_fs_plain falls back cleanly to glyph_fs.
+    NSString *custom = [NSString stringWithFormat:@"#define glyph_fs_plain hidden_glyph_fs_plain\n%s\n",
+        ui_shaders_msl];
+    ok = ok && ui_metal_reload_shaders_from_source(m, custom.UTF8String, strlen(custom.UTF8String), diag, sizeof(diag)) &&
+         ui_metal_test_has_glyph_pipeline(m, false) &&
+         ui_metal_test_has_glyph_pipeline(m, true);
+
     ui_metal_destroy(m);
     return ok;
 }
@@ -1417,7 +1479,7 @@ int main(int argc, char **argv) {
 #ifdef UI_METAL_TEST
     if (argc == 2 && strcmp(argv[1], "--metal-startup") == 0) {
         @autoreleasepool {
-            bool shaders = verify_shader_startup();
+            bool shaders = verify_shader_startup() && verify_glyph_blur_specialization();
             bool growth = verify_instance_growth();
             bool atlas = verify_atlas_growth();
             printf("atlas_growth=%s\n", atlas ? "ok" : "FAILED");

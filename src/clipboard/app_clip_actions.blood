@@ -23,7 +23,7 @@ priv fn app_copy_to_clipboard_ok(mut st: LauncherState, host: HostHandle, text: 
         app_set_toast(mut st, "Couldn’t copy to clipboard", now_ns)
         return false
     }
-    app_set_toast(mut st, msg, now_ns)
+    app_set_copy_toast(mut st, msg, now_ns)
     true
 }
 
@@ -91,6 +91,7 @@ priv fn app_copy_clip(mut st: LauncherState, host: HostHandle, ci: u64, dismiss:
         app_set_toast(mut st, if is_img { "Image file missing" } else { "Couldn’t copy to clipboard" }, now_ns)
         return ()
     }
+    st.overlay.copy_seq = st.overlay.copy_seq + 1
     let hide = dismiss && st.is_live()
     if hide { app_hide(mut st, host) }
     host_haptic(host, HapticKind.Alignment)

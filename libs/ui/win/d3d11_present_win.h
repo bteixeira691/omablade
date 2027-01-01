@@ -1,6 +1,6 @@
 // D3D12 -> D3D11 present bridge for libs/ui/win/d3d12_win.c.
 //
-// When BLOOD_UI_D3D11_PRESENT=1, owns the DXGI swapchain
+// On AMD hardware (or when BLOOD_UI_D3D11_PRESENT=1), owns the DXGI swapchain
 // with a lazily loaded ID3D11Device5 on the same adapter LUID as ID3D12Device
 // so ID3D12CommandQueue never calls Present. D3D12 renders into a single
 // D3D12_HEAP_FLAG_SHARED BGRA8_UNORM texture, transitions it back to COMMON,

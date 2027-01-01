@@ -55,6 +55,7 @@ Package {
                 "mac/confetti_mac.m",
                 "mac/http_mac.m",
                 "mac/ai_commands_mac.m",
+                "mac/floating_timer_mac.m",
                 "mac/launcher_import.m",
                 "mac/secret_mac.m"
             ]
