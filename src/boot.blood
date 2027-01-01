@@ -486,7 +486,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         app_hyperkey_boot(mut st, host)
         if st.overrides.cmd_tab_switcher {
             let _ = host_set_cmd_tab_switcher(host, true, st.overrides.cmd_grave_switcher)
-            let _ = host_windows_request(host)
+            windows_prewarm(mut st.live.windows, host)
         }
         if st.overrides.show_dock_icon {
             host_set_dock_icon_visible(host, true)
@@ -552,8 +552,8 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
                     st.panel.settings.page = proof_settings_page(options.proof_settings_page)
                 }
             }
-            if st.panel.settings.page is SettingsPage.Hyperkey { config: cfg, sel, status, needs_ax, .. } {
-                let page = SettingsPage.Hyperkey { config: cfg, sel, platform: st.platform, status, needs_ax }
+            if st.panel.settings.page is SettingsPage.Hyperkey { config: cfg, sel, status, needs_ax, picking_key, key_sel, .. } {
+                let page = SettingsPage.Hyperkey { config: cfg, sel, platform: st.platform, status, needs_ax, picking_key, key_sel }
                 st.panel.settings.page = page
             }
             if options.proof_settings_page == "extensions-off" { app_settings_select_ext(mut st, "ext:cleanshot/scrolling-capture") }

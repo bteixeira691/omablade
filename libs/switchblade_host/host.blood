@@ -38,6 +38,7 @@ pub const SYS_OP_HIDDEN_FILES_TOGGLE: u64 = 4
 pub const SYS_OP_MIC_MUTE_TOGGLE: u64 = 5
 pub const SYS_OP_EJECT_ALL_DISKS: u64 = 6
 pub const SYS_OP_DISMISS_NOTIFICATIONS: u64 = 7
+pub const SYS_OP_LOCK_SCREEN: u64 = 8
 pub const SYS_OP_LOGIN_ITEM_STATUS: u64 = 18
 pub const SYS_OP_LOGIN_ITEM_ENABLE: u64 = 19
 pub const SYS_OP_LOGIN_ITEM_DISABLE: u64 = 20
@@ -108,15 +109,16 @@ pub const HYPERKEY_SHIFT: u64 = 2
 pub const HYPERKEY_QUICK_ESCAPE: u64 = 4
 pub const HYPERKEY_QUICK_CAPS: u64 = 8
 pub const HYPERKEY_QUICK_SUMMON: u64 = 12
-/// Bits 4-5 carry the chosen key (0 Caps Lock, 1 Right Cmd/Ctrl, 2 Right Opt/Alt, 3 Right Shift);
-/// Windows selects its hook VK from them and macOS checks them against its `hidutil` document.
+/// Bits 4-7 carry the chosen key (0 Caps Lock, 1 Right Cmd/Ctrl, 2 Right Opt/Alt, 3 Right Shift,
+/// 4 Left Ctrl, 5 Right Ctrl, 6 Left Cmd, 7 Left Opt/Alt, 8 Left Shift); Windows selects its hook
+/// VK from them and macOS checks them against its `hidutil` document.
 pub const HYPERKEY_KEY_OFFSET: u64 = 4
 /// What `DesktopHost.hyperkey_set` reports; 0 is off.
 pub const HYPERKEY_ACTIVE: u64 = 1
 pub const HYPERKEY_NEEDS_AX: u64 = 2
 pub const HYPERKEY_FAILED: u64 = 3
 pub const HYPERKEY_NEEDS_INPUT: u64 = 4
-pub const HYPERKEY_POLL: u64 = 64
+pub const HYPERKEY_POLL: u64 = 256
 pub const HYPERKEY_PENDING: u64 = 5
 pub const HYPERKEY_READY: u64 = 6
 pub const HYPERKEY_NO_KEYBOARD: u64 = 7
@@ -422,7 +424,8 @@ pub extern service DesktopHost {
     fn hyperkey_set(host: u64, config: u64, apply: [u8], restore: [u8], marker: [u8]) -> u64 = "switchblade_mac_hyperkey_set"
     /// macOS baseline UserKeyMapping array in JSON; bytes written. Windows returns 0.
     fn hyperkey_read_mapping(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_hyperkey_read_mapping"
-    /// Queue a fast window enumeration (WINS_V1 TSV -> MENU_WINDOWS_READY); 1 when queued.
+    /// Queue a fast window enumeration (WINS_V1 TSV -> MENU_WINDOWS_READY); returns a non-zero
+    /// sequence tag (`1..=INT32_MAX`) echoed in `HostEvent.b`, or 0 when rejected/unsupported.
     fn windows_request(host: u64) -> u64 = "switchblade_mac_windows_request"
     /// Read the latest WINS_V1 TSV payload into `buf`; returns bytes written.
     fn windows_read(host: u64, mut buf: [u8]) -> u64 = "switchblade_mac_windows_read"

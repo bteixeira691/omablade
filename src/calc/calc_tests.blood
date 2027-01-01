@@ -659,3 +659,53 @@ test "min and max keep non-comma locale thousands grouping while comma separates
     // Outside argument lists, a trailing comma after an apostrophe-grouped literal stays rejected.
     assert eval_calc_in("1'500,200 + 1", ch) is .None
 }
+
+test "degree and radian suffixes and deg/rad conversion functions evaluate cleanly (#2286)" {
+    let cases: [(str, str); 26] = [
+        ("tan(45deg)", "1"),
+        ("tan(45 deg)", "1"),
+        ("tan(45°)", "1"),
+        ("tan(135deg)", "-1"),
+        ("sin(30deg)", "0.5"),
+        ("sin(30 deg)", "0.5"),
+        ("sin 30deg", "0.5"),
+        ("sin(90°)", "1"),
+        ("sin(-90deg)", "-1"),
+        ("sin(180deg)", "0"),
+        ("sin(360deg)", "0"),
+        ("cos(0deg)", "1"),
+        ("cos(60deg)", "0.5"),
+        ("cos(90deg)", "0"),
+        ("cos(180deg)", "-1"),
+        ("sin(180/2 deg)", "1"),
+        ("sin(90deg / 2)", "0.7071067812"),
+        ("sin(30deg + 60deg)", "1"),
+        ("sin(pi/2 rad)", "1"),
+        ("sin(1rad)", "0.8414709848"),
+        ("2 * sin(30deg) + 1", "2"),
+        ("tan(45deg) - 1", "0"),
+        ("deg(pi)", "180"),
+        ("deg(atan(1))", "45"),
+        ("rad(180)", "3.1415926536"),
+        ("sin(rad(30))", "0.5"),
+    ]
+    for (expr, want) in cases {
+        assert calc_matches(expr, want, expr)
+    }
+
+    // Undefined tangent poles, bare angle values (owned by converter), temperatures, colors,
+    // double suffixes, and ordinary words must not produce a calculator row.
+    for bad in [
+        "tan(90deg)", "tan(270deg)", "tan(-90°)", "tan(pi/2)",
+        "45deg", "45 deg", "45°", "-45°", "180 deg", "1rad", "1 rad", "pi rad",
+        "180 deg to rad", "pi rad to deg", "90° to rad",
+        "72°F", "72°F to C", "20°C to F", "100 deg C to F",
+        "hsl(120deg 50% 50%)", "oklch(65% 0.15 250deg)",
+        "degree", "degrees", "radar", "radian", "radians", "deg", "rad",
+        "deg 180", "rad 180", "sin(30deg deg)", "sin(30°°)", "sin(°30)",
+    ] {
+        assert calc_is_none(bad)
+    }
+    assert eval_color("hsl(120deg 50% 50%)") is .Some(_)
+    assert eval_color("oklch(65% 0.15 250deg)") is .Some(_)
+}

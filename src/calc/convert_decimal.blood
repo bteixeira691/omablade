@@ -38,6 +38,14 @@ priv fn conv_pow10_exp(u: ConvUnit) -> Option<i64> {
             "mL" => .Some(-3), "L" => .Some(0),
             _ => .None,
         }
+        ConvKind.Energy => match u.label {
+            "J" => .Some(0), "kJ" => .Some(3),
+            _ => .None,
+        }
+        ConvKind.Area => match u.label {
+            "m²" => .Some(0), "ha" => .Some(4), "km²" => .Some(6),
+            _ => .None,
+        }
         _ => .None,
     }
 }

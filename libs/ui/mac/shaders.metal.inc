@@ -1181,6 +1181,21 @@ fragment FrostedFOut fs_frosted(
         float t = scroll_depth(in.pt.y, f);
         bool chrome = f.rect.w > 28.0f;
         float2 side = float2(in.pt.x - f.rect.x, f.rect.x + f.rect.z - in.pt.x);
+        if (!chrome && f.radius <= 0.01f) {
+            // Inset scroll bands meet a hard AABB clip (clip_coverage / clip_reject).
+            // Drop the SDF AA ramp on the flat edge touching that clip so the first or
+            // last inside pixel row keeps 1.0 coverage instead of leaking sharp ink.
+            // Also check glyph_vs's scale-derived y when target height rounds slightly
+            // from viewport_pt * scale, with a small epsilon for half-pixel ties.
+            float sc = max(f.scale, 1e-4f);
+            bool glyph_1to1 = abs(float(blurred.get_height()) - f.viewport_pt.y * sc) <= max(2.0f, ceil(sc) + 1.0f);
+            float gy = glyph_1to1 ? (in.pos.y / sc) : in.pt.y;
+            if (grad_mode == 2u && max(in.pt.y, gy) >= f.rect.y - 1e-4f) {
+                cov = clamp(0.5f - max(abs(p.x) - half_sz.x, p.y - half_sz.y) / (2.0f * aa), 0.0f, 1.0f);
+            } else if (grad_mode == 1u && min(in.pt.y, gy) <= f.rect.y + f.rect.w + 1e-4f) {
+                cov = clamp(0.5f - max(abs(p.x) - half_sz.x, -p.y - half_sz.y) / (2.0f * aa), 0.0f, 1.0f);
+            }
+        }
         float outer = chrome ? smoothstep(1.0f, 6.0f, (1.0f - t) * f.rect.w) : 1.0f;
         float gk = cov * smoothstep(0.0f, 8.0f, min(side.x, side.y)) * outer;
         if (chrome) {

@@ -21,7 +21,7 @@
 // The hotkey itself, modifier changes, keys already down when capture began (and their repeats
 // and key-ups) and Switchblade's own synthetic events always pass through untouched.
 //
-// Hyperkey: with it on, the key Hyperkey remaps (`hidutil` turns Caps Lock, Right ⌘, Right ⌥ or Right ⇧ into
+// Hyperkey: with it on, the key Hyperkey remaps (`hidutil` turns Caps Lock or any left/right modifier into
 // F18) becomes ⌃⌥⌘ (optionally ⇧). Its down and up are swallowed; while it is held every other key,
 // modifier change and click carries those flags (`SK_FX_HYPER_MODS`: the caller adds
 // `sk_hyper_mods`), and the summon hotkey and the ⌘Tab switcher see them too. Pressed and released

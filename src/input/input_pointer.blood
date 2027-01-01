@@ -52,6 +52,8 @@ priv fn drag_band_hit_control(st: LauncherState, vs: LauncherViewState, px: f32,
         hit_test_camera_device_pill_in(px, py, pw, ph, cam_device_label(st.live.cam, st.overlay.toast), is_live, is_live && CameraState.has_scan(st.live.cam), st.platform)
     } else if st.mode is ViewMode.Dictionary {
         hit_test_dict_back_pill(px, py, st.dict.history.len() > 0)
+    } else if st.mode is ViewMode.Settings && !settings_has_page(st) {
+        hit_test_settings_tab(vs.settings_tabs, px, py) is .Some
     } else {
         false
     }
@@ -437,7 +439,7 @@ priv fn app_handle_mouse_down(mut st: LauncherState, mut vs: LauncherViewState, 
                         match aw.kind {
                             WidgetKind.Schedule => app_enter_mode(mut st, mut vs, host, ViewMode.Schedule)
                             WidgetKind.Weather => app_enter_mode(mut st, mut vs, host, ViewMode.Weather)
-                            WidgetKind.Clipboard => app_enter_mode(mut st, mut vs, host, ViewMode.Clipboard)
+                            WidgetKind.Clipboard => app_open_clipboard_widget(mut st, mut vs, host)
                             WidgetKind.OpenCode => app_activate_oc_widget(mut st, mut vs, host, now_ns)
                             WidgetKind.Timer => app_enter_mode(mut st, mut vs, host, ViewMode.Timers)
                             WidgetKind.Price | WidgetKind.NowPlaying | WidgetKind.Plugin => { let aw_c = aw.clone(); app_exec_widget_action(mut st, mut vs, host, aw_c, now_ns) }
@@ -686,7 +688,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
             app_refresh_widget_data(mut st, host, now_epoch_s(), false)
         }
         HostMenuEvent.ScheduleReady => {
-            if st.mode is ViewMode.Settings { app_refresh_permissions(mut st, host, now_ns); app_oc_sync_password(mut st); st.dirty = true }
+            if st.mode is ViewMode.Settings { app_refresh_settings_permissions(mut st, host, now_ns); app_oc_sync_password(mut st); st.dirty = true }
             let raw = host_schedule_read(host)
             let now_s: i64 = if raw.len() > 0 { now_epoch_s() } else { 0 }
             app_apply_schedule_ready(mut st, mut vs, host, raw, now_s, now_ns)
@@ -723,7 +725,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
         HostMenuEvent.TabsReady => {
             app_apply_tabs_ready(mut st, host, host_tabs_read(host), now_epoch_s())
         }
-        HostMenuEvent.WindowsReady => app_windows_on_ready(mut st, host, now_epoch_s())
+        HostMenuEvent.WindowsReady => app_windows_on_ready_seq(mut st, host, ev.b, now_epoch_s())
         HostMenuEvent.BluetoothReady => app_bluetooth_on_ready(mut st, host, now_epoch_s())
         HostMenuEvent.AudioReady => app_audio_on_ready(mut st, host)
         HostMenuEvent.HotkeyStatus => app_on_hotkey_status_event(mut st, host, ev.b)
@@ -756,7 +758,7 @@ priv fn app_handle_menu(mut st: LauncherState, mut vs: LauncherViewState, host: 
                 st.dirty = true
             }
             if st.platform.is_macos() && st.is_live() && (st.mode is ViewMode.Settings || st.mode is ViewMode.Widgets) {
-                app_refresh_permissions(mut st, host, now_ns)
+                app_refresh_settings_permissions(mut st, host, now_ns)
                 st.dirty = true
             }
         }

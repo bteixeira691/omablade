@@ -170,7 +170,7 @@ static bool wins_ax_is_bool_true(AXUIElementRef el, CFStringRef attr) {
     return res;
 }
 
-static void wins_enumerate_into_slot(void) {
+static bool wins_enumerate_into_slot(uint64_t seq) {
     @autoreleasepool {
         pid_t self_pid = getpid();
         NSRunningApplication *front_app = NSWorkspace.sharedWorkspace.frontmostApplication;
@@ -377,8 +377,7 @@ static void wins_enumerate_into_slot(void) {
             rank++;
         }
 
-        uint64_t seq = g2_tsv_slot_next_seq(&g_wins_slot);
-        (void)g2_tsv_slot_store(&g_wins_slot, seq, out);
+        return g2_tsv_slot_store(&g_wins_slot, seq, out);
     }
 }
 
@@ -426,20 +425,29 @@ static AXUIElementRef wins_find_ax_window_mode(pid_t pid, uint32_t wid, bool exa
 static AXUIElementRef wins_find_ax_window(pid_t pid, uint32_t wid) { return wins_find_ax_window_mode(pid, wid, false); }
 static AXUIElementRef wins_find_ax_window_exact(pid_t pid, uint32_t wid32) { return wins_find_ax_window_mode(pid, wid32, true); }
 
-static void wins_publish_snapshot(uint64_t target) {
-    if (!target) return;
-    dispatch_async(g_wins_enum_q, ^{
-        wins_enumerate_into_slot();
-        switchblade_desktop_notify_host(target, SWITCHBLADE_MENU_WINDOWS_READY);
-    });
+static int32_t wins_seq_tag(uint64_t seq) {
+    return seq == 0u ? 0 : (int32_t)(((seq - 1u) % 0x7FFFFFFFuLL) + 1u);
 }
 
+static uint64_t wins_queue_snapshot(uint64_t target) {
+    if (target == 0uLL || switchblade_desktop_live_host(target) != target) return 0uLL;
+    uint64_t seq = g2_tsv_slot_next_seq(&g_wins_slot);
+    int32_t tag = wins_seq_tag(seq);
+    dispatch_async(g_wins_enum_q, ^{
+        if (!g2_tsv_slot_is_current(&g_wins_slot, seq)) return;
+        if (wins_enumerate_into_slot(seq) || g2_tsv_slot_clear_if_current(&g_wins_slot, seq)) {
+            switchblade_desktop_notify_b(target, SWITCHBLADE_MENU_WINDOWS_READY, tag);
+        }
+    });
+    return (uint64_t)tag;
+}
+
+static void wins_publish_snapshot(uint64_t target) { (void)wins_queue_snapshot(target); }
+
 uint64_t switchblade_mac_windows_request(uint64_t host) {
+    if (host == 0uLL || switchblade_desktop_live_host(host) != host) return 0uLL;
     wins_ensure_init();
-    uint64_t target = switchblade_desktop_live_host(host);
-    if (!target) return 0uLL;
-    wins_publish_snapshot(target);
-    return 1uLL;
+    return wins_queue_snapshot(host);
 }
 
 uint64_t switchblade_mac_windows_read(uint64_t host, uint8_t *buf, uint64_t cap) {

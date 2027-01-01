@@ -3,7 +3,7 @@ namespace switchblade
 
 @derive(Eq, Copy)
 pub enum CalcFn {
-    Sqrt, Cbrt, Abs, Sin, Cos, Tan, Asin, Acos, Atan, Log10, Log2, Ln, Exp, Floor, Ceil, Round, Min, Max,
+    Sqrt, Cbrt, Abs, Sin, Cos, Tan, Asin, Acos, Atan, Deg, Rad, Log10, Log2, Ln, Exp, Floor, Ceil, Round, Min, Max,
 }
 
 @derive(Eq, Copy)
@@ -17,7 +17,7 @@ pub enum CalcTok {
     Scale { kind: CalcScale },
     Plus, Minus, Mul, Div,
     Mod { attached: bool },
-    Rem, Of, Off, On, Pow, Bang, Squared, Cubed, Open, Close, Comma,
+    Rem, Of, Off, On, Pow, Bang, Squared, Cubed, Deg, Rad, Open, Close, Comma,
 }
 
 priv const CALC_PI: f64 = 3.14159265358979323846
@@ -123,14 +123,17 @@ priv fn calc_apply_fn(kind: CalcFn, x: f64) -> Option<f64> {
         CalcFn.Sin => calc_snap_zero(std.f64.sin(x), std.num.min(x.abs(), 1000000.0)),
         CalcFn.Cos => calc_snap_zero(std.f64.cos(x), std.num.min(x.abs(), 1000000.0)),
         CalcFn.Tan => {
-            let c = std.f64.cos(x)
-            if c.abs() < CALC_ZERO_EPS { return .None }
-            let s = calc_snap_zero(std.f64.sin(x), std.num.min(x.abs(), 1000000.0))
+            let sc = std.num.min(x.abs(), 1000000.0)
+            let c = calc_snap_zero(std.f64.cos(x), sc)
+            if c == 0.0 { return .None }
+            let s = calc_snap_zero(std.f64.sin(x), sc)
             if s == 0.0 { 0.0 } else { s / c }
         },
         CalcFn.Asin => if x < -1.0 || x > 1.0 { return .None } else { std.f64.atan2(x, ((1.0 - x) * (1.0 + x)).sqrt()) },
         CalcFn.Acos => if x < -1.0 || x > 1.0 { return .None } else { std.f64.atan2(((1.0 - x) * (1.0 + x)).sqrt(), x) },
         CalcFn.Atan => std.f64.atan2(x, 1.0),
+        CalcFn.Deg => x * (180.0 / CALC_PI),
+        CalcFn.Rad => x * (CALC_PI / 180.0),
         CalcFn.Ln => if x <= 0.0 { return .None } else { std.f64.ln(x) },
         CalcFn.Log2 => {
             if x <= 0.0 { return .None }
@@ -575,7 +578,7 @@ priv fn calc_after_op_ok(input: str, end: u64) -> bool {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn calc_scan_word_tok(input: str, i: u64) -> Option<(CalcTok, u64, bool)> {
+priv fn calc_scan_word_tok(input: str, i: u64, prev_is_val: bool) -> Option<(CalcTok, u64, bool)> {
     let end = i
     while end < input.len() && std.text.is_ascii_alnum(input.byte(end)) { end = end + 1 }
     let w = input[i..end]
@@ -603,6 +606,17 @@ priv fn calc_scan_word_tok(input: str, i: u64) -> Option<(CalcTok, u64, bool)> {
     }
     if (prev_space || (i > 0 && input.byte(i - 1) == ')')) && (w.eq_ignore_ascii_case("squared") || w.eq_ignore_ascii_case("cubed")) {
         return .Some((if w.eq_ignore_ascii_case("squared") { CalcTok.Squared } else { CalcTok.Cubed }, end, false))
+    }
+    if w.eq_ignore_ascii_case("deg") || w.eq_ignore_ascii_case("rad") {
+        let is_deg = w.eq_ignore_ascii_case("deg")
+        if prev_is_val && (i == 0 || !std.text.is_ascii_alpha(input.byte(i - 1))) {
+            return .Some((if is_deg { CalcTok.Deg } else { CalcTok.Rad }, end, false))
+        }
+        let nx = skip_spaces(input, end)
+        if !prev_alnum && nx < input.len() && input.byte(nx) == '(' {
+            return .Some((CalcTok.Func { kind: if is_deg { CalcFn.Deg } else { CalcFn.Rad } }, end, false))
+        }
+        return .None
     }
     if w.eq_ignore_ascii_case("pi") || w.eq_ignore_ascii_case("tau") {
         let implicit_mul = i > 0 && std.text.is_ascii_digit(input.byte(i - 1))
@@ -663,7 +677,7 @@ priv fn tokenize_in(input: str, style: NumberStyle) -> Option<Vec<CalcTok>> {
             tokens.push(CalcTok.Mul)
             i = i + 1
         } else if std.text.is_ascii_alpha(b) {
-            if calc_scan_word_tok(input, i) is .Some((tok, next_i, mul_before)) {
+            if calc_scan_word_tok(input, i, calc_tok_ends_val(tokens)) is .Some((tok, next_i, mul_before)) {
                 if mul_before { tokens.push(CalcTok.Mul) }
                 tokens.push(tok)
                 i = next_i
@@ -721,6 +735,15 @@ priv fn tokenize_in(input: str, style: NumberStyle) -> Option<Vec<CalcTok>> {
                 ',' => {
                     tokens.push(CalcTok.Comma)
                     i = i + 1
+                },
+                0xC2 => {
+                    if i + 1 < n && input.byte(i + 1) == 0xB0 {
+                        tokens.push(CalcTok.Deg)
+                        i = i + 2
+                    } else {
+                        ok = false
+                        break ()
+                    }
                 },
                 195 => {
                     if i + 1 < n && input.byte(i + 1) == 151 {

@@ -168,7 +168,7 @@ priv fn ui_emit_mode_elements(
                     "Running · ${r.subtitle}"
                 } else { r.subtitle.clone() }
                 let value = if rect.h > lv.row_h {
-                    r.answer_from.clone()
+                    if r.dt_card is .Some(c) { c.left.clone() } else { r.answer_from.clone() }
                 } else if vs.alias_rows.contains(i) {
                     root_row_alias(st, r)
                 } else { "" }

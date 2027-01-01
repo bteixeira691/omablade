@@ -380,6 +380,59 @@ priv fn app_tabs_handle_click(mut st: LauncherState, host: HostHandle, px: f32, 
     }
 }
 
+/// Coalesce deferred `usage.tsv` writes from rapid panel-less hotkeys (volume steps, window nudges).
+priv const USAGE_SAVE_DEBOUNCE_NS: u64 = 2_000_000_000
+
+priv fn app_cmd_records_usage(st: LauncherState, act: SystemAction) -> bool {
+    !(act is SystemAction.ResetAllRanking | SystemAction.QuitSwitchblade)
+        && !(st.platform.is_windows() && !windows_command_available(act, cmd_support(act)))
+}
+
+/// Record a query-less launch (global frecency only, no query affinity) and persist on live runs.
+priv fn app_record_global_launch(mut st: LauncherState, key: str) needs { Store, std.sys.Clock } {
+    UsageStore.record_launch(mut st.catalog.usage, key, "", now_epoch_s())
+    if st.is_live() {
+        st.catalog.usage_save_due_ns = 0
+        save_usage_store(st.home, st.catalog.usage)
+    }
+}
+
+/// Record a query-less built-in command launch, skipping ranking resets, quit, and unavailable commands.
+priv fn app_record_cmd_launch(mut st: LauncherState, key: str, act: SystemAction) needs { Store, std.sys.Clock } {
+    if !app_cmd_records_usage(st, act) { return () }
+    app_record_global_launch(mut st, key)
+}
+
+/// Record a panel-less command launch in memory now and coalesce its `usage.tsv` write on live runs.
+priv fn app_record_cmd_launch_deferred(mut st: LauncherState, key: str, act: SystemAction, now_ns: u64) needs { std.sys.Clock } {
+    if !app_cmd_records_usage(st, act) { return () }
+    UsageStore.record_launch(mut st.catalog.usage, key, "", now_epoch_s())
+    if st.is_live() && st.catalog.usage_save_due_ns == 0 {
+        let max_ns: u64 = 0xffff_ffff_ffff_ffff
+        st.catalog.usage_save_due_ns = if now_ns > max_ns - USAGE_SAVE_DEBOUNCE_NS { max_ns } else { now_ns + USAGE_SAVE_DEBOUNCE_NS }
+    }
+}
+
+/// Flush a pending deferred `usage.tsv` write immediately (on hide or clean shutdown).
+priv fn app_usage_flush(mut st: LauncherState) needs { Store } {
+    if st.catalog.usage_save_due_ns == 0 { return () }
+    st.catalog.usage_save_due_ns = 0
+    if st.is_live() { save_usage_store(st.home, st.catalog.usage) }
+}
+
+/// Flush a pending deferred `usage.tsv` write once its coalesce deadline arrives.
+priv fn app_usage_save_tick(mut st: LauncherState, now_ns: u64) needs { Store } {
+    if st.catalog.usage_save_due_ns > 0 && now_ns >= st.catalog.usage_save_due_ns {
+        app_usage_flush(mut st)
+    }
+}
+
+/// Open Clipboard from the Root widget strip and record one global `cmd:clipboard` launch.
+priv fn app_open_clipboard_widget(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle) needs { AppServices, std.sys.Clock } {
+    if !(st.mode is ViewMode.Clipboard) { app_record_global_launch(mut st, "cmd:clipboard") }
+    app_enter_mode(mut st, mut vs, host, ViewMode.Clipboard)
+}
+
 /// Handle Root widget strip card action pill click or primary activation for Timer, Now Playing and Price.
 priv fn app_exec_widget_action(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, aw: ActiveWidget, now_ns: u64) needs { AppServices, std.sys.Clock } {
     let now_ms = now_epoch_ms()
@@ -413,7 +466,7 @@ priv fn app_exec_widget_action(mut st: LauncherState, mut vs: LauncherViewState,
                 WidgetKind.Schedule => app_enter_mode(mut st, mut vs, host, ViewMode.Schedule)
                 WidgetKind.Price => app_view_price(mut st, mut vs, host)
                 WidgetKind.Weather => app_enter_mode(mut st, mut vs, host, ViewMode.Weather)
-                WidgetKind.Clipboard => app_enter_mode(mut st, mut vs, host, ViewMode.Clipboard)
+                WidgetKind.Clipboard => app_open_clipboard_widget(mut st, mut vs, host)
                 WidgetKind.OpenCode => app_activate_oc_widget(mut st, mut vs, host, now_ns)
                 WidgetKind.Timer => app_enter_mode(mut st, mut vs, host, ViewMode.Timers)
                 WidgetKind.NowPlaying => app_set_toast(mut st, media_run_command(host, st.home, st.run_mode(), MEDIA_CMD_TOGGLE), now_ns)
@@ -514,6 +567,14 @@ priv fn app_wait_ms_for(st: LauncherState, activity: WaitActivity, now_s: i64, n
     let quit_due = st.catalog.quitting.next_ns
     if quit_due > 0 {
         base = if now_ns >= quit_due { 1 } else { std.num.min(base, (quit_due - now_ns + 999_999) / 1_000_000) }
+    }
+    let usage_due = st.catalog.usage_save_due_ns
+    if usage_due > 0 {
+        base = if now_ns >= usage_due { 1 } else { std.num.min(base, (usage_due - now_ns + 999_999) / 1_000_000) }
+    }
+    if app_settings_perm_refresh_pending(st) {
+        let due = st.panel.perm_refresh_due_ns
+        base = if now_ns >= due { 1 } else { std.num.min(base, (due - now_ns + 999_999) / 1_000_000) }
     }
     let w1 = if st.rt.dev_session.pending_save_ns > 0 {
         let rem_ms = if st.rt.dev_session.pending_save_ns > now_ns { (st.rt.dev_session.pending_save_ns - now_ns) / 1000000 + 2 } else { 10 }

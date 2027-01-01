@@ -243,6 +243,7 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_SYS_OP_MIC_MUTE_TOGGLE       5u
 #define SWITCHBLADE_SYS_OP_EJECT_ALL_DISKS       6u
 #define SWITCHBLADE_SYS_OP_DISMISS_NOTIFICATIONS 7u
+#define SWITCHBLADE_SYS_OP_LOCK_SCREEN           8u
 #define SWITCHBLADE_SYS_OP_LOGIN_ITEM_STATUS     18u
 #define SWITCHBLADE_SYS_OP_LOGIN_ITEM_ENABLE     19u
 #define SWITCHBLADE_SYS_OP_LOGIN_ITEM_DISABLE    20u
@@ -270,7 +271,7 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_CMD_TAB_ON            1u
 #define SWITCHBLADE_CMD_TAB_GRAVE         2u
 
-// Hyperkey config bits for switchblade_mac_hyperkey_set; bits 2-3 are the quick press (SkQuick).
+// Hyperkey config bits for switchblade_mac_hyperkey_set; bits 2-3 are quick press (SkQuick), bits 4-7 are key index.
 #define SWITCHBLADE_HYPERKEY_ON           1u
 #define SWITCHBLADE_HYPERKEY_SHIFT        2u
 #define SWITCHBLADE_HYPERKEY_QUICK_ESCAPE 4u
@@ -281,7 +282,7 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_HYPERKEY_NEEDS_AX     2u
 #define SWITCHBLADE_HYPERKEY_FAILED       3u
 #define SWITCHBLADE_HYPERKEY_NEEDS_INPUT  4u
-#define SWITCHBLADE_HYPERKEY_POLL         64u
+#define SWITCHBLADE_HYPERKEY_POLL         256u
 #define SWITCHBLADE_HYPERKEY_PENDING      5u
 #define SWITCHBLADE_HYPERKEY_READY        6u
 #define SWITCHBLADE_HYPERKEY_NO_KEYBOARD  7u
@@ -523,6 +524,7 @@ uint64_t switchblade_mac_hyperkey_set(uint64_t host, uint64_t config, const uint
 // Baseline UserKeyMapping array as JSON; bytes written, zero on failure.
 uint64_t switchblade_mac_hyperkey_read_mapping(uint64_t host, uint8_t *buf, uint64_t cap);
 // Open Windows switcher: enumerate real windows (WINS_V1 TSV -> SWITCHBLADE_MENU_WINDOWS_READY) and focus/close/minimize/quit.
+// Returns a non-zero scan sequence tag (1..=INT32_MAX) echoed in the event's `b` field, or 0 on failure.
 uint64_t switchblade_mac_windows_request(uint64_t host);
 uint64_t switchblade_mac_windows_read(uint64_t host, uint8_t *buf, uint64_t cap);
 uint64_t switchblade_mac_windows_action(uint64_t host, uint64_t wid, uint64_t pid, uint64_t op);

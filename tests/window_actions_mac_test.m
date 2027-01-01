@@ -8,6 +8,7 @@
 #include "window_actions.h"
 #define SB_WIN_AX_SCAN_MAC_IMPL
 #include "window_ax_scan.h"
+#include "switchblade_mac_util.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -686,6 +687,42 @@ static void test_ax_role_and_batched_decode(void) {
     }
 }
 
+static void test_tsv_slot_clear_if_current(void) {
+    @autoreleasepool {
+        static char buf[64];
+        static G2TsvSlot slot = G2_TSV_SLOT_INIT(buf, true);
+        uint8_t out[64] = { 0 };
+
+        assert(!g2_tsv_slot_is_current(NULL, 1u));
+        assert(!g2_tsv_slot_is_current(&slot, 0u));
+        assert(!g2_tsv_slot_clear_if_current(NULL, 1u));
+        assert(!g2_tsv_slot_clear_if_current(&slot, 0u));
+
+        uint64_t s1 = g2_tsv_slot_next_seq(&slot);
+        assert(s1 == 1u && g2_tsv_slot_is_current(&slot, s1));
+        assert(g2_tsv_slot_store(&slot, s1, @"WINS_V1\n"));
+        assert(g2_tsv_slot_read(&slot, out, sizeof(out), false) == 8u);
+
+        // Superseded scan failing to store must neither clear buffered data nor signal notify.
+        uint64_t s2 = g2_tsv_slot_next_seq(&slot);
+        assert(s2 == 2u && !g2_tsv_slot_is_current(&slot, s1) && g2_tsv_slot_is_current(&slot, s2));
+        assert(!g2_tsv_slot_store(&slot, s1, @""));
+        assert(!g2_tsv_slot_clear_if_current(&slot, s1));
+        assert(g2_tsv_slot_read(&slot, out, sizeof(out), false) == 8u);
+
+        // Current scan failing to store (nil/empty) clears stale bytes and signals notify.
+        assert(!g2_tsv_slot_store(&slot, s2, nil));
+        assert(g2_tsv_slot_clear_if_current(&slot, s2));
+        assert(g2_tsv_slot_read(&slot, out, sizeof(out), false) == 0u);
+        assert(buf[0] == '\0');
+
+        // UINT64_MAX wraps to 1, skipping the wildcard 0 generation.
+        slot.seq = UINT64_MAX;
+        uint64_t wrapped = g2_tsv_slot_next_seq(&slot);
+        assert(wrapped == 1u && g2_tsv_slot_is_current(&slot, wrapped));
+    }
+}
+
 int main(void) {
     test_wid_and_fallback_rules();
     test_can_dispatch();
@@ -699,6 +736,7 @@ int main(void) {
     test_ax_scan_order();
     test_needs_focused_wid();
     test_ax_role_and_batched_decode();
+    test_tsv_slot_clear_if_current();
     puts("window_actions_mac_test: ok");
     return 0;
 }

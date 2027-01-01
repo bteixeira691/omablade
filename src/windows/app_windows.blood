@@ -24,18 +24,41 @@ priv fn windows_refresh(mut w: WindowsState, host: HostHandle, run_mode: RunMode
         w.filtered = []
         w.selected = 0
     }
-    if host_windows_request(host) {
+    let seq = host_windows_request(host)
+    if seq != 0 {
+        w.request_seq = windows_seq_tag(seq)
         w.refresh_pending = true
         if w.items.len() == 0 || w.same_app_pid == WINDOWS_SAME_APP_PENDING {
             w.status = WindowsStatus.Loading
+        } else if w.status is WindowsStatus.Unsupported {
+            w.status = WindowsStatus.Ready
         }
         w.last_fetched_s = now_s
     } else {
+        // Drop deferred gesture/action state so a rejected scan cannot act on an earlier snapshot.
+        // Keep cmd_tab_hold while the modifier is still held so releasing it hides the panel.
+        if w.commit_on_ready { w.cmd_tab_hold = false }
         w.refresh_pending = false
+        w.pending_step = .None
+        w.commit_on_ready = false
+        w.committed_steps = []
+        w.pending_action = PendingWindowAction.None
         w.status = WindowsStatus.Unsupported
         w.items = []
         w.filtered = []
         w.selected = 0
+    }
+}
+
+/// Queue a startup window-list prewarm unless a scan is already in flight (for example when
+/// booting directly into `ViewMode.Windows`).
+priv fn windows_prewarm(mut w: WindowsState, host: HostHandle) needs { Windows } {
+    if w.refresh_pending { return () }
+    let seq = host_windows_request(host)
+    if seq != 0 {
+        w.request_seq = windows_seq_tag(seq)
+        w.refresh_pending = true
+        if w.status is WindowsStatus.Unsupported { w.status = WindowsStatus.Loading }
     }
 }
 
@@ -67,13 +90,26 @@ priv fn app_windows_resume(mut st: LauncherState, host: HostHandle, now_s: i64) 
     st.scroll_y = windows_list_viewport(st.live.windows.filtered.len()).reveal(st.scroll_y, st.selected)
 }
 
+/// Apply a `MENU_WINDOWS_READY` event tagged with its host scan sequence `seq` (`ev.b`), dropping
+/// superseded replies so an overlapping stale scan cannot consume `pending_step` or commit early.
+priv fn app_windows_on_ready_seq(mut st: LauncherState, host: HostHandle, seq: i32, now_s: i64) needs { AppServices, std.sys.Clock } {
+    if !windows_accept_ready_seq(mut st.live.windows, seq) { return () }
+    app_windows_on_ready(mut st, host, now_s)
+}
+
 /// Apply a finished `MENU_WINDOWS_READY` pass; honours deferred Cmd+Tab steps and ultra-fast
 /// tap-and-release commits that arrived before the first enumeration completed.
 priv fn app_windows_on_ready(mut st: LauncherState, host: HostHandle, now_s: i64) needs { AppServices, std.sys.Clock } {
     st.live.windows.refresh_pending = false
     let raw = host_windows_read(host)
     if raw.len() == 0 {
-        if st.live.windows.status is WindowsStatus.Loading { st.live.windows.status = WindowsStatus.Ready }
+        // An empty slot indicates a cleared/failed scan: drop warm-cached rows so holding Tab
+        // through the failure and releasing later cannot focus a stale window.
+        let prev_sel = windows_selected_win(st.live.windows)
+        st.live.windows.items = []
+        st.live.windows.filtered = []
+        st.live.windows.selected = 0
+        st.live.windows.status = WindowsStatus.Ready
         st.live.windows.pending_step = .None
         st.live.windows.committed_steps = []
         let was_commit = st.live.windows.commit_on_ready
@@ -83,6 +119,15 @@ priv fn app_windows_on_ready(mut st: LauncherState, host: HostHandle, now_s: i64
             st.live.windows.cmd_tab_hold = false
             st.panel.reset_to_root_on_show = true
             app_hide(mut st, host)
+            return ()
+        }
+        if st.mode is ViewMode.Windows {
+            if st.overlay.actions.open && (prev_sel is .Some) {
+                app_close_stale_actions(mut st, host)
+            }
+            st.selected = 0
+            st.scroll_y = 0.0
+            st.dirty = true
         }
         return ()
     }
@@ -280,7 +325,9 @@ priv fn app_cmd_tab_step(mut st: LauncherState, mut vs: LauncherViewState, host:
         st.scroll_y = windows_list_viewport(cnt).reveal(st.scroll_y, st.selected)
     } else {
         st.selected = 0
-        st.live.windows.pending_step = .Some((st.live.windows.pending_step ?? 0) + delta)
+        if st.live.windows.refresh_pending || (st.live.windows.status is WindowsStatus.Loading) {
+            st.live.windows.pending_step = .Some((st.live.windows.pending_step ?? 0) + delta)
+        }
     }
     st.dirty = true
 }
@@ -335,6 +382,8 @@ priv fn build_windows_view_actions(w: WindowsState, platform: Platform) -> Vec<R
 priv fn app_exec_window_action(mut st: LauncherState, host: HostHandle, act: RowActionKind, now_ns: u64) needs { AppServices, std.sys.Clock } {
     if act is RowActionKind.WinRefresh {
         windows_refresh(mut st.live.windows, host, st.run_mode(), st.query, now_epoch_s())
+        st.selected = st.live.windows.selected
+        if st.live.windows.filtered.len() == 0 { st.scroll_y = 0.0 }
         st.dirty = true
     } else if windows_selected_win(st.live.windows) is .Some(win) {
         match act {
@@ -352,7 +401,11 @@ priv fn app_exec_window_action(mut st: LauncherState, host: HostHandle, act: Row
                 if !host_window_close(host, win.wid, win.pid) {
                     app_set_toast(mut st, "Couldn't close window", now_ns)
                     if async_confirm {
-                        let _ = host_windows_request(host)
+                        let seq = host_windows_request(host)
+                        if seq != 0 {
+                            st.live.windows.request_seq = windows_seq_tag(seq)
+                            st.live.windows.refresh_pending = true
+                        }
                     }
                 } else if async_confirm {
                     // Close is asynchronous and may be declined; wait for the worker's snapshot.
@@ -372,7 +425,11 @@ priv fn app_exec_window_action(mut st: LauncherState, host: HostHandle, act: Row
                 if !host_window_minimize(host, win.wid, win.pid) {
                     app_set_toast(mut st, "Couldn't update window", now_ns)
                     if windows_confirms_async(st) {
-                        let _ = host_windows_request(host)
+                        let seq = host_windows_request(host)
+                        if seq != 0 {
+                            st.live.windows.request_seq = windows_seq_tag(seq)
+                            st.live.windows.refresh_pending = true
+                        }
                     }
                 } else {
                     WindowsState.toggle_minimized(mut st.live.windows, win.wid, win.pid)

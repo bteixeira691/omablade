@@ -142,9 +142,19 @@ priv fn ui_emit_settings_page(page: SettingsPage, mod_p: str, redact_clip: bool,
         SettingsPage.Applications { items, sel, scroll, .. } => ui_emit_apps_page(items, sel, scroll, hover, mut els)
         SettingsPage.Commands { items, sel, scroll, .. } => ui_emit_cmds_page(items, sel, scroll, hover, mut els)
         SettingsPage.Currency { query, sel, scroll, saved, extra, .. } => ui_emit_currency_page(query, sel, scroll, saved, extra, hover, mut els)
-        SettingsPage.Hyperkey { config: cfg, sel, platform, status, needs_ax } => {
+        SettingsPage.Hyperkey { config: cfg, sel, platform, status, needs_ax, picking_key, key_sel } => {
             if hyperkey_shows_ax_primer(platform, status, needs_ax) {
                 els.push(UiElement { ref_id: "perm:allow_btn", role: UiRole.Button, label: "Open Accessibility Settings", shortcut: "↵", rect: perm_primer_btn_rect() })
+            } else if picking_key {
+                let saved = cfg.key.canonical_for(platform)
+                for i: u64 in 0..hyperkey_key_count_for(platform) {
+                    let k = hyperkey_key_at_for(i, platform)
+                    els.push(UiElement {
+                        ref_id: "settings:hyperkey:key:${k.slug()}", role: UiRole.Row, label: k.picker_label_for(platform),
+                        value: k.label_for(platform), rect: hyperkey_key_row_rect(i, platform), selected: i == key_sel,
+                        hovered: hover == Option<u64>.Some(i), checked: Option<bool>.Some(k == saved),
+                    })
+                }
             } else {
                 for i: u64 in 0..HYPERKEY_ROW_COUNT {
                     let row = HyperkeyRow.from_ix(i)
