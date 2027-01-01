@@ -622,7 +622,7 @@ static void test_scan_apps_contract(const wchar_t *tmp) {
     {
         HANDLE hf = CreateFileW(cpath_w, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         assert(hf != INVALID_HANDLE_VALUE);
-        const char *stale = "#SB_WIN_CAT_V3\t0000000000000000\nbad\n";
+        const char *stale = "#SB_WIN_CAT_V4\t0000000000000000\nbad\n";
         DWORD wr = 0u;
         assert(WriteFile(hf, stale, (DWORD)strlen(stale), &wr, NULL));
         CloseHandle(hf);

@@ -108,7 +108,7 @@ static NSPoint g_fake_mouse = { 0, 0 };
 static NSMutableArray *g_fake_events = nil;
 static NSMutableArray<NSValue *> *g_fake_event_mice = nil;
 static id g_reposted_event = nil;
-static bool g_saw_guide_before_end = false;
+static bool g_saw_guide_before_end = false, g_had_store_before_drag = false;
 static CGFloat g_saw_local_x = 0.0;
 static CGFloat g_saw_local_y = 0.0;
 
@@ -141,7 +141,7 @@ static CGFloat g_saw_local_y = 0.0;
     [g_fake_event_mice removeObjectAtIndex:0];
     if (ev.type == NSEventTypeLeftMouseUp || ev.type == NSEventTypeKeyDown) {
         SwitchbladeDesktop *cur = desktop_current();
-        if (cur && cur->placement_path[0] != '\0') assert(access(cur->placement_path, F_OK) != 0);
+        if (cur && cur->placement_path[0] != '\0' && !g_had_store_before_drag) assert(access(cur->placement_path, F_OK) != 0);
         g_saw_guide_before_end = (g_snap_guide_panel != nil && g_snap_guide_ordered_in &&
                                   g_snap_guide_view.showX && g_snap_guide_view.showY);
         if (g_snap_guide_view) {
@@ -674,26 +674,24 @@ static void test_guide_view_dashed_fade_and_legibility(void) {
     }
 }
 
-static void run_drag_until(NSEventType end_type, unsigned short end_key, const char *store_path) {
+static void run_drag_until(NSEventType end_type, unsigned short end_key, const char *store_path, NSWindowLevel level) {
     reset_order_counters();
-    SwitchbladeDesktop d = { 0 };
-    d.host = 9;
-    d.h_pt = 56;
+    SwitchbladeDesktop d = { .host = 9, .w_pt = 750, .h_pt = 56 };
     if (store_path) snprintf(d.placement_path, sizeof(d.placement_path), "%s", store_path);
     atomic_init(&d.visible, true);
     atomic_store(&g_desktop, &d);
 
     // Offset far from any real monitor so sb_drag_snap_screen_for falls back to win.screen
     // while AppKit's NSPanel initializer still sees real NSScreen instances.
-    const CGFloat ox = 100000.0;
-    const CGFloat oy = 100000.0;
+    const CGFloat ox = 100000.0, oy = 100000.0;
     FakeSnapScreen *scr = [[FakeSnapScreen alloc] init];
     scr.frame = NSMakeRect(ox, oy, 1440, 900);
     scr.visibleFrame = NSMakeRect(ox + 60, oy, 1380, 860);
 
     FakeLauncherWindow *win = [[FakeLauncherWindow alloc] init];
     win.frame = NSMakeRect(ox + 200, oy + 700, 750, 56);
-    win.level = NSStatusWindowLevel;
+    d.automatic_frame = win.frame;
+    win.level = level;
     win.windowNumber = 77;
     win.visible = YES;
     win.screen = scr;
@@ -712,7 +710,7 @@ static void run_drag_until(NSEventType end_type, unsigned short end_key, const c
     g_fake_event_mice = [@[[NSValue valueWithPoint:NSMakePoint(ox + 718, oy + 452)],
                            [NSValue valueWithPoint:NSMakePoint(ox + 718, oy + 452)]] mutableCopy];
     g_reposted_event = nil;
-    g_saw_guide_before_end = false;
+    g_saw_guide_before_end = false; g_had_store_before_drag = (store_path && access(store_path, F_OK) == 0);
 
     assert(sb_drag_snap_run(&d, (NSWindow *)win, (NSEvent *)start_ev));
     assert(g_saw_guide_before_end);
@@ -722,10 +720,13 @@ static void run_drag_until(NSEventType end_type, unsigned short end_key, const c
     assert(g_snap_guide_panel == nil && g_snap_guide_view == nil);
     assert(!g_snap_guide_ordered_in && !g_snap_drag_active && g_order_out_calls >= 1);
     assert(g_reposted_event == end_ev);
+    if (level == NSNormalWindowLevel) assert(NSIsEmptyRect(d.automatic_frame));
+    if (level == NSNormalWindowLevel && (!store_path || access(store_path, F_OK) != 0)) {
+        NSRect next = desktop_resolve_panel_frame(&d, scr.frame, scr.visibleFrame, 1.0, win.frame);
+        assert(NSEqualRects(next, panel_placement_default(scr.visibleFrame, 750, 56, 1.0, NULL, NULL)));
+    }
 
-    g_fake_events = nil;
-    g_fake_event_mice = nil;
-    g_reposted_event = nil;
+    g_fake_events = nil; g_fake_event_mice = nil; g_reposted_event = nil;
     atomic_store(&g_desktop, NULL);
 }
 
@@ -742,17 +743,24 @@ static void test_run_clears_guide_on_drop_and_escape(void) {
         assert(dir != NULL);
         char path[PATH_MAX];
         snprintf(path, sizeof(path), "%s/panel-placement.tsv", dir);
-        run_drag_until(NSEventTypeLeftMouseUp, 0, path);
+        assert(sb_drag_snap_should_persist(NSStatusWindowLevel) && !sb_drag_snap_should_persist(NSNormalWindowLevel));
+        run_drag_until(NSEventTypeLeftMouseUp, 0, path, NSNormalWindowLevel);
+        assert(access(path, F_OK) != 0);
+        run_drag_until(NSEventTypeLeftMouseUp, 0, path, NSStatusWindowLevel);
         SwitchbladeDesktop relaunch = { .w_pt = 750, .h_pt = 56 };
         snprintf(relaunch.placement_path, sizeof(relaunch.placement_path), "%s", path);
         NSRect disp = NSMakeRect(0, 0, 1440, 900);
         NSRect restored = desktop_resolve_panel_frame(&relaunch, disp, disp, 1.0, NSZeroRect);
         assert(NSEqualRects(restored, NSMakeRect(345, 422, 750, 56)));
+        SBPanelSavedPlacement prev = panel_placement_capture(NSMakeRect(100, 500, 750, 56), disp, false, 0, 56), kept = { 0 };
+        assert(panel_placement_store_save(path, &prev));
+        run_drag_until(NSEventTypeLeftMouseUp, 0, path, NSNormalWindowLevel);
+        assert(panel_placement_store_load(path, &kept) && !kept.snap_x && kept.offset_x == 100.0);
         desktop_reset_panel_placement(&relaunch);
         assert(access(path, F_OK) != 0);
-        run_drag_until(NSEventTypeKeyDown, kVK_Escape, path);
+        run_drag_until(NSEventTypeKeyDown, kVK_Escape, path, NSStatusWindowLevel);
         assert(access(path, F_OK) != 0);
-        run_drag_until(NSEventTypeLeftMouseUp, 0, NULL);
+        run_drag_until(NSEventTypeLeftMouseUp, 0, NULL, NSStatusWindowLevel);
         assert(rmdir(dir) == 0);
     }
 

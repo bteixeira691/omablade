@@ -36,6 +36,7 @@ priv fn app_summon_into(mut st: LauncherState, mut vs: LauncherViewState, host: 
         if !(resume is ViewMode.Chat) && !st.chat.ctx.from_clipboard { st.chat.ctx = ContextAttachment.empty() }
     }
     st.panel.blur_deferred = false
+    st.panel.session_seq = st.panel.session_seq + 1
     st.visible = true
     st.panel.pending_show = true
     st.panel.pending_summon_refresh = st.is_live()

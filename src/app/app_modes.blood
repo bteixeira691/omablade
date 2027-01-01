@@ -451,7 +451,7 @@ priv fn app_camera_copy_scan(mut st: LauncherState, host: HostHandle, now_ns: u6
     }
     st.live.cam.scan_last_copied = payload.clone()
     host_haptic(host, HapticKind.Generic)
-    app_set_toast(mut st, "Copied $kind", now_ns)
+    app_set_copy_toast(mut st, "Copied $kind", now_ns)
     st.dirty = true
 }
 

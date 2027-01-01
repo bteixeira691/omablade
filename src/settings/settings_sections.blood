@@ -108,9 +108,9 @@ pub enum SettingsPage {
     WebSearchUrl { editor: WebSearchEditor },
     OpenCodePassword { draft: str, has_existing: bool, note: str },
     AiModel { editor: AiModelEditor },
-    /// The Hyperkey editor: a snapshot of `OverrideStore.hyperkey`, the selected row, why Hyperkey
-    /// isn't working (empty while it is, or is off), and the platform whose key names it spells.
-    Hyperkey { config: HyperkeyConfig, sel: u64, note: str, status: HyperkeyStatus, platform: Platform = Platform.MacOS },
+    /// The Hyperkey editor: a snapshot of `OverrideStore.hyperkey`, the selected row, the host
+    /// status, the platform whose key names it spells, and whether macOS Accessibility is missing.
+    Hyperkey { config: HyperkeyConfig, sel: u64, status: HyperkeyStatus, platform: Platform = Platform.MacOS, needs_ax: bool = false },
     /// Settings › Aliases: a snapshot of every alias with its item, the selected row, and the list's scroll.
     Aliases { items: Vec<AliasListItem>, sel: u64, scroll: f32 },
     /// Settings › Applications: the search text, the apps it keeps, the selected row, the list's scroll,

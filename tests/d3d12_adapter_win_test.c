@@ -408,15 +408,15 @@ int main(void) {
         assert(ui_win_parse_d3d11_present_env("false", 5u) == -1);
         assert(ui_win_parse_d3d11_present_env(" 1", 2u) == -1);
 
-        // Unset or invalid: stay on D3D12 on every adapter.
-        assert(!ui_win_should_use_d3d11_present(0x1002u, false, false, -1));
+        // Unset or invalid: AMD hardware only (non-WARP, non-headless).
+        assert(ui_win_should_use_d3d11_present(0x1002u, false, false, -1));
         assert(!ui_win_should_use_d3d11_present(0x10deu, false, false, -1)); // NVIDIA
         assert(!ui_win_should_use_d3d11_present(0x8086u, false, false, -1)); // Intel
         assert(!ui_win_should_use_d3d11_present(0x4d4fu, false, false, -1)); // Qualcomm
         assert(!ui_win_should_use_d3d11_present(0x1414u, true, false, -1));  // WARP
         assert(!ui_win_should_use_d3d11_present(0x1002u, true, false, -1));  // AMD vendor ID with WARP
         assert(!ui_win_should_use_d3d11_present(0x0000u, false, false, -1));
-        assert(!ui_win_should_use_d3d11_present(0x1002u, false, false, -99));
+        assert(ui_win_should_use_d3d11_present(0x1002u, false, false, -99));
         assert(!ui_win_should_use_d3d11_present(0x8086u, false, false, 2));
 
         // BLOOD_UI_D3D11_PRESENT=0 explicitly selects direct D3D12.

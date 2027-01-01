@@ -1,10 +1,13 @@
 // xcrun clang -std=c23 -fobjc-arc -O2 -Wall -Wextra -Werror \
-//   -Ilibs/switchblade_host/mac tests/window_actions_mac_test.m \
-//   -o /tmp/test-window-actions-mac && /tmp/test-window-actions-mac
+//   -Ilibs/switchblade_host/mac -framework Foundation -framework ApplicationServices \
+//   tests/window_actions_mac_test.m -o /tmp/test-window-actions-mac && /tmp/test-window-actions-mac
 //
-// Pure unit tests for macOS Switch Window action gating, exact-window mutation dispatch, and
-// bounded close/quit polling. Never calls real Accessibility APIs or touches a window.
+// Pure unit tests for macOS Switch Window action gating, exact-window mutation dispatch,
+// bounded close/quit polling, AX scan ordering, and batched AX attribute decoding.
+// Never issues Accessibility IPC or touches a real window.
 #include "window_actions.h"
+#define SB_WIN_AX_SCAN_MAC_IMPL
+#include "window_ax_scan.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -550,6 +553,139 @@ static void test_dispatch_focus_sequence(void) {
     assert(f.trace[0] == '\0' && f.record_calls == 0);
 }
 
+static void test_ax_scan_order(void) {
+    // Off-screen apps (on_screen_count == 0) always come before on-screen apps, even when an
+    // on-screen app is frontmost with a higher app_mru.
+    SbWinAxScanKey keys[] = {
+        { .pid = 500, .on_screen_count = 1u, .app_mru = 100u, .is_frontmost = true },
+        { .pid = 300, .on_screen_count = 0u, .app_mru = 5u,   .is_frontmost = false },
+        { .pid = 200, .on_screen_count = 3u, .app_mru = 200u, .is_frontmost = false },
+        { .pid = 100, .on_screen_count = 0u, .app_mru = 5u,   .is_frontmost = false },
+        { .pid = 400, .on_screen_count = 0u, .app_mru = 20u,  .is_frontmost = false },
+        { .pid = 250, .on_screen_count = 2u, .app_mru = 50u,  .is_frontmost = false },
+        { .pid = 150, .on_screen_count = 1u, .app_mru = 50u,  .is_frontmost = false },
+        { .pid = 50,  .on_screen_count = 0u, .app_mru = 0u,   .is_frontmost = false },
+    };
+    size_t n = sizeof(keys) / sizeof(keys[0]);
+
+    // Verify strict weak ordering across all pairs and triples.
+    for (size_t i = 0u; i < n; i++) {
+        assert(sb_win_ax_scan_compare(&keys[i], &keys[i]) == 0);
+        for (size_t j = 0u; j < n; j++) {
+            int ij = sb_win_ax_scan_compare(&keys[i], &keys[j]);
+            int ji = sb_win_ax_scan_compare(&keys[j], &keys[i]);
+            assert((ij < 0 && ji > 0) || (ij > 0 && ji < 0) || (ij == 0 && ji == 0));
+            for (size_t k = 0u; k < n; k++) {
+                if (ij < 0 && sb_win_ax_scan_compare(&keys[j], &keys[k]) < 0) {
+                    assert(sb_win_ax_scan_compare(&keys[i], &keys[k]) < 0);
+                }
+            }
+        }
+    }
+
+    sb_win_ax_scan_sort(keys, n);
+    const int32_t want[] = { 400, 100, 300, 50, 500, 200, 150, 250 };
+    for (size_t i = 0u; i < n; i++) assert(keys[i].pid == want[i]);
+
+    // Empty and single-element inputs are safe no-ops.
+    sb_win_ax_scan_sort(NULL, 0u);
+    SbWinAxScanKey one = { .pid = 77, .on_screen_count = 0u, .app_mru = 1u, .is_frontmost = false };
+    sb_win_ax_scan_sort(&one, 1u);
+    assert(one.pid == 77);
+}
+
+static void test_needs_focused_wid(void) {
+    assert(!sb_win_needs_focused_wid(0, 10, 3u, false));
+    assert(!sb_win_needs_focused_wid(-1, 10, 3u, false));
+    assert(!sb_win_needs_focused_wid(20, 10, 0u, false));
+    assert(!sb_win_needs_focused_wid(20, 10, 1u, false));
+    assert(sb_win_needs_focused_wid(20, 10, 2u, false));
+    assert(sb_win_needs_focused_wid(20, 10, 5u, false));
+    // front_pid was already queried before the AX pass.
+    assert(!sb_win_needs_focused_wid(10, 10, 2u, false));
+    assert(sb_win_needs_focused_wid(10, 0, 2u, false));
+    // Timed-out app must not burn another timeout slice.
+    assert(!sb_win_needs_focused_wid(20, 10, 3u, true));
+}
+
+static void test_ax_role_and_batched_decode(void) {
+    assert(sb_win_ax_role_is_listed("AXWindow", "AXStandardWindow"));
+    assert(sb_win_ax_role_is_listed("AXWindow", "AXDialog"));
+    assert(sb_win_ax_role_is_listed("AXWindow", ""));
+    assert(sb_win_ax_role_is_listed("AXWindow", NULL));
+    assert(sb_win_ax_role_is_listed(NULL, NULL));
+    assert(sb_win_ax_role_is_listed("", "AXStandardWindow"));
+    assert(!sb_win_ax_role_is_listed("AXScrollArea", NULL));
+    assert(!sb_win_ax_role_is_listed("AXSheet", "AXDialog"));
+    assert(!sb_win_ax_role_is_listed("AXWindow", "AXFloatingWindow"));
+    assert(!sb_win_ax_role_is_listed("AXWindow", "AXSystemDialog"));
+    assert(!sb_win_ax_role_is_listed("AXWindow", "AXUnknown"));
+
+    @autoreleasepool {
+        AXError no_val = kAXErrorNoValue;
+        AXValueRef ax_err = AXValueCreate(kAXValueAXErrorType, &no_val);
+        assert(ax_err != NULL);
+        int num_raw = 42;
+        CFNumberRef num = CFNumberCreate(kCFAllocatorDefault, kCFNumberIntType, &num_raw);
+        assert(num != NULL);
+
+        NSString *title = @"stale";
+        bool minimized = true;
+
+        // Standard listed window with title and minimized=true.
+        const void *ok_vals[4] = { CFSTR("AXWindow"), CFSTR("AXStandardWindow"), CFSTR("Docs"), kCFBooleanTrue };
+        CFArrayRef ok = CFArrayCreate(kCFAllocatorDefault, ok_vals, 4, &kCFTypeArrayCallBacks);
+        assert(sb_win_mac_decode_ax_window_attrs(ok, &title, &minimized));
+        assert([title isEqualToString:@"Docs"] && minimized);
+        assert(sb_win_mac_decode_ax_window_attrs(ok, NULL, NULL));
+        CFRelease(ok);
+
+        // Missing/unsupported attributes arrive as AXValueRef(kAXValueAXErrorType) without aborting.
+        const void *err_vals[4] = { CFSTR("AXWindow"), ax_err, ax_err, ax_err };
+        CFArrayRef errs = CFArrayCreate(kCFAllocatorDefault, err_vals, 4, &kCFTypeArrayCallBacks);
+        assert(sb_win_mac_decode_ax_window_attrs(errs, &title, &minimized));
+        assert([title isEqualToString:@""] && !minimized);
+        CFRelease(errs);
+
+        const void *partial_vals[4] = { ax_err, ax_err, CFSTR("Notes"), kCFBooleanTrue };
+        CFArrayRef partial = CFArrayCreate(kCFAllocatorDefault, partial_vals, 4, &kCFTypeArrayCallBacks);
+        assert(sb_win_mac_decode_ax_window_attrs(partial, &title, &minimized));
+        assert([title isEqualToString:@"Notes"] && minimized);
+        CFRelease(partial);
+
+        // kCFNull and unexpected CF types are ignored cleanly.
+        const void *odd_vals[4] = { CFSTR("AXWindow"), CFSTR("AXDialog"), num, kCFNull };
+        CFArrayRef odd = CFArrayCreate(kCFAllocatorDefault, odd_vals, 4, &kCFTypeArrayCallBacks);
+        assert(sb_win_mac_decode_ax_window_attrs(odd, &title, &minimized));
+        assert([title isEqualToString:@""] && !minimized);
+        CFRelease(odd);
+
+        // Rejected role/subrole returns false and clears outputs.
+        title = @"stale";
+        minimized = true;
+        const void *bad_vals[4] = { CFSTR("AXWindow"), CFSTR("AXFloatingWindow"), CFSTR("HUD"), kCFBooleanTrue };
+        CFArrayRef bad = CFArrayCreate(kCFAllocatorDefault, bad_vals, 4, &kCFTypeArrayCallBacks);
+        assert(!sb_win_mac_decode_ax_window_attrs(bad, &title, &minimized));
+        assert([title isEqualToString:@""] && !minimized);
+        CFRelease(bad);
+
+        // NULL and short arrays, plus NULL/non-AXUIElement inputs, fail closed.
+        assert(!sb_win_mac_decode_ax_window_attrs(NULL, &title, &minimized));
+        CFArrayRef short_arr = CFArrayCreate(kCFAllocatorDefault, ok_vals, 3, &kCFTypeArrayCallBacks);
+        assert(!sb_win_mac_decode_ax_window_attrs(short_arr, &title, &minimized));
+        CFRelease(short_arr);
+
+        bool timed_out = true;
+        assert(!sb_win_mac_copy_ax_window_attrs(NULL, &title, &minimized, &timed_out));
+        assert(!timed_out && [title isEqualToString:@""] && !minimized);
+        assert(!sb_win_mac_copy_ax_window_attrs((AXUIElementRef)num, &title, &minimized, &timed_out));
+        assert(!timed_out);
+
+        CFRelease(num);
+        CFRelease(ax_err);
+    }
+}
+
 int main(void) {
     test_wid_and_fallback_rules();
     test_can_dispatch();
@@ -560,6 +696,9 @@ int main(void) {
     test_mru_record_deactivated_ordering();
     test_rank_multi_window_same_pid_and_bounce();
     test_dispatch_focus_sequence();
+    test_ax_scan_order();
+    test_needs_focused_wid();
+    test_ax_role_and_batched_decode();
     puts("window_actions_mac_test: ok");
     return 0;
 }

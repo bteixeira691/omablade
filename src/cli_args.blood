@@ -414,11 +414,11 @@ priv fn proof_settings_page(name: str) -> SettingsPage {
         "ai-model" => SettingsPage.AiModel { editor: AiModelEditor {} },
         "ai-model-set" => SettingsPage.AiModel { editor: AiModelEditor.open("provider/model#variant") },
         "opencode-password" => SettingsPage.OpenCodePassword { draft: "demo-secret", has_existing: true, note: "" },
-        "hyperkey" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, quick: HyperkeyQuick.Escape }, sel: 0, note: "", status: HyperkeyStatus.Active },
-        "hyperkey-shift" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, key: HyperkeyKey.RightCmd, shift: true, quick: HyperkeyQuick.CapsLock }, sel: 3, note: "", status: HyperkeyStatus.Active },
-        "hyperkey-waiting" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NoKeyboard, note: hyperkey_status_note(HyperkeyStatus.NoKeyboard) },
-        "hyperkey-ax" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsAccessibility, note: hyperkey_status_note(HyperkeyStatus.NeedsAccessibility) },
-        "hyperkey-input" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsInputMonitoring, note: hyperkey_status_note(HyperkeyStatus.NeedsInputMonitoring) },
+        "hyperkey" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, quick: HyperkeyQuick.Escape }, sel: 0, status: HyperkeyStatus.Active },
+        "hyperkey-shift" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true, key: HyperkeyKey.RightCmd, shift: true, quick: HyperkeyQuick.CapsLock }, sel: 3, status: HyperkeyStatus.Active },
+        "hyperkey-waiting" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NoKeyboard },
+        "hyperkey-ax" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsAccessibility, needs_ax: true },
+        "hyperkey-input" => SettingsPage.Hyperkey { config: HyperkeyConfig { enabled: true }, sel: 0, status: HyperkeyStatus.NeedsInputMonitoring },
         _ => SettingsPage.None,
     }
 }

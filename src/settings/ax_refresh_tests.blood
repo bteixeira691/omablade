@@ -325,6 +325,20 @@ test "hidden Tick wake syncs snippets and Hyperkey, stops polling while untruste
             let syncs = AxInputSimControl.snippet_syncs()
             assert syncs.len() == 2 && syncs[1] == ""
 
+            // Boot race: AX grant arriving while Hyperkey is still Pending (before the first tick sees a
+            // 500 ms tap-wait failure and its 6 s backoff) immediately re-syncs instead of waiting.
+            let boot = ax_live_mac(ViewMode.Root)
+            boot.visible = false
+            boot.overrides.hyperkey = HyperkeyConfig { enabled: true }
+            boot.panel.hyperkey_status = HyperkeyStatus.Pending
+            boot.panel.hyperkey_poll_ns = 999
+            let syncs_before = AxInputSimControl.hk_syncs()
+            AxInputSimControl.set_trusted(true)
+            AxInputSimControl.set_hk_reply(HyperkeyStatus.Pending)
+            app_dispatch_event(mut boot, mut vs, host, tick, 3_500)
+            assert boot.panel.ax_trusted && AxInputSimControl.hk_syncs() == syncs_before + 1
+            assert boot.panel.hyperkey_poll_ns == 0 && boot.panel.hyperkey_status == HyperkeyStatus.Pending
+
             // MenuItems waiting on Accessibility resumes on a AX change grant wake.
             let menu = ax_live_mac(ViewMode.MenuItems)
             menu.live.menu_items.status = MenuItemsStatus.NeedsPermission
