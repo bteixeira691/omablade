@@ -1282,6 +1282,31 @@ test_symlinks() {
   echo "  ok"
 }
 
+test_run_action_detach() {
+  echo "== test 19: run-action detaches menu actions"
+  new_case test19
+  new_home run-action
+  local h=$CASE_HOME marker="$CASE_DIR/marker" action="$CASE_DIR/action.sh"
+  cat > "$action" <<'SH'
+#!/bin/sh
+sleep 0.5
+printf '%s' "${MALLOC_CONF:-unset}" > "$TEST_MARKER"
+SH
+  chmod +x "$action"
+  local start_ns end_ns elapsed_ms
+  start_ns=$(date +%s%N)
+  env HOME="$h" PATH="$STUB_BIN:/usr/bin:/bin" REAL_NODE_BIN="$REAL_NODE" \
+    MALLOC_CONF=leak TEST_MARKER="$marker" \
+    "$CASE_REPO/packaging/omarchy/extensions/omarchy/run-action" "$action"
+  end_ns=$(date +%s%N)
+  elapsed_ms=$(( (end_ns - start_ns) / 1000000 ))
+  (( elapsed_ms < 400 )) || fail "run-action waited ${elapsed_ms}ms for action"
+  for _ in {1..30}; do [[ -f $marker ]] && break; sleep 0.1; done
+  [[ -f $marker ]] || fail "detached action did not finish"
+  assert_eq unset "$(<"$marker")" "run-action did not scrub MALLOC_CONF"
+  echo "  ok"
+}
+
 # 10. Omarchy menu entries use Omarchy glyph icons with a catalog fallback.
 test_development_icons() {
   echo "== test 10: Omarchy menu glyph icons"
@@ -2738,6 +2763,7 @@ test_install_omarchy_defaults
 test_uninstall
 test_uninstall_no_receipt
 test_sync_js
+test_run_action_detach
 test_development_icons
 test_binary_ownership
 test_symlinks
