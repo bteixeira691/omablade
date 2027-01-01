@@ -152,13 +152,8 @@ priv fn conv_lookup_with(word: str, rates: RateTable) -> Option<ConvUnit> {
     conv_match_extra_fiat(word, rates)
 }
 
-/// Read a signed decimal literal using the shared calculator scanner (supports `.` and unambiguous
-/// `,` decimals, `,` thousands separators, and dot-grouped `1.234,56`).
-priv fn conv_parse_number(s: str, at: u64) -> Option<ConvNumber> {
-    conv_parse_number_in(s, at, NumberStyle.CommaDot)
-}
-
-/// Locale-aware form of `conv_parse_number`, honoring `style`'s thousands and decimal separators.
+/// Read a signed decimal literal using the shared calculator scanner, honoring `style`'s thousands
+/// and decimal separators.
 priv fn conv_parse_number_in(s: str, at: u64, style: NumberStyle) -> Option<ConvNumber> {
     let i: u64 = at
     let negative: bool = false
@@ -563,8 +558,16 @@ priv fn crypto_usd_price_in(usd: f64, style: NumberStyle) -> (str, str) {
     (conv_money_text_in(digits, "USD", style), copy_text)
 }
 
-priv fn crypto_usd_price(usd: f64) -> (str, str) {
-    crypto_usd_price_in(usd, NumberStyle.CommaDot)
+/// Quote day for one non-USD currency or crypto leg, or 0 when built in or undated.
+@budget(max_heap_allocs: 0)
+priv fn conv_leg_day(rates: RateTable, code: str, is_crypto: bool) -> i64 {
+    if is_crypto {
+        let idx = rates_crypto_ticker(code) ?? return 0
+        let ts = rates.crypto_updated_s[idx]
+        if ts > 0 { dt_floor_div(ts, DT_DAY_S) } else { 0 }
+    } else {
+        rates_fiat_code_day(rates, code)
+    }
 }
 
 /// A cashtag quotes one coin directly in USD, independent of the fiat table. Small coins and
@@ -660,8 +663,14 @@ priv fn eval_convert_in(query: str, rates: RateTable, default_currency: str, fmt
         let category: str = if has_crypto { "Crypto" } else { "Currency" }
         let from_code: str = parts.from.label
         let to_code: str = parts.to.label
-        let rate_day: i64 = if has_crypto && rates.crypto_fetched_s > 0 {
-            dt_floor_div(rates.crypto_fetched_s, DT_DAY_S)
+        let rate_day: i64 = if has_crypto {
+            if !from_crypto && from_code == "USD" {
+                conv_leg_day(rates, to_code, to_crypto)
+            } else if !to_crypto && to_code == "USD" {
+                conv_leg_day(rates, from_code, from_crypto)
+            } else {
+                std.num.min(conv_leg_day(rates, from_code, from_crypto), conv_leg_day(rates, to_code, to_crypto))
+            }
         } else {
             rates_fiat_pair_day(rates, from_code, to_code)
         }
@@ -690,7 +699,7 @@ priv fn eval_convert_in(query: str, rates: RateTable, default_currency: str, fmt
         return Option<ConvertAnswer>.Some(ConvertAnswer { title: crypto_title, subtitle, copy_text: crypto_copy, category, note })
     }
     let copy_text: str = if post_tail.len() > 0 {
-        conv_format(result)
+        conv_exact_pow10_post_tail(text, lower, parts.to, rates, fmt.numbers) ?? conv_format(result)
     } else if exact_lit {
         conv_exact_pow10(lower, parts.from, parts.to, fmt.numbers) ?? conv_format(result)
     } else {

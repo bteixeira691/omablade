@@ -414,6 +414,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         missed_toast = timers_notify_missed(mut st.live.timers, host, st.run_mode(), boot_now_s, st.rt.tz_offset_s, st.rt.locale)
         if missed_toast.len() > 0 { let _ = timers_save_to_disk(st.home, st.live.timers) }
         app_tr_load_prefs(mut st)
+        st.live.translator.apple_available = host_translate_available()
         if !options.synthetic_catalog {
             st.live.audio.ignored = load_audio_ignored_store(st.home)
             if st.live.audio.ignored.read_failed { app_log(mut st.logs, "switchblade: could not read audio-ignored.tsv; leaving file untouched") }
@@ -484,7 +485,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         app_sync_snippet_expander(st, host)
         app_hyperkey_boot(mut st, host)
         if st.overrides.cmd_tab_switcher {
-            let _ = host_set_cmd_tab_switcher(host, true)
+            let _ = host_set_cmd_tab_switcher(host, true, st.overrides.cmd_grave_switcher)
             let _ = host_windows_request(host)
         }
         if st.overrides.show_dock_icon {

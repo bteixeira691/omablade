@@ -57,14 +57,16 @@ priv fn conv_has_currency_symbol(q: str) -> bool {
     false
 }
 
-/// Parse an ASCII-letter unit word (with optional leading `°`) plus at most one `/` and any
-/// immediately following ASCII letters, keeping slashed symbols (`km/h`, `m/s`) and in-progress
-/// prefixes (`km/`, `m/`) together while leaving a second `/` unconsumed.
+/// Parse an ASCII-letter unit word (with optional leading `°`) plus at most one `/` when it ends `s`
+/// (in-progress prefix like `km/`, `m/`) or is immediately followed by ASCII letters (`km/h`, `m/s`),
+/// leaving division slashes (`km/2`, `km/ 2`, `km/h/2`) unconsumed.
 priv fn conv_parse_unit_word(s: str, at: u64) -> Option<ConvToken> {
     let tk = conv_parse_token(s, at) ?? return .None
     if tk.end >= s.len() || s.byte(tk.end) != '/' { return .Some(tk) }
+    let after = tk.end + 1
+    if after < s.len() && !std.text.is_ascii_alpha(s.byte(after)) { return .Some(tk) }
     let start = tk.end - tk.text.len()
-    let end = std.text.skip_bytes(s, tk.end + 1, std.text.is_ascii_alpha)
+    let end = std.text.skip_bytes(s, after, std.text.is_ascii_alpha)
     .Some(ConvToken { text: s[start..end].clone(), end })
 }
 

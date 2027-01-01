@@ -185,6 +185,8 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_MENU_FILES_DROPPED 415
 // Async Ask AI screen capture finished; read via switchblade_mac_screen_capture_read.
 #define SWITCHBLADE_MENU_SCREEN_CAPTURE_READY 416
+// Async offline Apple Translation finished; read via switchblade_mac_translate_read.
+#define SWITCHBLADE_MENU_TRANSLATE_READY 417
 
 // HostEvent.a codes on a Tick event (SWITCHBLADE_EV_TICK == 1u).
 #define SWITCHBLADE_TICK_CAMERA_FRAME 2
@@ -247,6 +249,10 @@ _Static_assert(offsetof(ConfettiUniforms, field_dv) == 76, "ConfettiUniforms.fie
 #define SWITCHBLADE_BLOB_OP_GET         3u
 #define SWITCHBLADE_BLOB_OP_REMOVE      4u
 #define SWITCHBLADE_BLOB_OP_CLEAR       5u
+
+// Config bits for switchblade_mac_set_cmd_tab_switcher; 0 disables.
+#define SWITCHBLADE_CMD_TAB_ON            1u
+#define SWITCHBLADE_CMD_TAB_GRAVE         2u
 
 // Hyperkey config bits for switchblade_mac_hyperkey_set; bits 2-3 are the quick press (SkQuick).
 #define SWITCHBLADE_HYPERKEY_ON           1u
@@ -342,6 +348,12 @@ uint64_t switchblade_mac_dict_lookup(const uint8_t *query, uint64_t query_len, u
 uint64_t switchblade_mac_dict_request(uint64_t host, const uint8_t *query, uint64_t query_len);
 uint64_t switchblade_mac_dict_read(uint64_t host, uint8_t *buf, uint64_t cap);
 
+// Offline on-device translation (macOS 26+ Translation.framework; 0/no-op elsewhere).
+// Passing seq == 0 cancels any in-flight request and clears the unread reply slot.
+uint64_t switchblade_mac_translate_available(void);
+uint64_t switchblade_mac_translate_request(uint64_t host, uint64_t seq, const uint8_t *src, uint64_t src_len, const uint8_t *dst, uint64_t dst_len, const uint8_t *text, uint64_t text_len);
+uint64_t switchblade_mac_translate_read(uint64_t host, uint8_t *buf, uint64_t cap);
+
 // Notifications.
 uint64_t switchblade_mac_notify_ask(uint64_t host);
 uint64_t switchblade_mac_notify(uint64_t host, const uint8_t *title, uint64_t title_len, const uint8_t *body, uint64_t body_len);
@@ -397,6 +409,7 @@ uint64_t switchblade_mac_stdin_readline(uint8_t *buf, uint64_t cap);
 
 // CoreAudio.
 uint64_t switchblade_mac_audio_read(uint8_t *buf, uint64_t cap);
+uint64_t switchblade_mac_audio_read_passive(uint8_t *buf, uint64_t cap);
 uint64_t switchblade_mac_audio_set_default(uint64_t device_id, uint64_t is_input);
 uint64_t switchblade_mac_audio_set_volume(uint64_t pct_0_100);
 uint64_t switchblade_mac_audio_set_mute(uint64_t muted);
@@ -484,8 +497,8 @@ uint64_t switchblade_mac_set_hotkey_recorder(uint64_t host, uint64_t enabled);
 uint64_t switchblade_mac_read_summon_hotkey(uint64_t host, uint8_t *buf, uint64_t cap);
 // Desktop-assigned hotkey label for `id` (1 = summon, >= 100 = custom); bytes written, 0 when none.
 uint64_t switchblade_mac_read_hotkey_trigger(uint64_t host, uint64_t id, uint8_t *buf, uint64_t cap);
-// Opt-in Cmd+Tab / Cmd+` window switcher interception on the same HID tap; 0 disables, 1 enables.
-uint64_t switchblade_mac_set_cmd_tab_switcher(uint64_t host, uint64_t enabled);
+// Opt-in Cmd+Tab / Cmd+` window switcher interception on the same HID tap (SWITCHBLADE_CMD_TAB_* bits; 0 disables).
+uint64_t switchblade_mac_set_cmd_tab_switcher(uint64_t host, uint64_t flags);
 // Submit a macOS remap asynchronously. Empty documents request a baseline or
 // recheck the current key. POLL returns cached status; READY exposes the
 // recovered baseline to Blood. Off replays the private undo before clearing it.

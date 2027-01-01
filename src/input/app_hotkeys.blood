@@ -15,6 +15,7 @@ priv fn app_hotkey_missing(st: LauncherState, key: str) -> bool {
     if key.starts_with("ext:") { return st.catalog.exts.find_id(key) is .None }
     if key.starts_with("ql:") { return quicklink_find_idx(st.catalog.quicklinks, key[3..key.len()]) is .None }
     if key.starts_with("snip:") { return !snippet_has_key(st.catalog.snippets, key) }
+    if key.starts_with("script:") { return !script_has_key(st.catalog.scripts, key) }
     for k in st.catalog.missing_hotkey_apps { if k == key { return true } }
     false
 }
@@ -159,11 +160,15 @@ priv fn app_run_custom_hotkey(mut st: LauncherState, mut vs: LauncherViewState, 
         } else {
             let found = for c in st.catalog.cmds { if c.slug == key { break Option<SystemAction>.Some(c.action) } } else { Option<SystemAction>.None }
             if found is .Some(act) {
+                if !st.overrides.opencode_enabled && cmd_is_opencode(act) {
+                    app_ai_notify(mut st, host, OC_DISABLED_TOAST, 2500, now_ns)
+                    return ()
+                }
                 match system_action_view(act) {
                     .Some(view) => {
                         let already_open = st.visible && (
                             hotkey_root_scope_active(st, act)
-                            || (st.mode == view && !(view is ViewMode.Root) && !(act is SystemAction.SaveCurrentPage) && !(act is SystemAction.CreateSnippet && !snip_editor_open(st)) && !(act is SystemAction.EditAiModel && !(st.panel.settings.page is SettingsPage.AiModel { .. })) && !(act is SystemAction.OpenPasteDeck && !st.overlay.paste_deck.open))
+                            || (st.mode == view && !(view is ViewMode.Root) && !(act is SystemAction.SaveCurrentPage) && !(act is SystemAction.CreateSnippet && !snip_editor_open(st)) && !(act is SystemAction.EditAiModel && !(st.panel.settings.page is SettingsPage.AiModel { .. })) && !(act is SystemAction.OpenPasteDeck && !st.overlay.paste_deck.open) && !(act is SystemAction.OpenClipboard && st.overlay.paste_deck.open))
                         )
                         if cmd_requires_confirm(act) && !app_is_confirm_armed(st, act, now_ns) {
                             app_show_confirm_command(mut st, mut vs, host, act, key, hotkey_item_title(st.catalog.cmds, key), now_ns)
@@ -642,8 +647,9 @@ priv fn app_ax_primer_if_untrusted(mut st: LauncherState, host: HostHandle, text
     if host_ax_is_trusted() {
         false
     } else {
-        let _ = host_write_clipboard(host, text)
-        st.overlay.card = PanelCard.AxPrimer { copied: if emoji { text.clone() } else { "it" }, emoji, window_mgmt: false }
+        let ok = host_write_clipboard(host, text)
+        let copied = if !ok { "" } else if emoji { text.clone() } else { "it" }
+        st.overlay.card = PanelCard.AxPrimer { copied, emoji: ok && emoji, window_mgmt: false }
         st.dirty = true
         true
     }
@@ -654,8 +660,8 @@ priv fn app_ax_primer_if_untrusted_image(mut st: LauncherState, host: HostHandle
     if host_ax_is_trusted() {
         false
     } else {
-        let _ = host_write_clipboard_image(host, path)
-        st.overlay.card = PanelCard.AxPrimer { copied: "the image", emoji: false, window_mgmt: false }
+        let ok = host_write_clipboard_image(host, path)
+        st.overlay.card = PanelCard.AxPrimer { copied: if ok { "the image" } else { "" }, emoji: false, window_mgmt: false }
         st.dirty = true
         true
     }

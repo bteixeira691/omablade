@@ -6,6 +6,9 @@ priv layer LinuxScreenshotLookup(payload_path: str, log_path: str): Lookup needs
     fn dict_lookup(query: str) -> str { let _ = query; "" }
     fn dict_request(host: HostHandle, query: str) -> bool { let _ = host; let _ = query; false }
     fn dict_read(host: HostHandle) -> str { let _ = host; "" }
+    fn translate_available() -> bool { false }
+    fn translate_request(host: HostHandle, seq: u64, src: str, dst: str, text: str) -> bool { let _ = host; let _ = seq; let _ = src; let _ = dst; let _ = text; false }
+    fn translate_read(host: HostHandle) -> str { let _ = host; "" }
     fn emoji_semantic_init(host: HostHandle, tsv: str) -> bool { let _ = host; let _ = tsv; false }
     fn emoji_semantic_query(host: HostHandle, query: str) -> str { let _ = host; let _ = query; "" }
     fn ocr_image(host: HostHandle, path: str) -> bool { let _ = host; let _ = path; false }

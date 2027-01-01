@@ -97,7 +97,8 @@ test "Root search skips blank, short, broad, file, and Files-scope queries and c
     assert ss_test_count(ss_test_rows("window")) <= 2
     assert ss_test_count(ss_test_rows("windows")) == 0
     assert ss_test_count(ss_test_rows("screenshot")) == 0
-    assert ss_test_count(ss_test_rows("opencode")) == 0
+    let oc_rows = ss_test_rows("opencode")
+    assert ss_test_count(oc_rows) == 1 && ss_test_find(oc_rows, SettingRow.OpenCodeEnabled) is .Some
 }
 
 test "Root settings search preserves normal apps, commands, and OS pane rankings" {

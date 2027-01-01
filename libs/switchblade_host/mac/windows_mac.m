@@ -35,13 +35,12 @@ extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *out) __
 #define kAXFullScreenAttribute CFSTR("AXFullScreen")
 #endif
 
-#define WINS_MAX_BYTES   (128u * 1024u)
-#define WINS_MAX_ROWS    256u
-#define WINS_MRU_CAP     128u
-#define WINS_FLAG_ON_SCREEN   1u
-#define WINS_FLAG_MINIMIZED   2u
-#define WINS_FLAG_FRONTMOST   4u
-#define WINS_FLAG_HIDDEN_APP  8u
+#define WINS_MAX_BYTES        (128u * 1024u)
+#define WINS_MAX_ROWS         256u
+#define WINS_FLAG_ON_SCREEN   SB_WIN_FLAG_ON_SCREEN
+#define WINS_FLAG_MINIMIZED   SB_WIN_FLAG_MINIMIZED
+#define WINS_FLAG_FRONTMOST   SB_WIN_FLAG_FRONTMOST
+#define WINS_FLAG_HIDDEN_APP  SB_WIN_FLAG_HIDDEN_APP
 
 static char      g_wins_buf[WINS_MAX_BYTES];
 static G2TsvSlot g_wins_slot = G2_TSV_SLOT_INIT(g_wins_buf, true);
@@ -50,87 +49,58 @@ static dispatch_queue_t g_wins_enum_q = NULL;
 static dispatch_queue_t g_wins_action_q = NULL;
 static pthread_once_t   g_wins_once = PTHREAD_ONCE_INIT;
 
-typedef struct {
-    pid_t    pid;
-    uint32_t wid;
-    uint64_t stamp;
-} WinMruEntry;
-
 static pthread_mutex_t g_mru_mu = PTHREAD_MUTEX_INITIALIZER;
-static WinMruEntry     g_mru_apps[WINS_MRU_CAP];
-static uint32_t        g_mru_app_len = 0u;
-static WinMruEntry     g_mru_wins[WINS_MRU_CAP];
-static uint32_t        g_mru_win_len = 0u;
-static uint64_t        g_mru_clock = 0u;
+static SbWinMru        g_mru = {0};
+static SbWinFocusWatch g_focus_watch = {0};
 static id              g_mru_obs = nil;
+static id              g_mru_deact_obs = nil;
 
-static void wins_mru_bump_pid(pid_t pid) {
+static bool wins_is_listed_ax_window(AXUIElementRef w) {
+    if (!w) return false;
+    AXUIElementSetMessagingTimeout(w, 0.025f);
+    NSString *role = g2_ax_copy_nsstring(w, kAXRoleAttribute);
+    if (role.length > 0 && ![role isEqualToString:@"AXWindow"]) return false;
+    NSString *sub = g2_ax_copy_nsstring(w, kAXSubroleAttribute);
+    return sub.length == 0 || [sub isEqualToString:@"AXStandardWindow"] || [sub isEqualToString:@"AXDialog"];
+}
+
+static void wins_mru_observe_focused(uint32_t wid, pid_t pid) {
     if (pid <= 0 || pid == getpid()) return;
+    uint64_t now_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     pthread_mutex_lock(&g_mru_mu);
-    uint64_t stamp = ++g_mru_clock;
-    for (uint32_t i = 0; i < g_mru_app_len; i++) {
-        if (g_mru_apps[i].pid == pid) {
-            g_mru_apps[i].stamp = stamp;
-            pthread_mutex_unlock(&g_mru_mu);
-            return;
-        }
-    }
-    if (g_mru_app_len < WINS_MRU_CAP) {
-        g_mru_apps[g_mru_app_len++] = (WinMruEntry){ .pid = pid, .wid = 0, .stamp = stamp };
-    } else {
-        uint32_t oldest = 0;
-        for (uint32_t i = 1; i < WINS_MRU_CAP; i++) {
-            if (g_mru_apps[i].stamp < g_mru_apps[oldest].stamp) oldest = i;
-        }
-        g_mru_apps[oldest] = (WinMruEntry){ .pid = pid, .wid = 0, .stamp = stamp };
-    }
+    sb_win_mru_observe_focused(&g_mru, wid, (int32_t)pid, now_ns);
     pthread_mutex_unlock(&g_mru_mu);
 }
 
-static void wins_mru_bump_win(uint32_t wid, pid_t pid) {
-    if (pid > 0) wins_mru_bump_pid(pid);
-    if (wid == 0u) return;
+static void wins_mru_record_deactivated(uint32_t wid, pid_t pid) {
+    if (pid <= 0 || pid == getpid() || !sb_win_is_real_wid(wid)) return;
     pthread_mutex_lock(&g_mru_mu);
-    uint64_t stamp = ++g_mru_clock;
-    for (uint32_t i = 0; i < g_mru_win_len; i++) {
-        if (g_mru_wins[i].wid == wid) {
-            g_mru_wins[i].pid = pid;
-            g_mru_wins[i].stamp = stamp;
-            pthread_mutex_unlock(&g_mru_mu);
-            return;
-        }
-    }
-    if (g_mru_win_len < WINS_MRU_CAP) {
-        g_mru_wins[g_mru_win_len++] = (WinMruEntry){ .pid = pid, .wid = wid, .stamp = stamp };
-    } else {
-        uint32_t oldest = 0;
-        for (uint32_t i = 1; i < WINS_MRU_CAP; i++) {
-            if (g_mru_wins[i].stamp < g_mru_wins[oldest].stamp) oldest = i;
-        }
-        g_mru_wins[oldest] = (WinMruEntry){ .pid = pid, .wid = wid, .stamp = stamp };
-    }
+    sb_win_mru_record_deactivated(&g_mru, wid, (int32_t)pid);
     pthread_mutex_unlock(&g_mru_mu);
 }
 
-static uint64_t wins_mru_stamp_for_pid(pid_t pid) {
-    uint64_t best = 0;
-    pthread_mutex_lock(&g_mru_mu);
-    for (uint32_t i = 0; i < g_mru_app_len; i++) {
-        if (g_mru_apps[i].pid == pid) { best = g_mru_apps[i].stamp; break; }
-    }
-    pthread_mutex_unlock(&g_mru_mu);
-    return best;
+static void wins_ax_focus_cb(AXObserverRef obs, AXUIElementRef el, CFStringRef note, void *refcon) {
+    (void)obs; (void)note;
+    pid_t pid = (pid_t)(intptr_t)refcon;
+    if (!el || pid <= 0 || pid == getpid() || !_AXUIElementGetWindow || !g_wins_enum_q) return;
+    AXUIElementRef held = (AXUIElementRef)CFRetain(el);
+    dispatch_async(g_wins_enum_q, ^{
+        @autoreleasepool {
+            CGWindowID wid = 0u;
+            if (wins_is_listed_ax_window(held)
+                && _AXUIElementGetWindow(held, &wid) == kAXErrorSuccess
+                && sb_win_is_real_wid(wid)) {
+                wins_mru_observe_focused((uint32_t)wid, pid);
+            }
+            CFRelease(held);
+        }
+    });
 }
 
-static uint64_t wins_mru_stamp_for_win(uint32_t wid) {
-    if (wid == 0u) return 0;
-    uint64_t best = 0;
-    pthread_mutex_lock(&g_mru_mu);
-    for (uint32_t i = 0; i < g_mru_win_len; i++) {
-        if (g_mru_wins[i].wid == wid) { best = g_mru_wins[i].stamp; break; }
-    }
-    pthread_mutex_unlock(&g_mru_mu);
-    return best;
+static void wins_watch_front_app(pid_t pid) {
+    sb_win_mac_watch_install_async(&g_focus_watch, g_wins_enum_q, pid, wins_ax_focus_cb,
+                                   _AXUIElementGetWindow, wins_is_listed_ax_window,
+                                   wins_mru_observe_focused);
 }
 
 static void wins_init_once(void) {
@@ -138,19 +108,32 @@ static void wins_init_once(void) {
     g_wins_action_q = g2_serial_queue("switchblade.windows.action", QOS_CLASS_USER_INTERACTIVE);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (g_mru_obs) return;
+        NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
         NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-        if (front && front.processIdentifier != getpid()) {
-            wins_mru_bump_pid(front.processIdentifier);
+        if (front && front.activationPolicy == NSApplicationActivationPolicyRegular
+            && front.processIdentifier != getpid()) {
+            wins_watch_front_app(front.processIdentifier);
         }
-        g_mru_obs = [NSWorkspace.sharedWorkspace.notificationCenter
-            addObserverForName:NSWorkspaceDidActivateApplicationNotification
-                        object:nil
-                         queue:nil
-                    usingBlock:^(NSNotification *note) {
+        g_mru_deact_obs = [nc addObserverForName:NSWorkspaceDidDeactivateApplicationNotification
+                                          object:nil queue:nil
+                                      usingBlock:^(NSNotification *note) {
+            NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
+            if (!app || app.activationPolicy != NSApplicationActivationPolicyRegular) return;
+            pid_t pid = app.processIdentifier;
+            if (pid <= 0 || pid == getpid()) return;
+            dispatch_async(g_wins_enum_q, ^{
+                uint32_t wid = sb_win_mac_focused_wid_for_pid(pid, 0.05f, _AXUIElementGetWindow,
+                                                              wins_is_listed_ax_window);
+                if (wid != 0u) wins_mru_record_deactivated(wid, pid);
+            });
+        }];
+        g_mru_obs = [nc addObserverForName:NSWorkspaceDidActivateApplicationNotification
+                                    object:nil queue:nil
+                                usingBlock:^(NSNotification *note) {
             NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
             if (app && app.activationPolicy == NSApplicationActivationPolicyRegular
                 && app.processIdentifier != getpid()) {
-                wins_mru_bump_pid(app.processIdentifier);
+                wins_watch_front_app(app.processIdentifier);
             }
         }];
     });
@@ -169,8 +152,8 @@ static void wins_ensure_init(void) {
 @property (nonatomic, copy)   NSString *title;
 @property (nonatomic, assign) uint32_t flags;
 @property (nonatomic, assign) uint32_t zRank;
-@property (nonatomic, assign) uint64_t winMru;
-@property (nonatomic, assign) uint64_t appMru;
+@property (nonatomic, assign) bool     isAppFocused;
+@property (nonatomic, assign) SbWinRankKey rankKey;
 @end
 
 @implementation SwitchbladeWinRec
@@ -195,7 +178,10 @@ static void wins_enumerate_into_slot(void) {
         pid_t self_pid = getpid();
         NSRunningApplication *front_app = NSWorkspace.sharedWorkspace.frontmostApplication;
         pid_t front_pid = (front_app && front_app.processIdentifier != self_pid) ? front_app.processIdentifier : 0;
-        if (front_pid > 0) wins_mru_bump_pid(front_pid);
+        uint32_t front_wid = (front_pid > 0)
+            ? sb_win_mac_focused_wid_for_pid(front_pid, 0.025f, _AXUIElementGetWindow, wins_is_listed_ax_window)
+            : 0u;
+        if (front_pid > 0) wins_mru_observe_focused(front_wid, front_pid);
 
         // Map regular running applications by PID for O(1) lookup.
         NSMutableDictionary<NSNumber *, NSRunningApplication *> *appsByPid = [NSMutableDictionary dictionary];
@@ -247,8 +233,7 @@ static void wins_enumerate_into_slot(void) {
                     | (r.pid == front_pid ? WINS_FLAG_FRONTMOST : 0u)
                     | (app.isHidden ? WINS_FLAG_HIDDEN_APP : 0u);
                 r.zRank = z_counter++;
-                r.winMru = wins_mru_stamp_for_win(wid);
-                r.appMru = wins_mru_stamp_for_pid(r.pid);
+                r.isAppFocused = (r.pid == front_pid && front_wid != 0u && wid == front_wid);
                 byWid[@(wid)] = r;
                 [recs addObject:r];
             }
@@ -268,6 +253,13 @@ static void wins_enumerate_into_slot(void) {
                 AXUIElementRef app_el = AXUIElementCreateApplication(pid);
                 if (!app_el) continue;
                 AXUIElementSetMessagingTimeout(app_el, 0.025f);
+                uint32_t app_focused_wid = (pid == front_pid && front_wid != 0u)
+                    ? front_wid
+                    : sb_win_mac_copy_focused_wid(app_el, _AXUIElementGetWindow, wins_is_listed_ax_window);
+                if (app_focused_wid != 0u) {
+                    SwitchbladeWinRec *fw = byWid[@(app_focused_wid)];
+                    if (fw && fw.pid == pid) fw.isAppFocused = true;
+                }
                 CFTypeRef arrRef = NULL;
                 AXError err = AXUIElementCopyAttributeValue(app_el, kAXWindowsAttribute, &arrRef);
                 if (err == kAXErrorSuccess && arrRef) {
@@ -277,15 +269,7 @@ static void wins_enumerate_into_slot(void) {
                         for (CFIndex i = 0; i < n && recs.count < WINS_MAX_ROWS; i++) {
                             if (ax_deadline && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) >= ax_deadline) break;
                             AXUIElementRef w = (AXUIElementRef)CFArrayGetValueAtIndex(arr, i);
-                            AXUIElementSetMessagingTimeout(w, 0.025f);
-                            NSString *role = g2_ax_copy_nsstring(w, kAXRoleAttribute);
-                            if (role.length > 0 && ![role isEqualToString:@"AXWindow"]) continue;
-                            NSString *subrole = g2_ax_copy_nsstring(w, kAXSubroleAttribute);
-                            if (subrole.length > 0
-                                && ![subrole isEqualToString:@"AXStandardWindow"]
-                                && ![subrole isEqualToString:@"AXDialog"]) {
-                                continue;
-                            }
+                            if (!wins_is_listed_ax_window(w)) continue;
                             NSString *axTitle = g2_ax_copy_nsstring(w, kAXTitleAttribute) ?: @"";
                             bool minimized = wins_ax_is_bool_true(w, kAXMinimizedAttribute);
                             CGWindowID wid = 0u;
@@ -312,8 +296,7 @@ static void wins_enumerate_into_slot(void) {
                                     | (pid == front_pid ? WINS_FLAG_FRONTMOST : 0u)
                                     | (app.isHidden ? WINS_FLAG_HIDDEN_APP : 0u);
                                 r.zRank = 100000u + (uint32_t)i;
-                                r.winMru = wins_mru_stamp_for_win(eff_wid);
-                                r.appMru = wins_mru_stamp_for_pid(pid);
+                                r.isAppFocused = (app_focused_wid != 0u && eff_wid == app_focused_wid);
                                 byWid[@(eff_wid)] = r;
                                 [recs addObject:r];
                             }
@@ -325,24 +308,33 @@ static void wins_enumerate_into_slot(void) {
             }
         }
 
-        // 3. Deterministic MRU sort:
-        //    - On-screen non-minimized windows come first, ordered by WindowServer front-to-back
-        //      z-order (which is macOS's ground-truth MRU on the active Space).
-        //    - Other-Space / minimized / hidden windows follow, ordered by app/window MRU stamp.
-        [recs sortUsingComparator:^NSComparisonResult(SwitchbladeWinRec *a, SwitchbladeWinRec *b) {
-            bool a_vis = ((a.flags & WINS_FLAG_ON_SCREEN) != 0u) && ((a.flags & WINS_FLAG_MINIMIZED) == 0u);
-            bool b_vis = ((b.flags & WINS_FLAG_ON_SCREEN) != 0u) && ((b.flags & WINS_FLAG_MINIMIZED) == 0u);
-            if (a_vis != b_vis) return a_vis ? NSOrderedAscending : NSOrderedDescending;
-            if (a_vis && b_vis) {
-                if (a.zRank != b.zRank) return a.zRank < b.zRank ? NSOrderedAscending : NSOrderedDescending;
-            } else {
-                uint64_t am = a.winMru > a.appMru ? a.winMru : a.appMru;
-                uint64_t bm = b.winMru > b.appMru ? b.winMru : b.appMru;
-                if (am != bm) return am > bm ? NSOrderedAscending : NSOrderedDescending;
-                if (a.zRank != b.zRank) return a.zRank < b.zRank ? NSOrderedAscending : NSOrderedDescending;
+        // 3. Deterministic per-window MRU sort (snapshot stamps once under lock so siblings are
+        //    never tied by a newer app_mru and strict weak ordering holds across Spaces).
+        NSUInteger n_recs = recs.count;
+        if (n_recs > 0) {
+            SbWinRankKey keys[WINS_MAX_ROWS];
+            pthread_mutex_lock(&g_mru_mu);
+            for (NSUInteger i = 0; i < n_recs; i++) {
+                SwitchbladeWinRec *r = recs[i];
+                keys[i] = (SbWinRankKey){
+                    .pid = (int32_t)r.pid, .wid = r.wid, .flags = r.flags, .z_rank = r.zRank,
+                    .win_mru = sb_win_mru_win_stamp(&g_mru, r.wid),
+                    .app_mru = sb_win_mru_pid_stamp(&g_mru, (int32_t)r.pid),
+                    .is_app_focused = r.isAppFocused,
+                };
             }
-            return [a.appName localizedCaseInsensitiveCompare:b.appName];
-        }];
+            pthread_mutex_unlock(&g_mru_mu);
+            sb_win_assign_rank_keys(keys, (size_t)n_recs, (int32_t)front_pid);
+            for (NSUInteger i = 0; i < n_recs; i++) recs[i].rankKey = keys[i];
+            [recs sortUsingComparator:^NSComparisonResult(SwitchbladeWinRec *a, SwitchbladeWinRec *b) {
+                SbWinRankKey ka = a.rankKey, kb = b.rankKey;
+                int cmp = sb_win_rank_compare(&ka, &kb);
+                if (cmp != 0) return cmp < 0 ? NSOrderedAscending : NSOrderedDescending;
+                NSComparisonResult nc = [a.appName localizedCaseInsensitiveCompare:b.appName];
+                if (nc != NSOrderedSame) return nc;
+                return a.wid < b.wid ? NSOrderedAscending : (a.wid > b.wid ? NSOrderedDescending : NSOrderedSame);
+            }];
+        }
 
         // 4. Encode WINS_V1 TSV.
         NSMutableString *out = [NSMutableString stringWithCapacity:4096];
@@ -401,6 +393,7 @@ static AXUIElementRef wins_find_ax_window_mode(pid_t pid, uint32_t wid, bool exa
         }
         CFRelease(arrRef);
     }
+    if (!matched) matched = sb_win_mac_match_focused_exact(app_el, wid, _AXUIElementGetWindow);
     CFRelease(app_el);
     if (matched) { if (first_std) CFRelease(first_std); return matched; }
     return exact ? NULL : first_std;
@@ -429,6 +422,37 @@ uint64_t switchblade_mac_windows_read(uint64_t host, uint8_t *buf, uint64_t cap)
     return g2_tsv_slot_read(&g_wins_slot, buf, cap, false);
 }
 
+static void wins_focus_unhide(NSRunningApplication *app) {
+    if (app.isHidden) [app unhide];
+}
+static void wins_focus_raise(AXUIElementRef win) {
+    (void)AXUIElementSetAttributeValue(win, kAXMainAttribute, kCFBooleanTrue);
+    (void)AXUIElementPerformAction(win, kAXRaiseAction);
+}
+// Switchblade's panel never activates Switchblade (#74), and macOS may decline an activation asked
+// for by an inactive process: Accessibility names the target frontmost first. Launch Services
+// reopens the app, which can open a new window or bring another one forward, so it runs only when
+// both of those were refused.
+static bool wins_focus_activate(NSRunningApplication *app, pid_t pid) {
+    if (app.isActive) return false;
+    bool ax_activated = false;
+    if (AXIsProcessTrusted()) {
+        AXUIElementRef app_el = AXUIElementCreateApplication(pid);
+        if (app_el) {
+            AXUIElementSetMessagingTimeout(app_el, 0.15f);
+            ax_activated = (AXUIElementSetAttributeValue(app_el, kAXFrontmostAttribute, kCFBooleanTrue) == kAXErrorSuccess);
+            CFRelease(app_el);
+        }
+    }
+    BOOL activated = ax_activated ? NO : [app activateWithOptions:0];
+    if (!ax_activated && !activated && !app.isActive && app.bundleURL) {
+        NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
+        cfg.activates = YES;
+        [[NSWorkspace sharedWorkspace] openApplicationAtURL:app.bundleURL configuration:cfg completionHandler:nil];
+    }
+    return true;
+}
+
 uint64_t switchblade_mac_windows_action(uint64_t host, uint64_t wid, uint64_t pid_u, uint64_t op) {
     wins_ensure_init();
     if (pid_u == 0uLL || pid_u > 0x7FFFFFFFuLL) return 0uLL;
@@ -445,38 +469,12 @@ uint64_t switchblade_mac_windows_action(uint64_t host, uint64_t wid, uint64_t pi
         @autoreleasepool {
             NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
             if (op == SWITCHBLADE_WIN_OP_FOCUS) {
-                if (!app || app.terminated) return;
-                AXUIElementRef win = wins_find_ax_window(pid, wid32);
-                if (win) {
-                    AXUIElementSetMessagingTimeout(win, 0.15f);
-                    if (wins_ax_is_bool_true(win, kAXMinimizedAttribute)) {
-                        (void)AXUIElementSetAttributeValue(win, kAXMinimizedAttribute, kCFBooleanFalse);
-                    }
-                    (void)AXUIElementSetAttributeValue(win, kAXMainAttribute, kCFBooleanTrue);
-                    (void)AXUIElementPerformAction(win, kAXRaiseAction);
-                    CFRelease(win);
-                }
-                // Switchblade's panel never activates Switchblade (#74), and macOS may decline an
-                // activation asked for by an inactive process: Accessibility names the target
-                // frontmost first. Launch Services reopens the app, which can open a new window or
-                // bring another one forward, so it runs only when both of those were refused.
-                if (app.isHidden) [app unhide];
-                bool ax_activated = false;
-                if (AXIsProcessTrusted()) {
-                    AXUIElementRef app_el = AXUIElementCreateApplication(pid);
-                    if (app_el) {
-                        AXUIElementSetMessagingTimeout(app_el, 0.15f);
-                        ax_activated = (AXUIElementSetAttributeValue(app_el, kAXFrontmostAttribute, kCFBooleanTrue) == kAXErrorSuccess);
-                        CFRelease(app_el);
-                    }
-                }
-                BOOL activated = [app activateWithOptions:0];
-                if (!ax_activated && !activated && !app.isActive && app.bundleURL) {
-                    NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
-                    cfg.activates = YES;
-                    [[NSWorkspace sharedWorkspace] openApplicationAtURL:app.bundleURL configuration:cfg completionHandler:nil];
-                }
-                wins_mru_bump_win(wid32, pid);
+                SbWinFocusMacCtx fctx = {
+                    .app = app, .pid = pid, .mru_mu = &g_mru_mu, .mru = &g_mru,
+                    .find_exact = wins_find_ax_window_exact, .is_bool_true = wins_ax_is_bool_true,
+                    .unhide = wins_focus_unhide, .raise = wins_focus_raise, .activate = wins_focus_activate,
+                };
+                sb_win_mac_run_focus(&fctx, wid32, AXIsProcessTrusted() && _AXUIElementGetWindow != NULL);
                 return;
             }
 

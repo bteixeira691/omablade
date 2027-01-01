@@ -664,12 +664,13 @@ uint64_t switchblade_mac_read_hotkey_trigger(uint64_t host, uint64_t id, uint8_t
     return 0uLL;
 }
 
-uint64_t switchblade_mac_set_cmd_tab_switcher(uint64_t host, uint64_t enabled) {
+uint64_t switchblade_mac_set_cmd_tab_switcher(uint64_t host, uint64_t flags) {
     if (host) atomic_store(&g_sk_host, host);
-    bool on = enabled != 0uLL;
+    bool on = (flags & SWITCHBLADE_CMD_TAB_ON) != 0uLL;
+    bool grave = on && (flags & SWITCHBLADE_CMD_TAB_GRAVE) != 0uLL;
     atomic_store(&g_sk_cmd_tab_on, on);
     pthread_mutex_lock(&g_sk_mu);
-    sk_set_cmd_tab(&g_sk, on);
+    sk_set_cmd_tab(&g_sk, on, grave);
     pthread_mutex_unlock(&g_sk_mu);
     __block bool live = false;
     @autoreleasepool {

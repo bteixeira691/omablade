@@ -237,7 +237,7 @@ test "whats_new persistence: demo never writes, fresh install stays quiet, upgra
             demo_st.home = home.clone()
             demo_st.rt.updater.version = "0.1.99"
             demo_st.rt.whats_new_from = "0.1.16"
-            app_whats_new_open(mut demo_st, mut vs, host, 300)
+            app_whats_new_open(mut demo_st, host)
             assert whats_new_open(demo_st)
             assert std.text.trim(std.sys.Fs.read_text(state_path) ?? "") == "0.1.16"
         }
@@ -299,5 +299,78 @@ test "standalone What's New command ranks top, opens, scrolls, audits cleanly, a
         // Typing a non-space character closes What's New and starts a fresh Root search.
         app_handle_text(mut st, mut vs, host, 's', 170)
         assert !whats_new_open(st) && st.mode is ViewMode.Root && st.query == "s"
+    }
+}
+
+test "ctl run cmd:whats_new keeps a hidden panel hidden unless reveal is true (#2049)" {
+    let host = HostHandle { raw: 0 }
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let st = test_launcher(ViewMode.Root, true)
+        let vs = LauncherViewState.new()
+        st.catalog.cmds = builtin_commands()
+        st.visible = false
+
+        // Omitted reveal defaults to false and leaves the panel hidden.
+        let r_omit = ctl_dispatch_live(mut st, mut vs, host, "{\"op\":\"run\",\"command\":\"cmd:whats_new\"}", 100)
+        assert ctl_response_is_ok(r_omit)
+        let d_omit = json_get(json_parse(r_omit) ?? std.json.Value.Null, "data") ?? std.json.Value.Null
+        assert !json_bool(d_omit, "visible", true) && !st.visible && whats_new_open(st)
+
+        // Explicit reveal: false also leaves the panel hidden.
+        app_whats_new_close(mut st)
+        let r_false = ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("run", CtlRunArgs { command: "cmd:whats_new", reveal: false }), 200)
+        assert ctl_response_is_ok(r_false)
+        let d_false = json_get(json_parse(r_false) ?? std.json.Value.Null, "data") ?? std.json.Value.Null
+        assert !json_bool(d_false, "visible", true) && !st.visible && whats_new_open(st)
+
+        // Explicit reveal: true summons the panel with the reader open.
+        app_whats_new_close(mut st)
+        let r_true = ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("run", CtlRunArgs { command: "cmd:whats_new", reveal: true }), 300)
+        assert ctl_response_is_ok(r_true)
+        let d_true = json_get(json_parse(r_true) ?? std.json.Value.Null, "data") ?? std.json.Value.Null
+        assert json_bool(d_true, "visible", false) && st.visible && whats_new_open(st)
+    }
+}
+
+test "What's New deep link replaces an open Quicklink form or script output (#2150)" {
+    let host = HostHandle { raw: 0 }
+    provide { std.sys.Host, std.os.Libc, AppTest } {
+        let st = test_launcher(ViewMode.Emoji, true)
+        let vs = LauncherViewState.new()
+        st.catalog.cmds = builtin_commands()
+        st.catalog.quicklinks = [quicklink_make(0, QuicklinkInput {
+            keyword: "proj",
+            name: "Project",
+            url: "https://example.test/{argument name=\"Team\"}",
+        })]
+        st.visible = true
+
+        assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("run", CtlRunArgs { command: "proj", reveal: true }), 100))
+        assert template_form_open(st) && st.mode is ViewMode.Emoji
+
+        let resp = ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("open_url", CtlOpenUrlArgs { url: "switchblade://command/whats_new" }), 200)
+        assert ctl_response_is_ok(resp)
+        let data = json_get(json_parse(resp) ?? std.json.Value.Null, "data") ?? std.json.Value.Null
+        assert json_str(data, "outcome") == "opened"
+        assert json_str(data, "mode") == "emoji"
+        assert json_bool(data, "visible", false)
+        assert !template_form_open(st) && whats_new_open(st)
+
+        provide { TextMeasure.Proportional } {
+            render_launcher(mut vs, st, FrameOptions { mode: ViewMode.Emoji, headless: true }, 1000, 1000)
+            let snap = build_ui_snapshot(st, vs)
+            let has_close = for el in snap.elements { if el.ref_id == "whats_new:close" { break true } } else { false }
+            let has_gh = for el in snap.elements { if el.ref_id == "whats_new:github" { break true } } else { false }
+            let has_tpl = for el in snap.elements { if el.ref_id == "tpl:field:0" { break true } } else { false }
+            assert has_close && has_gh && !has_tpl
+        }
+
+        // Script output also sits above What's New and is cleared when opening the reader.
+        app_whats_new_close(mut st)
+        app_script_output_open(mut st, mut vs, host, "Out", "terminal", "ok", 0, false, 300)
+        assert script_output_open(st)
+        let resp2 = ctl_dispatch_live(mut st, mut vs, host, ctl_req_json("open_url", CtlOpenUrlArgs { url: "switchblade://command/whats_new" }), 400)
+        assert ctl_response_is_ok(resp2)
+        assert !script_output_open(st) && whats_new_open(st)
     }
 }

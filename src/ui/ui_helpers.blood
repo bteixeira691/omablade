@@ -232,6 +232,29 @@ priv fn encode_text_run(
     fb.runs.push(ui.text_run(rect, clip, byte_off, byte_len, size_pt, weight, align, r, g, b, a))
 }
 
+/// True when `txt` contains a right-to-left or explicit bidi-formatting scalar, so highlight
+/// rendering emits one intact run and preserves native bidi ordering and cursive shaping.
+@budget(max_heap_allocs: 0)
+priv fn hl_has_rtl(txt: str) -> bool {
+    let n = txt.len()
+    let i: u64 = 0
+    while i < n {
+        if txt.byte(i) < 0x80 {
+            i = i + 1
+            continue
+        }
+        let dec = std.text.decode_char_bounded(txt, i, n)
+        let cp: u32 = dec.c
+        // ui.bidi_class: 1 = strong RTL (R), 2 = Arabic letter (AL).
+        let cls = ui.bidi_class(cp)
+        if cls == 1 || cls == 2 || (cp >= 0x202A && cp <= 0x202E) || (cp >= 0x2066 && cp <= 0x2069) {
+            return true
+        }
+        i = i + (if dec.len > 0 { dec.len } else { 1 })
+    }
+    false
+}
+
 /// Next UTF-8 codepoint-aligned byte span `from..end` sharing one `hl_mask` state `(end, highlighted)`.
 @budget(max_heap_allocs: 0)
 priv fn hl_next_span(txt: str, from: u64, hl_mask: u64) -> (u64, bool) {
@@ -401,12 +424,9 @@ priv fn materialize_host_media(
                 w_ix = w_ix + 1
             } else if base == ICON_FAVICON {
                 let (goff, glen) = uh_push_lit(mut text, "globe")
-                let c0: u8 = 200
-                let c2: u8 = 208
-                let ca: u8 = 220
                 let g_r = if rect.w > 20.0 { rect.inset(4.0) } else { rect.inset(2.5) }
                 let g_pt: f32 = if rect.w > 20.0 { 12.0 } else { 9.2 }
-                icons[w_ix] = ui.icon_run(g_r, clip, goff, glen, g_pt, ui.ICON_SYMBOL | ov, 2, c0, c0, c2, ca)
+                icons[w_ix] = ui.icon_run(g_r, clip, goff, glen, g_pt, ui.ICON_SYMBOL | ov, 2, ic.rgba[0], ic.rgba[1], ic.rgba[2], a8)
                 w_ix = w_ix + 1
             }
         }

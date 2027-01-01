@@ -281,3 +281,37 @@ test "conversions allow arithmetic after the target unit and honor regional numb
     }
     assert rates_query_wants_fiat("69 usd to mxn / 2")
 }
+
+test "leading pt in combined CSS sums resolves as points (#2132)" {
+    for q in ["12 pt + 4 px to pt", "4 px + 12 pt to pt", "12 pt + 4 px to csspt"] {
+        let a = conv_expr_ans(q)
+        assert a.title == "15 pt" && a.copy_text == "15"
+    }
+    let three = conv_expr_ans("12 pt + 6 pt + 4 px to pt")
+    assert three.title == "21 pt" && three.copy_text == "21"
+    let rem = conv_expr_ans("12 pt + 4 px to rem")
+    assert rem.title == "1.25 rem" && rem.copy_text == "1.25"
+    let vol = conv_expr_ans("1 pt + 1 cup to pt")
+    assert vol.title == "1.5 pt" && vol.copy_text == "1.5"
+    assert eval_convert("12 pt + 4 px to cup") is .None
+    assert eval_convert("12 pt + 1 cup + 4 px to pt") is .None
+}
+
+test "adjacent slash divides source quantity without breaking speed units (#2133)" {
+    let offline = RateTable.offline()
+    for q in ["10 km/2 to m", "10 km/ 2 to m", "10 km /2 to m", "10 km / 2 to m", "10 km÷2 to m", "10 km to m/2", "10 km/(1 + 1) to m"] {
+        let a = conv_expr_ans(q)
+        assert a.title == "5000 m" && a.copy_text == "5000"
+    }
+    assert_conv_eq("100 USD/2 to USD", "100 USD / 2 to USD", offline)
+    assert_conv_eq("10k USD/2 to USD", "10k USD / 2 to USD", offline)
+    let usd = conv_expr_ans("100 USD/2 to USD")
+    assert usd.title == "$50.00" && usd.copy_text == "50"
+    assert conv_expr_ans("10 km/h/2 to m/s").title == "1.3889 m/s"
+    assert conv_expr_ans("10 m/s to km/h/2").title == "18 km/h"
+    assert conv_expr_ans("16 Mb/2 to MB").title == "1 MB"
+    assert conv_expr_ans("60 mph to km/").title == "96.5606 km/h"
+    for bad in ["10 km/2", "36 km/ to mph", "60 mph to km/2"] {
+        assert eval_convert(bad) is .None
+    }
+}
