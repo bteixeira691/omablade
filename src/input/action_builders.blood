@@ -37,6 +37,10 @@ priv fn build_chat_actions(chat: ChatState) -> Vec<RowAction> {
     }
     if chat.result_title.len() == 0 {
         out.push(act_make(RowActionKind.ChatSwitchModel, "Switch Model", "cpu", "⌘M"))
+        if chat.server.conn is OcConnState.NoModels {
+            let lbl = oc_no_models_action_label(chat.server.install)
+            out.push(act_make_kw(RowActionKind.ChatConnectProvider, ActionSpec { title: lbl, symbol: "key", shortcut: "", keywords: "connect provider auth login api key sign in model" }))
+        }
     }
     if ChatState.is_adopted(chat) || chat.turns.len() > 0 || chat.session_created {
         out.push(act_make(RowActionKind.ChatOpenInOpenCode, "Open in OpenCode", "arrow.up.forward.app", "⌘J"))

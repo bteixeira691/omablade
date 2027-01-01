@@ -115,6 +115,53 @@ if [[ ${1:-} == attestation && ${2:-} == verify ]]; then
 fi
 exit 0
 SH
+cat > "$STUB_BIN/opencode" <<'SH'
+#!/usr/bin/env bash
+state="$HOME/.test-opencode"
+mkdir -p "$state"
+if [[ ${1:-} == service ]]; then
+  if [[ -f "$state/no-service" ]]; then
+    exit 1
+  fi
+  case "${2:-}" in
+    --help)
+      printf 'SUBCOMMANDS\n  start      Start the background server\n  stop       Stop the background server\n  status     Show background server status\n'
+      ;;
+    status)
+      if [[ -f "$state/running" ]]; then
+        printf 'http://127.0.0.1:49374\n'
+      else
+        printf 'stopped\n'
+      fi
+      ;;
+    start)
+      if [[ -f "$state/fail-start" ]]; then
+        printf 'port 49374 already in use\n' >&2
+        exit 1
+      fi
+      : > "$state/running"
+      printf 'http://127.0.0.1:49374\n'
+      ;;
+    stop)
+      rm -f "$state/running"
+      ;;
+    *)
+      exit 1
+      ;;
+  esac
+  exit 0
+fi
+if [[ ${1:-} == serve ]]; then
+  if [[ ${2:-} == --help ]]; then
+    printf 'FLAGS\n  --service\n'
+    exit 0
+  fi
+  printf '%s\n' "$*" >> "$state/serve.log"
+  trap 'exit 0' TERM INT
+  while :; do sleep 0.2; done
+fi
+exit 1
+SH
 chmod 0755 "$STUB_BIN"/*
 
 # Emulate `omablade config set <key> <value>` for stub binaries in install tests.
@@ -2199,6 +2246,70 @@ EOF
   echo "  ok"
 }
 
+# 17. opencode start/stop/status uses `opencode service`, falls back to serve --service, and errors clearly.
+test_opencode_cli() {
+  echo "== test 17: opencode service toggle"
+  new_case test17
+  local h saved_path
+  new_home opencode-toggle
+  h=$CASE_HOME
+
+  # Stopped status exits non-zero with a clear `stopped` line.
+  ctl_fail "$h" opencode status
+  assert_str_contains "$LAST_OUT" "stopped" "opencode status stopped"
+
+  # Start uses the OpenCode service subcommand and reports the endpoint.
+  ctl_ok "$h" opencode start
+  assert_str_contains "$LAST_OUT" "OpenCode server started at http://127.0.0.1:49374" "opencode start output"
+  ctl_ok "$h" opencode status
+  assert_str_contains "$LAST_OUT" "http://127.0.0.1:49374" "opencode status running"
+  ctl_ok "$h" opencode start
+  assert_str_contains "$LAST_OUT" "already running" "opencode start idempotent"
+  ctl_ok "$h" opencode stop
+  assert_str_contains "$LAST_OUT" "OpenCode server stopped" "opencode stop output"
+  ctl_fail "$h" opencode status
+  assert_str_contains "$LAST_OUT" "stopped" "opencode status after stop"
+  ctl_ok "$h" opencode stop
+  assert_str_contains "$LAST_OUT" "already stopped" "opencode stop idempotent"
+
+  # A start failure surfaces the CLI error and a useful message.
+  : > "$h/.test-opencode/fail-start"
+  ctl_fail "$h" opencode start
+  assert_str_contains "$LAST_ERR" "port 49374 already in use" "opencode start stderr"
+  assert_str_contains "$LAST_ERR" "could not start OpenCode" "opencode start failure message"
+  rm -f "$h/.test-opencode/fail-start"
+
+  # Without `opencode service`, start detaches `opencode serve --service` and status/stop track its pid.
+  : > "$h/.test-opencode/no-service"
+  ctl_ok "$h" opencode start
+  assert_str_contains "$LAST_OUT" "OpenCode server started (pid " "opencode fallback start"
+  local i
+  for i in {1..20}; do
+    [[ -s "$h/.test-opencode/serve.log" ]] && break
+    sleep 0.1
+  done
+  assert_contains "$h/.test-opencode/serve.log" "serve --service" "opencode fallback serve args"
+  ctl_ok "$h" opencode status
+  assert_str_contains "$LAST_OUT" "running (pid " "opencode fallback status"
+  ctl_ok "$h" opencode stop
+  assert_str_contains "$LAST_OUT" "OpenCode server stopped" "opencode fallback stop"
+  ctl_fail "$h" opencode status
+  assert_str_contains "$LAST_OUT" "stopped" "opencode fallback status after stop"
+
+  # Invalid action prints usage.
+  ctl_fail "$h" opencode bogus
+  assert_str_contains "$LAST_ERR" "usage: omablade-ctl opencode [start|stop|status]" "opencode usage"
+
+  # Missing CLI gives an actionable install/remote-server error.
+  saved_path="$TEST_PATH"
+  TEST_PATH="$NO_NODE_PATH"
+  ctl_fail "$h" opencode status
+  TEST_PATH="$saved_path"
+  assert_str_contains "$LAST_ERR" "OpenCode CLI isn't installed" "opencode missing binary"
+
+  echo "  ok"
+}
+
 test_fresh_install
 test_preexisting_foreign
 test_modified_refusal
@@ -2217,5 +2328,6 @@ test_setup_hyprland
 test_bootstrap
 test_bootstrap_lock
 test_bootstrap_safety
+test_opencode_cli
 
 echo "All omablade-ctl ownership tests passed."

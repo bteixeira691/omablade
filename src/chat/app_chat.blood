@@ -482,6 +482,33 @@ priv fn app_chat_graduate(mut st: LauncherState, host: HostHandle) needs { AppSe
     app_chat_finish_graduate(mut st, host, sid, title, dir_base)
 }
 
+/// Connect an authenticated provider when OpenCode has no models: launch `opencode auth login`
+/// for CLI installs, open the desktop app, or copy the command for remote/no-install setups.
+priv fn app_chat_connect_provider(mut st: LauncherState, host: HostHandle, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
+    match st.chat.server.install {
+        OcInstallKind.Binary { .. } => {
+            if oc_launch_auth_login(st.chat.server.install) {
+                st.live.http.oc_reprobe_at_ns = now_ns + 2_000_000_000
+                app_hide(mut st, host)
+                app_set_toast(mut st, "Opening $OPENCODE_AUTH_LOGIN_CMD…", now_ns)
+            } else {
+                app_copy_to_clipboard(mut st, host, OPENCODE_AUTH_LOGIN_CMD, "Copied $OPENCODE_AUTH_LOGIN_CMD", now_ns)
+            }
+            true
+        }
+        OcInstallKind.App { .. } => {
+            st.live.http.oc_pending_start = true
+            app_set_toast(mut st, "Opening OpenCode…", now_ns)
+            st.dirty = true
+            true
+        }
+        OcInstallKind.None => {
+            app_copy_to_clipboard(mut st, host, OPENCODE_AUTH_LOGIN_CMD, "Copied $OPENCODE_AUTH_LOGIN_CMD", now_ns)
+            true
+        }
+    }
+}
+
 /// Primary Return action on an empty Chat when OpenCode needs setup or isn't running.
 priv fn app_chat_setup_action(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if st.chat.turns.len() > 0 || ChatState.is_adopted(st.chat) { return false }
@@ -502,16 +529,7 @@ priv fn app_chat_setup_action(mut st: LauncherState, mut vs: LauncherViewState, 
             app_open_oc_password_page(mut st)
             true
         }
-        OcConnState.NoModels => {
-            if st.chat.server.install is OcInstallKind.App { .. } {
-                st.live.http.oc_pending_start = true
-                app_set_toast(mut st, "Opening OpenCode…", now_ns)
-            } else {
-                open_url(OPENCODE_DOWNLOAD_URL)
-                app_hide(mut st, host)
-            }
-            true
-        }
+        OcConnState.NoModels => app_chat_connect_provider(mut st, host, now_ns)
         OcConnState.Unknown | OcConnState.Connected => false
     }
 }
@@ -676,6 +694,7 @@ priv fn app_exec_chat_action(mut st: LauncherState, host: HostHandle, act_kind: 
         RowActionKind.ChatCopyAnswer => app_chat_copy_or_attach(mut st, host, now_ns)
         RowActionKind.ChatOpenInOpenCode | RowActionKind.OcOpenInOpenCode => app_chat_graduate(mut st, host)
         RowActionKind.ChatSwitchModel => app_chat_picker_open(mut st)
+        RowActionKind.ChatConnectProvider => { let _ = app_chat_connect_provider(mut st, host, now_ns) }
         RowActionKind.ChatAttachScreenRegion => app_chat_start_screen_capture(mut st, host, ChatCaptureKind.Region, now_ns)
         RowActionKind.ChatAttachActiveWindow => app_chat_start_screen_capture(mut st, host, ChatCaptureKind.Window, now_ns)
         RowActionKind.ChatClearAttachments => {
