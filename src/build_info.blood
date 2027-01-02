@@ -2,7 +2,7 @@
 /// `scripts/build.sh` overrides `SWITCHBLADE_VERSION`, `SWITCHBLADE_BUILD_CHANNEL`, and `SWITCHBLADE_URL_SCHEME`.
 namespace switchblade
 
-pub const SWITCHBLADE_VERSION: str = "0.1.6"
+pub const SWITCHBLADE_VERSION: str = "0.1.7"
 pub const SWITCHBLADE_BUILD_CHANNEL: str = "omablade"
 pub const SWITCHBLADE_URL_SCHEME: str = "switchblade"
 priv const SWITCHBLADE_RELEASE_SERVICE: str = "https://anoma.ly/release"
