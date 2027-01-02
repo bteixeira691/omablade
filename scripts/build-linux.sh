@@ -69,13 +69,8 @@ if [ -z "${SWITCHBLADE_RUN_TESTS:-}" ]; then
   esac
 fi
 if [ "$SWITCHBLADE_RUN_TESTS" = "1" ]; then
-  # Bare GitHub Actions ubuntu-24.04 runners only pull mesa-vulkan-drivers later via the .deb
-  # Recommends check; ensure a software Vulkan ICD (lavapipe) is present for headless wgpu tests.
-  if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -z "${VK_ICD_FILENAMES:-}${VK_DRIVER_FILES:-}" ] && \
-     ! compgen -G '/usr/share/vulkan/icd.d/*.json' >/dev/null && \
-     command -v apt-get >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    sudo -n apt-get install -y --no-install-recommends mesa-vulkan-drivers
-  fi
+  # CI installs the software Vulkan ICD (mesa-vulkan-drivers) before running;
+  # local hosts need one too for headless wgpu tests.
   TESTS=()
   while IFS= read -r f; do
     TESTS+=("$f")

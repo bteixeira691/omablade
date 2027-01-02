@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import qs.Ui
 
@@ -15,10 +16,10 @@ BarWidget {
   }
 
   readonly property string helper: localPath(Qt.resolvedUrl("bin/omablade-ctl"))
-  readonly property string icon: String(root.setting("icon", "\uF002"))
   readonly property bool showLabel: root.setting("showLabel", false) === true
   readonly property string label: String(root.setting("label", "Omablade"))
   readonly property string tooltip: String(root.setting("tooltip", "Open Omablade"))
+  readonly property color markColor: button.active && button.useActiveColor ? button.activeColor : button.foreground
 
   implicitWidth: button.implicitWidth
   implicitHeight: button.implicitHeight
@@ -37,8 +38,31 @@ BarWidget {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: root.icon
-    fontFamily: "omarchy"
+    iconComponent: Component {
+      Item {
+        Image {
+          id: markSource
+          anchors.fill: parent
+          source: Qt.resolvedUrl("assets/switchblade-mark.svg")
+          sourceSize.width: Math.max(1, Math.round(Math.min(width, height) * Screen.devicePixelRatio))
+          sourceSize.height: Math.max(1, Math.round(Math.min(width, height) * Screen.devicePixelRatio))
+          fillMode: Image.PreserveAspectFit
+          visible: false
+          layer.enabled: true
+        }
+        Rectangle {
+          anchors.fill: parent
+          color: root.markColor
+          layer.enabled: true
+          layer.effect: MultiEffect {
+            maskEnabled: true
+            maskSource: markSource
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
+          }
+        }
+      }
+    }
     labelText: root.showLabel && !root.vertical ? root.label : ""
     tooltipText: root.tooltip
     onPressed: function(buttonCode) {

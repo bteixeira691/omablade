@@ -23,6 +23,34 @@
     "description": "Open Omablade from the bar. Follows the active Omarchy theme; on first load the service self-installs the launcher and menu pack.",
     "category": "Productivity",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "showLabel": false,
+      "label": "Omablade",
+      "tooltip": "Open Omablade"
+    },
+    "schema": [
+      {
+        "key": "showLabel",
+        "type": "bool",
+        "label": "Show label",
+        "description": "Show the Omablade name beside the bar mark.",
+        "default": false
+      },
+      {
+        "key": "label",
+        "type": "string",
+        "label": "Label",
+        "description": "Text shown beside the bar mark when Show label is on.",
+        "default": "Omablade"
+      },
+      {
+        "key": "tooltip",
+        "type": "string",
+        "label": "Tooltip",
+        "description": "Tooltip shown when hovering the bar mark.",
+        "default": "Open Omablade"
+      }
+    ]
   }
 }
