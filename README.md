@@ -100,7 +100,13 @@ Open Omablade with `Alt+Space`, then try these queries. Press `Esc` to close or 
 | `theme` | `Return` on an action | Omarchy theme actions from Omarchy's own menu, without opening the menu |
 | `> btop` | `Return` | An inline terminal card running `btop`. Press `Ctrl+K` to migrate the live session to a terminal window |
 | `20% of 150` | `Return` | `30` copied to the clipboard; the panel closes so you can paste immediately |
+| `18% tip on $60 split 3` | `Return` | `$23.60 each`; tips, discounts, split bills and remainders are handled inline |
+| `0.625 as fraction` | `Return` | `5/8`; exact fractions, improper fractions and mixed numbers |
+| `80 is 20% of what?` | `Return` | `400`; reverse percentages work both ways |
+| `5 km + 500 m` | `Return` | `5.5 km`; compatible units add and subtract without naming an output unit |
+| `transfer 750 MB at 40 Mbps` | `Return` | `2m 30s`; transfer-time estimates and data-rate conversions |
 | `72°F to C` | `Return` | `22.2222 °C`; conversions and calculations are local and instant |
+| `mix #ff0000 and #0000ff` | — | `#800080`; inline color mixing, inversion, opacity and lighten/darken |
 | `#ff6600` | — | Color conversions, tonal ramp and preview card. Try `#111 on #fff` for a WCAG contrast check |
 | `time in tokyo` | — | Tokyo's local time, UTC offset and difference from your clock |
 | `firefox: niri config` | `Return` | A web search for `niri config` in Firefox. You can also type `firefox`, press `Tab`, then type the query |
@@ -230,25 +236,45 @@ Enable **Settings › General › Auto-Expand Snippets** on Linux to expand keyw
 
 All of these work in Root search:
 
-```text
-20% of 150                 → 30
-25 is what % of 200        → 12.5%
-12 squared                 → 144
-sqrt(144)                  → 12
-sin(30deg)                 → 0.5
-2^10                       → 1024
-0xff + 1                   → 256
-255 in hex                 → 0xFF
-72°F to C                  → 22.2222 °C
-180 deg to rad             → 3.1416 rad
-1 short ton to lb          → 2000 lb
-5 km to mi                 → 3.1069 mi
-#ff6600                    → color conversions and preview
-#111 on #fff               → WCAG contrast grade and preview card
-time in tokyo              → local time, offset and difference
-14:30 utc to jst           → time-zone conversion
-now + 5 business days      → date answer with the resulting weekday
-```
+**Calculator**
+
+- `20% of 150` → `30`, `25 is what % of 200` → `12.5%`, `80 is 20% of what?` → `400`
+- `18% tip on $60 split 3` → `$23.60 each`, `25% off $60 split 3` → `$15.00 each`
+- `0.625 as fraction` → `5/8`, `11/8 as mixed number` → `1 3/8`
+- `3.35 to nearest quarter` → `3.25`, `round(pi, 2)` → `3.14`
+- `1000 at 5% for 2 years compounded annually` → `1102.50`
+- `sum(12, 18, 30)` → `60`, `avg(12, 18, 30)` → `20`, `median(4, 20, 8)` → `8`
+- `gcd(84, 30)` → `6`, `hypot(3, 4)` → `5`, `fact(5)` → `120`, `√144` → `12`
+- `sin(30deg)` → `0.5`, `2 ** 10` → `1024`, `255 in hex` → `0xFF`, `35 to base 36` → `Z`
+- `1 << 10` → `1024`, `10 and 3` → `2`, `5 or 3` → `7`, `4 xor 5` → `1`
+- `12 squared` → `144`, `sqrt(144)` → `12`, `0xff + 1` → `256`, `1e-12 * 2` → `2e-12`
+
+**Converters**
+
+- `5 km + 500 m` → `5.5 km`, `2h 15m - 50m` → `1h 25m`
+- `400 m as % of 1.6 km` → `25%`, `sum(1 km, 200 m)` → `1.2 km`
+- `72°F to C` → `22.2222 °C`, `180 deg to rad` → `3.1416 rad`, `5 km to mi` → `3.1069 mi`
+- `1 short ton to lb` → `2000 lb`, `1 bar to psi` → `14.5038 psi`, `1 kWh to MJ` → `3.6 MJ`
+- `100 Mbps to MB/s` → `12.5 MB/s`, `100 MB/s to Mbps` → `800 Mbps`
+- `transfer 750 MB at 40 Mbps` → `2m 30s`, `5:20 min/km in km/h` → `11.25 km/h`
+- `1.5 inches in px at 300 ppi` → `450 px`, `A4 to Hz` → `440 Hz`, `8 stone` → `50.8023 kg`, `5′8″ to cm` → `172.72 cm`
+- `135 min to mixed` → `2h 15m`, `9850 seconds to mixed` → `2h 44m 10s`
+
+**Color**
+
+- `mix #ff0000 and #0000ff` → `#800080`, `invert #12F999` → `#ED0666`
+- `#12F999 at 50%` → `#12F99980`, `lighten #2E3440 20%`, `darken #3A93E6 20%`
+- `saturate hsl(120, 50%, 50%) 50%` → `#00FF00`, `desaturate #ff0000 100%` → `#808080`
+- `#111 on #fff` → `18.88:1 · AAA` with a WCAG contrast preview card
+
+**Date and time**
+
+- `time in tokyo` or `Tokyo local time` → local time, UTC offset and difference
+- `time difference between Tokyo and Singapore` → `Tokyo is 1h ahead of Singapore`
+- `9:10am to 11:35am` → `2h 25m`, `11:45pm to 1:10am` → `1h 25m` (next day)
+- `14:30 utc to jst`, `3pm cairo in utc` → time-zone conversion
+- `week 1 2026` or `2026-W01` → ISO week range
+- `now + 5 business days` → date answer with the resulting weekday, `2024-11 - 2024-05` → `6 months`
 
 Calculator answers copy and dismiss immediately when activated, so you can paste the result into the app you came from. Calculator history is available from the command palette or search.
 
@@ -293,6 +319,7 @@ Omablade includes window placement for halves, thirds, quarters, sixths, display
 - **Apps and files:** indexed application launch and fast file search, with folders, recent projects, direct paths, typed URLs, SSH hosts, browser tabs, windows and usage-based ranking.
 - **Smart suggestions:** clipboard hits, contacts, bookmarks, recent projects and direct paths appear in Root search when relevant. Favorites can be pinned, aliases and fallback commands are configurable.
 - **Consistent actions:** `Ctrl+K` opens the action menu for the selected row. Actions adapt to the row type: Open, Open With…, Preview, Show in Folder, Copy File, Paste File, Copy Path/Name, Open in Terminal, Analyze Storage, Move to Trash, copy/paste values, pin/unpin, and app lifecycle actions.
+- **Remembered arguments:** extension and script commands remember recent typed arguments per command; recall with Up/Down Arrow or accept with Right Arrow. Sensitive and password commands are skipped.
 - **Quicklinks:** built-in `g`, `gh`, `yt`, `map`, `wiki`, `mdn`, `npm`, `rs`, `so` and `x`, plus custom links with `{query}` templates, app scoping and a **Save Current Browser Tab** action.
 - **Snippets:** keyworded templates with date/time/clipboard/selection placeholders, arguments, previews and optional system-wide auto-expand on Linux.
 - **Extensions and plugins:** Switchblade extension commands and WebAssembly plugins are supported; Omablade's Omarchy integration ships as an extension pack, and the live menu pack updates as Omarchy changes.
@@ -318,10 +345,10 @@ Omablade includes window placement for halves, thirds, quarters, sixths, display
 
 ### Built-in answers and quick utilities
 
-- **Calculator:** arithmetic, precedence, parentheses, percentages, powers, roots, factorial, trig/log/round functions, constants, base literals and conversions, magnitude suffixes (`1500`, `350k`, `2.5b`), and degree/radian suffixes and functions (`tan(45deg)`, `sin(90°)`, `deg(pi)`, `rad(180)`).
-- **Unit and currency conversion:** temperature, length, weight, speed, data, area, energy, pressure, volume, CSS units, short/long tons, angle conversions, currency and crypto quotes (where rates are available).
-- **Colors:** hex/rgb/hsl/oklch parsing, tonal RAMPs, conversions, and `<foreground> on <background>` WCAG contrast checks with preview cards.
-- **Date and time:** ISO dates, date arithmetic, timestamps, world clocks, time-zone conversion, relative weekdays and business days.
+- **Calculator:** arithmetic, precedence, parentheses, percentages and reverse percentages, powers (`^`, `**`, `power`), roots (`sqrt`, `√`, `square root of`), factorial (`!`, `fact`), trig/hyperbolic/log functions, `round(value, places)`, nearest-increment rounding, list functions (`sum`, `avg`/`average`/`mean`, `median`, `min`, `max`), `gcd`, `hypot`, constants, scientific notation, exact fractions and mixed numbers, tip/discount/bill splitting with remainders, compound interest, base literals and conversions, base 2–36, exact 64-bit bitwise operations and shifts, magnitude suffixes (`1500`, `350k`, `2.5b`), and degree/radian suffixes and functions (`tan(45deg)`, `sin(90°)`, `deg(pi)`, `rad(180)`).
+- **Unit and currency conversion:** temperature, length, weight (including stone and typographic feet/inches), speed and running pace, data and data rates, area, energy (`Wh`, `kWh`, `MJ`), power (`W`, `kW`), pressure (`Pa`, `psi`, `atm`, `bar`, `mmHg`, `inHg`), volume, CSS and pixel/PPI units, durations with mixed breakdowns, transfer-time estimates, musical notes to Hz, short/long tons, angle conversions, compatible-unit arithmetic and aggregates, quantity percentages, and currency/crypto quotes where rates are available.
+- **Colors:** hex/rgb/hsl/oklch parsing, tonal RAMPs, conversions, inline mixing, inversion, opacity adjustment, lighten/darken, saturate/desaturate, and `<foreground> on <background>` WCAG contrast checks with preview cards.
+- **Date and time:** ISO dates, date arithmetic, timestamps, world clocks and `local time` queries, time-zone conversion, clock-span durations (including overnight), time differences between places, ISO week ranges, relative weekdays and business days.
 - **Dictionary, thesaurus and translate:** definitions, thesaurus and etymology tabs; translate with language picking and copy/paste.
 - **Weather, stocks and crypto:** current conditions, hourly and five-day forecast with Celsius/Fahrenheit, manual city search and current-location lookup; stock quotes and crypto quotes where configured.
 - **Emoji and GIFs:** emoji picker with recent items, keyword search and combinations; GIF search, conversion and a local GIF library.
