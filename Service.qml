@@ -7,7 +7,8 @@ import Quickshell
 // keymaps and Omarchy menu entry when safe. Existing custom files and conflicting
 // chords are left untouched. Repeated shell starts are idempotent; uninstall removes
 // the managed pieces. While the shell is running, it also checks GitHub releases for a
-// newer Omablade build and installs it when Automatic Updates is enabled.
+// newer Omablade build and installs it only when the user explicitly opts in through
+// Automatic Updates (off by default).
 QtObject {
   id: root
 

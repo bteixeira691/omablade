@@ -1681,13 +1681,21 @@ test_auto_update() {
     "$(receipt_field "$h/.local/state/omablade/install.state" release)" \
     "bootstrap rewrote the newer release receipt"
 
-  # 12e5 --auto honors Automatic Updates off (U=0 in overrides.tsv).
-  new_home update-auto-off
+  # 12e5 --auto is off by default (opt-in) and leaves the binary untouched.
+  new_home update-auto-default
   h=$CASE_HOME
   OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  before_sha="$(sha256 "$h/.local/bin/omablade")"
+  OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
+    ctl_ok "$h" update --auto
+  assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
+    "update --auto installed without opt-in"
+  assert_eq disabled "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
+    "auto default off status"
+
+  # 12e5b explicit U=0 keeps Automatic Updates off.
   mkdir -p "$h/.config/switchblade"
   printf '# switchblade-overrides v2\nU\t0\n' > "$h/.config/switchblade/overrides.tsv"
-  before_sha="$(sha256 "$h/.local/bin/omablade")"
   OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
     ctl_ok "$h" update --auto
   assert_eq "$before_sha" "$(sha256 "$h/.local/bin/omablade")" \
@@ -1695,10 +1703,12 @@ test_auto_update() {
   assert_eq disabled "$(receipt_field "$h/.local/state/omablade/update.status" status)" \
     "auto off status"
 
-  # 12e6 --auto installs the latest release when Automatic Updates is on.
+  # 12e6 --auto installs the latest release when Automatic Updates is explicitly on.
   new_home update-auto-on
   h=$CASE_HOME
   OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  mkdir -p "$h/.config/switchblade"
+  printf '# switchblade-overrides v2\nU\t1\n' > "$h/.config/switchblade/overrides.tsv"
   OMABLADE_RELEASE_BASE="file://$release" OMABLADE_RELEASE_API="file://$api" \
     ctl_ok "$h" update --auto
   assert_eq "$(sha256 "$next_prebuilt")" "$(sha256 "$h/.local/bin/omablade")" \
@@ -1710,6 +1720,8 @@ test_auto_update() {
   new_home update-auto-visible
   h=$CASE_HOME
   OMABLADE_RELEASE_BASE="file://$release" ctl_ok "$h" install --no-plugin
+  mkdir -p "$h/.config/switchblade"
+  printf '# switchblade-overrides v2\nU\t1\n' > "$h/.config/switchblade/overrides.tsv"
   cat > "$h/.local/bin/omablade" <<'SH'
 #!/usr/bin/env bash
 if [[ ${1:-} == ctl && ${2:-} == status ]]; then

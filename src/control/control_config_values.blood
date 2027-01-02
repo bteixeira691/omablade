@@ -476,7 +476,7 @@ priv fn config_reset_on_overrides(mut ov: OverrideStore, id: ConfigKey, platform
         ConfigKey.AlmostMaximizeSize => ov.almost_maximize_pct = WIN_ALMOST_MAX_DEFAULT_PCT
         ConfigKey.WindowCycling => ov.window_cycling = WinHalfCycle.Sizes
         ConfigKey.ScreenSharePrivate => ov.screen_share_private = false
-        ConfigKey.AutoUpdates => { ov.auto_updates = true; ov.auto_updates_set = false }
+        ConfigKey.AutoUpdates => { ov.auto_updates = false; ov.auto_updates_set = false }
         ConfigKey.Appearance => ov.appearance = AppearanceMode.System
         ConfigKey.Accent => ov.accent = AccentPreset.Sapphire
         ConfigKey.UiScale => ov.ui_scale = "default"
