@@ -385,7 +385,7 @@ pub struct SettingsSnapshot {
     pub opencode_password_set: bool = false
     pub ai_model_label: str = "Server default"
     pub screen_share_private: bool
-    pub auto_updates: bool = true
+    pub auto_updates: bool = false
     pub update_pill: str = ""
     pub update_off_reason: str = ""
     pub update_ready: bool = false

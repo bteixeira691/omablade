@@ -15,7 +15,7 @@
 
 ![Omablade Root search](docs/screenshots/root.webp)
 
-**Omablade** is a fork of [Switchblade](https://github.com/anomalyco/switchblade) packaged as an [Omarchy](https://omarchy.org/) 4 plugin. It is written in [Blood](https://blood-lang.org), runs locally, ships as a self-installing Omarchy plugin with verified automatic updates, and lives on top of your desktop at `Alt+Space` so you can search, act and get back to work without opening another window.
+**Omablade** is a fork of [Switchblade](https://github.com/anomalyco/switchblade) packaged as an [Omarchy](https://omarchy.org/) 4 plugin. It is written in [Blood](https://blood-lang.org), runs locally, ships as a self-installing Omarchy plugin with verified, opt-in automatic updates, and lives on top of your desktop at `Alt+Space` so you can search, act and get back to work without opening another window.
 
 **Jump to:** [Install](#install-on-omarchy) · [First five minutes](#try-it-in-five-minutes) · [Workflow recipes](#workflow-recipes) · [Feature tour](#feature-tour) · [Screenshots](#feature-gallery) · [Shortcuts](#keyboard-shortcuts) · [Commands](#commands) · [Troubleshooting](#troubleshooting)
 
@@ -456,7 +456,7 @@ Deep links support `search`, `mode/<view>`, `mode/settings?tab=<section>` and `c
 
 ### Updating
 
-Omablade updates from its own GitHub releases (`bteixeira691/omablade`), not from Switchblade's release service. **Settings › General › Automatic Updates** is on by default: the plugin service checks 2 minutes after load and every 6 hours, skips while the panel is open, downloads the verified tarball when a newer `omablade-v<version>` exists, and records the result in `~/.local/state/omablade/update.status`.
+Omablade updates from its own GitHub releases (`bteixeira691/omablade`), not from Switchblade's release service. **Settings › General › Automatic Updates** is off by default: enable it explicitly to let the plugin service check 2 minutes after load and every 6 hours, skip while the panel is open, download the verified tarball when a newer `omablade-v<version>` exists, and record the result in `~/.local/state/omablade/update.status`. Manual checks and installs remain available in Settings and through `omablade-ctl update`.
 
 ```sh
 omablade-ctl update          # check and install the latest verified release if newer
@@ -466,7 +466,7 @@ omablade-ctl update --force  # reinstall the latest release
 omarchy plugin update io.github.bteixeira691.omablade   # update the plugin code too
 ```
 
-For a development checkout, pull and rebuild with `./bin/omablade-ctl install --build`. Settings under `~/.config/switchblade` and private data under `~/.local/share/switchblade` are preserved. Automatic Updates can be turned off in Settings or with a `U\t0` row in `~/.config/switchblade/overrides.tsv`.
+For a development checkout, pull and rebuild with `./bin/omablade-ctl install --build`. Settings under `~/.config/switchblade` and private data under `~/.local/share/switchblade` are preserved. Automatic Updates can be enabled explicitly in Settings or with a `U\t1` row in `~/.config/switchblade/overrides.tsv` (it is off by default; `U\t0` keeps it off).
 
 ## Customization
 
@@ -514,7 +514,7 @@ omablade ctl logs --limit 50
 
 ## Security and privacy
 
-- **No telemetry.** Network requests only occur for features that need them: selected link previews (on by default), weather, stock/currency/crypto quotes when available, online GIF search when you add KLIPPY/GIPHY credentials, AI chat/translate through your configured OpenCode server, and GitHub release checks when Automatic Updates is enabled. The upstream Switchblade release updater is not used by Omablade builds.
+- **No telemetry.** Network requests only occur for features that need them: selected link previews (on by default), weather, stock/currency/crypto quotes when available, online GIF search when you add KLIPPY/GIPHY credentials, AI chat/translate through your configured OpenCode server, and GitHub release checks only after you explicitly enable Automatic Updates (off by default). The upstream Switchblade release updater is not used by Omablade builds.
 - **Local data.** Clipboard history, usage history, caches and settings stay on your machine. Clipboard files are mode `0600`; password managers are skipped by default.
 - **Read-only Omarchy integration.** Theme and menu sync read Omarchy's state; Omarchy menu actions run only when you explicitly invoke them. Omablade never edits Omarchy's own system menu or theme files.
 - **Safe configuration changes.** `omablade-ctl setup hyprland` asks before writing files; automatic plugin integration runs only when existing files are compatible and leaves custom conflicts untouched and reported by `doctor`.

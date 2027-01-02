@@ -249,10 +249,10 @@ test "CLI accepts --background and --version and overrides round-trip auto_updat
     assert ver.show_version && ver.problem is .None
 
     let o = OverrideStore.new()
-    o.auto_updates = false
+    o.auto_updates = true
     o.auto_updates_set = true
     let dec = OverrideStore.decode_tsv(OverrideStore.encode_tsv(o))
-    assert !dec.auto_updates && dec.auto_updates_set
+    assert dec.auto_updates && dec.auto_updates_set
 }
 
 test "Linux UpdateEnv parsing, replaceable_ok and build_channel gating, rollout, and linux-x64 stage->install" {
@@ -589,7 +589,7 @@ test "non-replaceable release installs report their real reason while local buil
         assert st.overlay.toast == pkg_msg
         st.overlay.toast = ""
         app_toggle_auto_updates(mut st, 300)
-        assert st.overlay.toast == pkg_msg && st.overrides.auto_updates && !st.overrides.auto_updates_set
+        assert st.overlay.toast == pkg_msg && !st.overrides.auto_updates && !st.overrides.auto_updates_set
     }
 }
 
@@ -741,6 +741,8 @@ test "idle update subtitle and polling track Settings toggle and live CLI config
             let st = test_launcher(ViewMode.Root, true)
             let vs = LauncherViewState.new()
             st.catalog.cmds = builtin_commands()
+            st.overrides.auto_updates = true
+            st.overrides.auto_updates_set = true
             st.rt.updater = upd_test_release_state(true)
             app_sync_update_cmds(mut st)
             assert upd_check_cmd_subtitle(st) == "Checks automatically"
@@ -771,11 +773,14 @@ test "idle update subtitle and polling track Settings toggle and live CLI config
             assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, set_off, 50))
             assert upd_check_cmd_subtitle(st) == "Manual only"
             st.dirty = false
+            assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, set_on, 55))
+            assert st.rt.updater.automatic && st.dirty
+            st.dirty = false
             assert ctl_response_is_ok(ctl_dispatch_live(mut st, mut vs, host, reset_key, 60))
-            assert st.rt.updater.automatic && st.dirty && upd_check_cmd_subtitle(st) == "Checks automatically"
+            assert !st.rt.updater.automatic && st.dirty && upd_check_cmd_subtitle(st) == "Manual only"
 
             app_update_tick(mut st, host, 1010, 70)
-            assert st.rt.updater.status == UpdateStatus.Checking && !st.rt.updater.asked
+            assert st.rt.updater.status == UpdateStatus.Idle && st.rt.updater.next_check_s == 1010
         }
     }
 }
