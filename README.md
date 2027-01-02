@@ -134,7 +134,7 @@ Type the label you would look for in Omarchy's menu. Omablade mirrors the menu w
 theme
 background
 bar
-kernel
+dock
 tailscale
 omarchy update
 ```
