@@ -257,18 +257,18 @@ version_compare() {
   printf '0'
 }
 
-# Automatic Updates is the `U` flag in overrides.tsv; it defaults to true.
+# Automatic Updates is the `U` flag in overrides.tsv; it defaults to false (opt-in).
 auto_updates_enabled() {
   local file tag value rest
   file="$(overrides_path)"
-  [[ -r $file ]] || return 0
+  [[ -r $file ]] || return 1
   while IFS=$'\t' read -r tag value rest || [[ -n ${tag:-} ]]; do
     if [[ $tag == U ]]; then
       [[ $value == 0 ]] && return 1
       [[ $value == 1 ]] && return 0
     fi
   done < "$file"
-  return 0
+  return 1
 }
 
 write_update_status() {

@@ -297,15 +297,15 @@ test "Default Panel and Expand Motion default OFF (expanded + instant) and round
     assert OverrideStore.encode_tsv(explicit_back) == explicit_raw
 
     let c = OverrideStore.new()
-    assert !c.show_dock_icon && c.auto_updates && c.clip_enabled
+    assert !c.show_dock_icon && !c.auto_updates && c.clip_enabled
     let c_def = OverrideStore.encode_tsv(c)
     assert !std.text.contains(c_def, "D\t") && !std.text.contains(c_def, "U\t") && !std.text.contains(c_def, "V\t")
-    c.auto_updates = false
-    assert std.text.contains(OverrideStore.encode_tsv(c), "U\t0\n")
+    c.auto_updates = true
+    assert std.text.contains(OverrideStore.encode_tsv(c), "U\t1\n")
     let u_back = OverrideStore.decode_tsv(OverrideStore.encode_tsv(c))
-    assert !u_back.auto_updates && u_back.auto_updates_set
-    u_back.auto_updates = true
-    assert std.text.contains(OverrideStore.encode_tsv(u_back), "U\t1\n")
+    assert u_back.auto_updates && u_back.auto_updates_set
+    u_back.auto_updates = false
+    assert std.text.contains(OverrideStore.encode_tsv(u_back), "U\t0\n")
     c.clip_enabled = false
     c.clip_enabled_set = true
     let c_off = OverrideStore.encode_tsv(c)

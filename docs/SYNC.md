@@ -89,7 +89,7 @@ settings to follow you, but read the diff before you commit, and know which rows
 | `FS` | Files and folders in Root search (`0` when off; Search Files still shows them) | Yes |
 | `SP` | Index executables on `$PATH` as Script Commands (`1` when on; omitted when off; user scripts in `scripts/` always load) | Yes between Linux machines (Linux only) |
 | `S` | Screen-share privacy | Yes |
-| `U` | Auto-updates | Machine-specific (a shared Mac may want this on) |
+| `U` | Auto-updates (opt-in; off by default) | Machine-specific (a shared Mac may want this on) |
 | `V`, `CS`, `IS`, `LP`, `R`, `M`, `MB`, `E` | Clipboard enabled, clipboard in Root search, ignore secrets (`0` when off), link previews, retention, max items, max storage size (preset index), Return action | Yes |
 | `CE` | Encrypt clipboard history at rest (`1` when on; omitted when off) | Machine-specific (requires a local OS secret store key; enable per machine) |
 | `F`, `L`, `T`, `G` | Panel startup and Labs toggles (compact panel, expand spring, hide row types, inline ghost; legacy `GM` is ignored on read and no longer written) | Yes |
