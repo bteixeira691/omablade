@@ -276,8 +276,58 @@ test "lowercase non-unit ISO currency codes convert while unit collisions stay g
     assert fx_title("2 cup to ml", rates, "USD") == "473.1765 mL"
     assert fx_title("8 bit", rates, "USD") == "1 B"
     assert fx_title("100 bar", rates, "USD") == "none"
-    assert fx_title("100 BAR", rates, "USD") == "$200.00"
-    assert fx_title("100 bar to usd", rates, "USD") == "$200.00"
+    assert fx_title("100 BAR", rates, "USD") == "none"
+    assert fx_title("100 bar to kpa", rates, "USD") == "10000 kPa"
+    assert fx_title("10 usd to bar", rates, "USD") == "5.00 BAR"
     assert fx_title("100 ton", rates, "USD") == "none"
     assert fx_title("100 TON", rates, "USD") == "$300.00"
+    assert fx_title("100 ton to usd", rates, "USD") == "$300.00"
+}
+
+test "scientific notation round-trips in converter and preserves units, currencies, and overflow checks (#2308)" {
+    let tiny = conv_answer("1 B to TB")
+    assert tiny.title == "1e-12 TB" && tiny.copy_text == "1e-12"
+    let back = conv_answer("${tiny.title} to B")
+    assert back.title == "1 B" && back.copy_text == "1" && back.subtitle == "1e-12 TB"
+
+    let cases: [(str, str, str); 13] = [
+        ("1e-12TB to B", "1 B", "1"),
+        ("1.5e-12 TB to B", "1.5 B", "1.5"),
+        ("1e-3 km to m", "1 m", "1"),
+        ("1e3 m to km", "1 km", "1"),
+        ("1e3m to km", "1 km", "1"),
+        ("2.5E+3 m to km", "2.5 km", "2.5"),
+        ("1,5e-3 km to m", "1.5 m", "1.5"),
+        ("-1e-3 km to m", "-1 m", "-1"),
+        ("1e-12 TB + 1e-12 TB to B", "2 B", "2"),
+        ("(1e-12 * 2) TB to B", "2 B", "2"),
+        ("1e-12 TB to B * 3", "3 B", "3"),
+        ("1e2deg to rad", "1.7453 rad", "1.7453"),
+        ("1e-99999999999999999999 km to m", "0 m", "0"),
+    ]
+    for (q, want_title, want_copy) in cases {
+        let ans = conv_answer(q)
+        assert ans.title == want_title && ans.copy_text == want_copy
+    }
+
+    // Units and currencies starting with `e` are not consumed as exponents.
+    let rs = RatesState {}
+    let _ = rates_apply_wire_record(mut rs, "FIAT\t2026-12-11\tEUR=0.8\n", 1_000_000)
+    let _ = rates_apply_wire_record(mut rs, "CRYPTO\tBTC=100000\n", 1_000_000)
+    let rates = rs.table
+    assert conv_answer("1em to px").title == "16 px"
+    assert_same_fx("1eur to usd", "1 eur to usd", rates, "USD")
+    assert_same_fx("1e2 eur to usd", "100 eur to usd", rates, "USD")
+    assert_same_fx("$1e3 to eur", "$1000 to eur", rates, "USD")
+    assert_same_fx("1e-3 btc to usd", "0.001 btc to usd", rates, "USD")
+    assert_same_fx("1e-3 btc", "0.001 btc", rates, "USD")
+
+    // Overflowing, incomplete, and non-conversion literals stay rejected.
+    for bad in [
+        "1e308 km to mm", "1e500 km to m", "1e99999999999999999999 km to m",
+        "1e km to m", "1e+ km to m", "1e- km to m", "1e- 3 km to m",
+        "1eat", "100e", "0x1e2", "#1e2f3a", "1e2f3a",
+    ] {
+        assert conv_rejects(bad)
+    }
 }

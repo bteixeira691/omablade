@@ -412,6 +412,7 @@ priv fn app_dispatch_event(mut st: LauncherState, mut vs: LauncherViewState, hos
                             vs.storage.hit_row(st.storage.page, px, py, st.scroll_y)
                         } else { app_hit_mode_row(st, px, py) }
                         app_set_hover(mut st, mut vs, hr)
+                        app_windows_hover_move(mut st, vs, px, py, hr)
                     }
                 }
             }

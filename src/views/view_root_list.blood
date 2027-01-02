@@ -157,19 +157,21 @@ priv fn root_inline_ghost_suffix(
     sel_all: bool,
     has_preedit: bool,
 ) -> str {
-    let plain_root = (st.mode is ViewMode.Root)
+    let in_root = (st.mode is ViewMode.Root)
         && (st.scope is SearchScope.Root)
-        && (st.input.active_arg is .None)
         && !screenshots_is_active(st)
         && !st.overlay.dev_inspect.open
         && !template_form_open(st)
         && !script_output_open(st)
         && !whats_new_open(st)
     let has_sel = sel_all || ti_has_sel(query, st.input.query_cursor, st.input.query_anchor)
-    if !plain_root || !enabled || has_sel || has_preedit || !cursor_at_end || query.len() == 0 || rows.len() == 0 {
+    if !in_root || !enabled || has_sel || has_preedit || !cursor_at_end || query.len() == 0 {
         return ""
     }
-    if row_is_answer(rows[0]) {
+    if !(st.input.active_arg is .None) {
+        return app_staged_arg_ghost_suffix(st, query)
+    }
+    if rows.len() == 0 || row_is_answer(rows[0]) {
         return ""
     }
     if app_root_tab_target(st) is RootTabTarget.BrowserComplete && st.selected < rows.len() {

@@ -31,6 +31,20 @@ priv const WINDOWS_SAME_APP_PENDING: u64 = 1
 priv const WINDOWS_SEQ_TAG_MAX: u64 = 0x7fff_ffff
 priv const WINDOWS_SEQ_TAG_HALF: u64 = 0x3fff_ffff
 
+/// Squared 8 pt resting-cursor deadzone (8.0 * 8.0) before held-switcher hover engages.
+priv const SWITCHER_HOVER_DEADZONE_SQ: f32 = 64.0
+
+/// Resting-cursor deadzone state for deliberate hover-to-select during a held app-switcher gesture.
+@derive(Copy)
+pub enum SwitcherHover {
+    /// Waiting for the first pointer move of the session to record the resting anchor.
+    Unanchored,
+    /// Anchored at `(x, y)`; hover stays disengaged until travel reaches 8 pt.
+    Anchored { x: f32, y: f32 },
+    /// Pointer traveled at least 8 pt from the anchor; hovering a row updates selection.
+    Armed,
+}
+
 pub struct OpenWindow {
     pub wid: u64 = 0
     pub pid: u64 = 0
@@ -56,6 +70,8 @@ pub struct WindowsState {
     /// True while the user is holding Cmd (macOS) or Alt (Windows) during an opt-in app-switcher
     /// gesture: releasing it focuses the selected window and hides the panel unless pinned open.
     pub cmd_tab_hold: bool = false
+    /// Resting-cursor deadzone for deliberate hover-to-select while `cmd_tab_hold` is active.
+    pub hover: SwitcherHover = SwitcherHover.Unanchored
     /// When non-zero, filters to windows belonging to this process (Cmd+` same-app switcher).
     pub same_app_pid: u64 = 0
     /// Deferred selection step for an ultra-fast Cmd+Tab before the first enumeration lands.
@@ -285,9 +301,41 @@ priv fn windows_initial_step_index(items: Vec<OpenWindow>, filtered: Vec<u64>, d
 /// Reset all held Cmd+Tab / Alt+Tab gesture state, including deferred steps and commits.
 priv fn windows_clear_hold(mut w: WindowsState) {
     w.cmd_tab_hold = false
+    w.hover = SwitcherHover.Unanchored
     w.pending_step = .None
     w.commit_on_ready = false
     w.committed_steps = []
+}
+
+/// Advance the held-switcher hover deadzone for a pointer move to `(px, py)`.
+/// Returns true once hover-to-select is armed.
+@budget(max_heap_allocs: 0)
+priv fn switcher_hover_move(mut hover: SwitcherHover, px: f32, py: f32) -> bool {
+    match hover {
+        SwitcherHover.Unanchored => {
+            hover = SwitcherHover.Anchored { x: px, y: py }
+            false
+        }
+        SwitcherHover.Anchored { x, y } => {
+            let dx = px - x
+            let dy = py - y
+            if dx * dx + dy * dy >= SWITCHER_HOVER_DEADZONE_SQ {
+                hover = SwitcherHover.Armed
+                true
+            } else {
+                false
+            }
+        }
+        SwitcherHover.Armed => true
+    }
+}
+
+/// Disengage held-switcher hover-to-select and re-anchor at the current pointer when inside the
+/// panel. Keeps `Unanchored` untouched so stale pre-hide coordinates cannot seed a new session.
+@budget(max_heap_allocs: 0)
+priv fn switcher_hover_reanchor(mut hover: SwitcherHover, ptr_in: bool, px: f32, py: f32) {
+    if hover is SwitcherHover.Unanchored { return () }
+    hover = if ptr_in { SwitcherHover.Anchored { x: px, y: py } } else { SwitcherHover.Unanchored }
 }
 
 /// Normalize a non-zero host scan sequence into the positive `i32` `HostEvent.b` tag range

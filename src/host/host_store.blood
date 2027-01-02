@@ -268,6 +268,18 @@ priv fn save_calc_history(home: str, h: CalcHistory) -> bool needs { Store } {
     !h.read_failed && host_write_private_data(home, "calc-history.tsv", CalcHistory.encode_tsv(h))
 }
 
+priv fn load_arg_history(home: str) -> ArgHistory needs { std.sys.Fs } {
+    match host_read_data(home, ARG_HISTORY_FILE) {
+        ConfigRead.Missing => ArgHistory.new()
+        ConfigRead.Text { text } => if text.len() > 0 { ArgHistory.decode_tsv(text) } else { ArgHistory.new() }
+        ConfigRead.Failed => ArgHistory { read_failed: true }
+    }
+}
+
+priv fn save_arg_history(home: str, h: ArgHistory) -> bool needs { Store } {
+    !h.read_failed && host_write_private_data(home, ARG_HISTORY_FILE, ArgHistory.encode_tsv(h))
+}
+
 priv fn load_widget_config(home: str) -> WidgetConfig needs { std.sys.Fs } {
     match host_read_config(home, "widgets.tsv") {
         ConfigRead.Missing => WidgetConfig.default_config()

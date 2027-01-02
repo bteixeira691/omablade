@@ -491,7 +491,9 @@ priv fn view_emit_edge_blur(mut vs: LauncherViewState, v: ListViewport, max_scro
 
 /// The same scroll-edge blur over one column, `w` points wide from `x`.
 priv fn view_emit_edge_blur_over(mut vs: LauncherViewState, v: ListViewport, max_scroll: f32, x: f32, w: f32, y: f32, clip: ui.Rect) {
-    if max_scroll <= 0.0 { return () }
+    // Rows already carry vs.fade; keep the clear edge-blur mask at full scroll
+    // strength during page fades so clipped rows cannot bleed through (#2379).
+    if max_scroll <= 0.0 || vs.fade <= 0.0 { return () }
     let rows = v.clip(y, x, w)
     let sy = snap_scroll_y(y)
     let rem = max_scroll - sy
@@ -505,7 +507,7 @@ priv fn view_emit_edge_blur_over(mut vs: LauncherViewState, v: ListViewport, max
             let bot_h = rows.bottom() + SCROLL_FRINGE - bot_y
             encode_frosted_quad(
                 mut vs.buffers, ui.Rect { x: rows.x + 2.0, y: bot_y, w: rows.w - 4.0, h: bot_h }, clip,
-                LAYER_OV_FROST_DOWN, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, vs.fade * strength,
+                LAYER_OV_FROST_DOWN, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, strength,
             )
         }
     } else {
@@ -514,7 +516,7 @@ priv fn view_emit_edge_blur_over(mut vs: LauncherViewState, v: ListViewport, max
             let blur_strength = clamp_unit((h - SCROLL_FRINGE) / (SCROLL_BOTTOM_BAND - SCROLL_FRINGE))
             encode_frosted_quad(
                 mut vs.buffers, ui.Rect { x: rows.x + 2.0, y: rows.bottom() - h, w: rows.w - 4.0, h }, clip,
-                LAYER_OV_FROST_DOWN, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, vs.fade * blur_strength,
+                LAYER_OV_FROST_DOWN, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, blur_strength,
             )
         }
     }
@@ -526,7 +528,7 @@ priv fn view_emit_edge_blur_over(mut vs: LauncherViewState, v: ListViewport, max
         let top_h = if search { v.top + SCROLL_CHROME_FEATHER - top_y } else { SCROLL_FRINGE + SCROLL_CHROME_FEATHER }
         encode_frosted_quad(
             mut vs.buffers, ui.Rect { x: rows.x + 2.0, y: top_y, w: rows.w - 4.0, h: top_h }, clip,
-            LAYER_OV_FROST_UP, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, vs.fade * strength,
+            LAYER_OV_FROST_UP, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, strength,
         )
     }
 }

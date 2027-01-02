@@ -1,6 +1,7 @@
 // Switchblade macOS panel lifecycle, screen placement, headless stepper & transient pasteboard transaction
 // (libs/switchblade_host/mac/desktop_mac.m).
 #include "desktop_internal.h"
+#include "running_app_pid_mac.h"
 #include "panel_placement.h"
 #include "launcher_import.h"
 #include "import_review.h"
@@ -216,8 +217,8 @@ uint64_t switchblade_mac_attach_panel(uint64_t host, uint64_t corner_radius_q4, 
             if (desktop_current() != d) return;
             NSRunningApplication *app = note.userInfo[NSWorkspaceApplicationKey];
             if (!app) return;
-            pid_t apid = app.processIdentifier;
-            if (apid > 0 && apid != getpid()) {
+            pid_t apid = sb_running_app_resolve_pid(app, getpid());
+            if (apid > 0) {
                 pthread_mutex_lock(&d->ax_mu);
                 if (d->ax.pid && d->ax.pid != apid) d->ax.displaced = true;
                 pthread_mutex_unlock(&d->ax_mu);
@@ -457,7 +458,7 @@ uint64_t switchblade_mac_reassert_panel_key(uint64_t host) {
     @autoreleasepool {
         NSWindow *win = desktop_window(d);
         if (!win) return 0uLL;
-        pid_t active = NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+        pid_t active = sb_running_app_resolve_pid(NSWorkspace.sharedWorkspace.frontmostApplication, getpid());
         pthread_mutex_lock(&d->ax_mu);
         bool moved = d->ax.pid && active > 0 && active != getpid() && active != d->ax.pid;
         pthread_mutex_unlock(&d->ax_mu);

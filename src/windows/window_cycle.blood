@@ -340,3 +340,45 @@ priv fn win_half_next_display_slot(displays: Vec<WinDisplay>, cur_idx: u64, cmd:
         _ => (win_display_step_y(displays, cur_idx, true), WinCommand.TopHalf)
     }
 }
+
+/// Target-window capability required by a `WinCommand` on macOS so focused dialogs, sheets, and
+/// drawers never fall through to a window behind them.
+@derive(Eq, Copy)
+pub enum WinTargetKind {
+    /// Pure moves (Center, nudges, edge moves, display moves) and Restore: accepts an independent
+    /// movable dialog while preserving fixed sizes.
+    Move,
+    /// Tiling and resizing: focused dialogs must also expose a writable size.
+    Resize,
+    /// Toggle Fullscreen: focused dialogs must explicitly expose a writable fullscreen attribute.
+    Fullscreen,
+}
+
+/// Classify every `WinCommand` by the macOS target capability it requires (exhaustive over all 50).
+@budget(max_heap_allocs: 0)
+priv fn win_command_target_kind(cmd: WinCommand) -> WinTargetKind {
+    match cmd {
+        WinCommand.Center
+            | WinCommand.MoveUp | WinCommand.MoveDown | WinCommand.MoveLeft | WinCommand.MoveRight
+            | WinCommand.MoveToLeftEdge | WinCommand.MoveToRightEdge
+            | WinCommand.MoveToTopEdge | WinCommand.MoveToBottomEdge
+            | WinCommand.NextDisplay | WinCommand.PreviousDisplay
+            | WinCommand.DisplayAbove | WinCommand.DisplayBelow
+            | WinCommand.Restore => WinTargetKind.Move
+        WinCommand.ToggleFullscreen => WinTargetKind.Fullscreen
+        WinCommand.LeftHalf | WinCommand.RightHalf | WinCommand.TopHalf
+            | WinCommand.BottomHalf | WinCommand.CenterHalf
+            | WinCommand.FirstThird | WinCommand.CenterThird | WinCommand.LastThird
+            | WinCommand.FirstTwoThirds | WinCommand.CenterTwoThirds | WinCommand.LastTwoThirds
+            | WinCommand.FirstFourth | WinCommand.SecondFourth
+            | WinCommand.ThirdFourth | WinCommand.LastFourth
+            | WinCommand.FirstThreeFourths | WinCommand.CenterThreeFourths | WinCommand.LastThreeFourths
+            | WinCommand.TopLeftSixth | WinCommand.TopCenterSixth | WinCommand.TopRightSixth
+            | WinCommand.BottomLeftSixth | WinCommand.BottomCenterSixth | WinCommand.BottomRightSixth
+            | WinCommand.TopLeftQuarter | WinCommand.TopRightQuarter
+            | WinCommand.BottomLeftQuarter | WinCommand.BottomRightQuarter
+            | WinCommand.Maximize | WinCommand.AlmostMaximize
+            | WinCommand.MaximizeWidth | WinCommand.MaximizeHeight
+            | WinCommand.ReasonableSize | WinCommand.MakeLarger | WinCommand.MakeSmaller => WinTargetKind.Resize
+    }
+}

@@ -314,6 +314,13 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         if loaded.read_failed { app_log(mut boot_logs, "switchblade: could not read calc-history.tsv; leaving file untouched") }
         loaded
     }
+    let arg_history = if offscreen {
+        ArgHistory.new()
+    } else {
+        let loaded = load_arg_history(home)
+        if loaded.read_failed { app_log(mut boot_logs, "switchblade: could not read arg-history.tsv; leaving file untouched") }
+        loaded
+    }
     let rates_state = if offscreen {
         RatesState { table: RateTable.demo() }
     } else {
@@ -376,6 +383,7 @@ pub fn app_boot(host: HostHandle, args: Vec<str>, options: CliOptions, reuse_hos
         catalog: CatalogRuntimeState {
             cat,
             usage: if usage_failed { UsageStore { read_failed: true, ..UsageStore.new() } } else if usage_raw.len() == 0 { UsageStore.new() } else { UsageStore.decode_tsv(usage_raw) },
+            arg_history,
             cmds: builtin_commands_for(platform),
             panes: settings_panes_for(platform),
             emojis: emoji_catalog_with_combos(emoji_combos),

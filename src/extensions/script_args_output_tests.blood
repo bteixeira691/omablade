@@ -60,7 +60,7 @@ priv layer ScriptSimStore(): ScriptSimControl {
     }
 }
 
-priv layer Extensions.ScriptSim: Extensions needs { ScriptSimControl } {
+pub layer Extensions.ScriptSim: Extensions needs { ScriptSimControl } {
     fn read_manifest(path: str) -> str { let _ = path; "" }
     fn read_wasm(path: str) -> Vec<u8> { let _ = path; [] }
     fn verify_app_bundle(app_path: str) -> bool { let _ = app_path; false }

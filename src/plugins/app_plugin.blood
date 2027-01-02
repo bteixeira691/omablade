@@ -139,10 +139,10 @@ priv fn app_launch_wasm_plugin(
     arg: str,
     selection_override: Option<str>,
     now_ns: u64,
-) needs { AppServices, std.sys.Clock } {
+) -> bool needs { AppServices, std.sys.Clock } {
     if cmd.pack_id.to_u64() >= st.catalog.exts.packs.len() {
         app_set_toast(mut st, "Plugin pack not found", now_ns)
-        return ()
+        return false
     }
     let pack = ext_pack_at(st.catalog.exts, cmd.pack_id)
     let meta = PluginLaunchMeta {
@@ -160,14 +160,16 @@ priv fn app_launch_wasm_plugin(
     }
     if pack.wasm_path.len() == 0 {
         app_plugin_fail_launch(mut st, mut vs, host, meta, "Plugin has no resolved .wasm module path", now_ns)
-        return ()
+        return false
     }
     let bytes = Extensions.read_wasm(pack.wasm_path)
     if bytes.len() == 0 {
         app_plugin_fail_launch(mut st, mut vs, host, meta, "Could not read plugin module (missing, symlink, or over 16 MiB)", now_ns)
-        return ()
+        return false
     }
+    let is_bg = no_view && plugin_has_open_view(st)
     app_plugin_spawn_bytes(mut st, mut vs, host, meta, bytes.view_of(), now_ns)
+    is_bg || (st.live.plugin.error_msg.len() == 0 && st.live.plugin.last_trap is .None)
 }
 
 priv fn app_plugin_fail_launch(

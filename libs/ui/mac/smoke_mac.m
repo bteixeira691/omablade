@@ -534,6 +534,228 @@ static bool verify_inset_frost_seam(void) {
     return true;
 }
 
+static QuadInst make_scroll_frost(float x, float y, float w, float h, bool up) {
+    QuadInst q = quad(x, y, w, h, 0, 0, 0);
+    q.radii = (blood_f16x4){ 0, 0, 0, 0 };
+    q.fill = (blood_f16x4){ 0, 0, 0, 0 };
+    q.flags = 4u | 16u | (up ? 512u : 256u);
+    q.border = (blood_f16x4){ 0, 0, 0, 1 };
+    return q;
+}
+
+static int max_px_diff(const uint8_t *a, const uint8_t *b, uint32_t pw,
+                       uint32_t x0, uint32_t x1, uint32_t y0, uint32_t y1,
+                       uint32_t *wx, uint32_t *wy, int *wc) {
+    int best = 0;
+    for (uint32_t y = y0; y < y1; y++) {
+        for (uint32_t x = x0; x < x1; x++) {
+            size_t off = ((size_t)y * pw + x) * 4u;
+            for (int c = 0; c < 4; c++) {
+                int d = abs((int)a[off + (size_t)c] - (int)b[off + (size_t)c]);
+                if (d > best) { best = d; *wx = x; *wy = y; *wc = c; }
+            }
+        }
+    }
+    return best;
+}
+
+// Raising QUAD_GLASS Edge Glow (border.z) and Edge Width (border.y) must not smear the
+// bright left-gutter glow across scroll-edge frost bands (top/bottom chrome or inset),
+// and must not cut a dark notch into the panel's real edge glow at the sides or top/bottom.
+static bool verify_frost_edge_glow(void) {
+    const uint32_t W = 320, H = 260;
+    const float sc = 2.0f;
+    const uint32_t pw = W * 2u, ph = H * 2u;
+    const size_t bytes = (size_t)pw * ph * 4u;
+    uint8_t *ref = calloc(bytes, 1u);
+    uint8_t *got = calloc(bytes, 1u);
+    UiMetal *m = ui_metal_create(NULL, W, H, sc, true);
+    if (!ref || !got || !m) {
+        free(ref); free(got);
+        if (m) ui_metal_destroy(m);
+        return false;
+    }
+
+    typedef struct {
+        const char *name;
+        float glow, spread, wash, corner;
+        bool backed, light, subpane, opaque_cover;
+        int center_tol, veil_tol, edge_tol;
+        double mean_tol;
+    } Case;
+    static const Case cases[] = {
+        { "mist_translucent", 0.074f,  8.5f, 0.0f,   0.0f,  false, false, false, false, 2, 1, 2, 0.6 },
+        { "mist_backed",      0.074f,  8.5f, 0.0f,   0.0f,  true,  false, false, false, 2, 1, 2, 0.6 },
+        { "wide_translucent", 0.20f,  28.0f, 0.0f,   0.0f,  false, false, false, false, 3, 1, 2, 0.6 },
+        { "wide_backed_wash", 0.20f,  28.0f, 0.012f, 0.27f, true,  false, false, false, 2, 1, 2, 0.6 },
+        { "light_wide",       0.12f,  28.0f, 0.005f, 0.15f, true,  true,  false, false, 1, 1, 2, 0.75 },
+        { "subpane_fallback", 0.12f,  20.0f, 0.0f,   0.0f,  true,  false, true,  false, 3, 3, 3, 2.5 },
+        { "opaque_cover",     0.20f,  28.0f, 0.0f,   0.0f,  true,  false, false, true,  1, 1, 1, 0.5 },
+        { "zero_glow",        0.0f,    8.5f, 0.0f,   0.0f,  true,  false, false, false, 2, 2, 2, 0.8 },
+    };
+
+    bool ok = true;
+    for (size_t ci = 0; ci < sizeof(cases) / sizeof(cases[0]); ci++) {
+        const Case *tc = &cases[ci];
+        QuadInst qs[8];
+        uint32_t nb = 0;
+        if (tc->backed) {
+            float bv = tc->light ? 0.72f : 0.013f;
+            QuadInst back = quad(0, 0, (float)W, (float)H, bv, bv, tc->light ? 0.75f : bv);
+            back.flags = 2u;
+            back.radii = (blood_f16x4){ 22, 22, 22, 22 };
+            qs[nb++] = back;
+        }
+        QuadInst panel = quad(0, 0, (float)W, (float)H, 0, 0, 0);
+        panel.kind = 2u;
+        panel.flags = 1u | 2u;
+        panel.radii = (blood_f16x4){ 22, 22, 22, 22 };
+        panel.fill = tc->light
+            ? (blood_f16x4){ 0.45f, 0.45f, 0.47f, 0.55f }
+            : (blood_f16x4){ 0.0016f, 0.0016f, 0.0016f, 0.36f };
+        panel.border = (blood_f16x4){ 1.0f, (_Float16)tc->spread, (_Float16)tc->glow, 0.0f };
+        panel.second_ink = tc->corner > 0.0f
+            ? (blood_f16x4){ 0.06f, 0.05f, 0.04f, 0.06f }
+            : (blood_f16x4){ 0.06f, 0.06f, 0.06f, 0.06f };
+        panel.shadow = (blood_f16x4){ (_Float16)(tc->corner > 0.0f ? 0.6f : 0.0f),
+                                      (_Float16)tc->corner, (_Float16)tc->wash, 0.0f };
+        qs[nb++] = panel;
+        if (tc->subpane) {
+            QuadInst tint = quad(0, 0, (float)W, (float)H, 0, 0, 0);
+            tint.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            tint.fill = (blood_f16x4){ 0.002f, 0.004f, 0.006f, 0.06f };
+            qs[nb++] = tint;
+        }
+        if (tc->opaque_cover) {
+            QuadInst cov = quad(0, 0, (float)W, (float)H, 0.04f, 0.04f, 0.05f);
+            cov.radii = (blood_f16x4){ 0, 0, 0, 0 };
+            qs[nb++] = cov;
+        }
+
+        if (ui_metal_render(m, qs, nb, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+            ui_metal_read_pixels(m, ref, bytes) != bytes) {
+            ok = false; break;
+        }
+        // Sanity check: when glow is active and uncovered, the 7 pt gutter is visibly brighter than center.
+        if (tc->glow > 0.0f && !tc->opaque_cover) {
+            int g_edge = ref[((size_t)(135u * 2u) * pw + 14u) * 4u + 2u];
+            int g_mid  = ref[((size_t)(135u * 2u) * pw + W) * 4u + 2u];
+            if (g_edge <= g_mid + (tc->light ? 1 : 4)) {
+                fprintf(stderr, "frost_edge_glow[%s]: expected edge > mid (%d vs %d)\n", tc->name, g_edge, g_mid);
+                ok = false; break;
+            }
+        }
+
+        uint32_t nf = nb;
+        qs[nf++] = make_scroll_frost(2, 2, (float)W - 4, 68, true);           // top chrome
+        qs[nf++] = make_scroll_frost(2, 100, (float)W - 4, 22, true);         // top inset
+        qs[nf++] = make_scroll_frost(2, 150, (float)W - 4, 20, false);        // bottom inset
+        qs[nf++] = make_scroll_frost(2, (float)H - 58, (float)W - 4, 38, false); // bottom chrome
+        if (ui_metal_render(m, qs, nf, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+            ui_metal_read_pixels(m, got, bytes) != bytes) {
+            ok = false; break;
+        }
+
+        uint32_t wx = 0, wy = 0;
+        int wc = 0;
+        uint32_t cx0 = (W / 2u - 20u) * 2u, cx1 = (W / 2u + 20u) * 2u;
+        // Center column across the entire height (covers all four bands, outer seams, and top/bottom glow).
+        // Per-pixel tolerance allows scroll_filter smoothing of quad_fs's ign_dither where 0 < veil < 1;
+        // the 80-pixel row-mean check catches even a 1-LSB uniform horizontal band.
+        int cd = max_px_diff(got, ref, pw, cx0, cx1, 4u, ph - 4u, &wx, &wy, &wc);
+        if (cd > tc->center_tol) {
+            size_t off = ((size_t)wy * pw + wx) * 4u;
+            fprintf(stderr, "frost_edge_glow[%s]: center diff=%d (tol=%d) at (%u,%u) ch=%d got=%u ref=%u\n",
+                    tc->name, cd, tc->center_tol, wx, wy, wc, got[off + (size_t)wc], ref[off + (size_t)wc]);
+            ok = false;
+        }
+        double worst_mean = 0.0;
+        uint32_t worst_my = 0;
+        for (uint32_t y = 4u; y < ph - 4u; y++) {
+            for (int c = 0; c < 4; c++) {
+                long sum = 0;
+                for (uint32_t x = cx0; x < cx1; x++) {
+                    size_t off = ((size_t)y * pw + x) * 4u + (size_t)c;
+                    sum += (long)got[off] - (long)ref[off];
+                }
+                double md = fabs((double)sum / (double)(cx1 - cx0));
+                if (md > worst_mean) { worst_mean = md; worst_my = y; }
+            }
+        }
+        if (worst_mean > tc->mean_tol) {
+            fprintf(stderr, "frost_edge_glow[%s]: center row-mean diff=%.2f (tol=%.2f) at py=%u\n",
+                    tc->name, worst_mean, tc->mean_tol, worst_my);
+            ok = false;
+        }
+        // Full-veil rows of all four bands: exact center match and unbroken left/right edge glow.
+        static const uint32_t y_ranges[4][2] = { { 12, 36 }, { 101, 106 }, { 165, 169 }, { 228, 236 } };
+        for (int ri = 0; ri < 4; ri++) {
+            uint32_t y0 = y_ranges[ri][0] * 2u, y1 = y_ranges[ri][1] * 2u;
+            int vd = max_px_diff(got, ref, pw, cx0, cx1, y0, y1, &wx, &wy, &wc);
+            if (vd > tc->veil_tol) {
+                fprintf(stderr, "frost_edge_glow[%s]: veil band %d diff=%d (tol=%d) at (%u,%u)\n",
+                        tc->name, ri, vd, tc->veil_tol, wx, wy);
+                ok = false;
+            }
+            int ld = max_px_diff(got, ref, pw, 8u, 48u, y0, y1, &wx, &wy, &wc);
+            int rd = max_px_diff(got, ref, pw, pw - 48u, pw - 8u, y0, y1, &wx, &wy, &wc);
+            int ed = ld > rd ? ld : rd;
+            if (ed > tc->edge_tol) {
+                fprintf(stderr, "frost_edge_glow[%s]: edge band %d diff=%d (tol=%d) ld=%d rd=%d\n",
+                        tc->name, ri, ed, tc->edge_tol, ld, rd);
+                ok = false;
+            }
+        }
+    }
+
+    // Right-hand split pane (gutter in panel center, right edge inside panel glow) and ink fade check.
+    if (ok) {
+        QuadInst panel = quad(0, 0, (float)W, (float)H, 0, 0, 0);
+        panel.kind = 2u;
+        panel.flags = 1u | 2u;
+        panel.radii = (blood_f16x4){ 22, 22, 22, 22 };
+        panel.fill = (blood_f16x4){ 0.0016f, 0.0016f, 0.0016f, 0.36f };
+        panel.border = (blood_f16x4){ 1.0f, 28.0f, 0.20f, 0.0f };
+        panel.second_ink = (blood_f16x4){ 0.06f, 0.06f, 0.06f, 0.06f };
+        QuadInst split_band = make_scroll_frost(140, (float)H - 58, (float)W - 142, 38, false);
+        QuadInst sq[2] = { panel, split_band };
+        uint32_t wx = 0, wy = 0; int wc = 0;
+        if (ui_metal_render(m, &panel, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+            ui_metal_read_pixels(m, ref, bytes) != bytes ||
+            ui_metal_render(m, sq, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+            ui_metal_read_pixels(m, got, bytes) != bytes) {
+            ok = false;
+        } else {
+            int rd = max_px_diff(got, ref, pw, pw - 48u, pw - 8u, 228u * 2u, 236u * 2u, &wx, &wy, &wc);
+            if (rd > 2) {
+                fprintf(stderr, "frost_edge_glow[split_right]: diff=%d at (%u,%u)\n", rd, wx, wy);
+                ok = false;
+            }
+        }
+        // Bright row ink inside the bottom chrome band still dissolves into the panel glass.
+        QuadInst bar = quad(120, (float)H - 58, 80, 30, 1.0f, 1.0f, 1.0f);
+        bar.radii = (blood_f16x4){ 0, 0, 0, 0 };
+        QuadInst bot = make_scroll_frost(2, (float)H - 58, (float)W - 4, 38, false);
+        QuadInst iq[3] = { panel, bar, bot };
+        if (ok && (ui_metal_render(m, iq, 3, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) == 0 ||
+                   ui_metal_read_pixels(m, got, bytes) != bytes)) {
+            ok = false;
+        } else if (ok) {
+            int fade_d = max_px_diff(got, ref, pw, 140u * 2u, 180u * 2u, 231u * 2u, 233u * 2u, &wx, &wy, &wc);
+            int top_g = got[((size_t)(204u * 2u) * pw + 160u * 2u) * 4u + 1u];
+            if (fade_d > 1 || top_g < 200) {
+                fprintf(stderr, "frost_edge_glow[ink_fade]: fade_d=%d top_g=%d\n", fade_d, top_g);
+                ok = false;
+            }
+        }
+    }
+
+    free(ref);
+    free(got);
+    ui_metal_destroy(m);
+    return ok;
+}
+
 // The same text bytes can be lent at a new address, overwritten in place,
 // truncated to a new width or drawn with a different binding of the same face.
 static bool label_pixels(UiMetal *m, const TextRun *t, const uint8_t *text, uint8_t *pixels, size_t bytes) {
@@ -1603,7 +1825,7 @@ int main(int argc, char **argv) {
 #ifdef UI_METAL_TEST
     if (argc == 2 && strcmp(argv[1], "--metal-startup") == 0) {
         @autoreleasepool {
-            bool shaders = verify_shader_startup() && verify_glyph_blur_specialization() && verify_inset_frost_seam();
+            bool shaders = verify_shader_startup() && verify_glyph_blur_specialization() && verify_inset_frost_seam() && verify_frost_edge_glow();
             bool growth = verify_instance_growth();
             bool atlas = verify_atlas_growth();
             printf("atlas_growth=%s\n", atlas ? "ok" : "FAILED");

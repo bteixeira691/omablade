@@ -22,6 +22,10 @@ priv fn conv_pow10_exp(u: ConvUnit) -> Option<i64> {
             "B" => .Some(0), "KB" => .Some(3), "MB" => .Some(6), "GB" => .Some(9), "TB" => .Some(12),
             _ => .None,
         }
+        ConvKind.DataRate => match u.label {
+            "B/s" => .Some(0), "KB/s" => .Some(3), "MB/s" => .Some(6), "GB/s" => .Some(9), "TB/s" => .Some(12),
+            _ => .None,
+        }
         ConvKind.Length => match u.label {
             "mm" => .Some(-3), "cm" => .Some(-2), "m" => .Some(0), "km" => .Some(3),
             _ => .None,
@@ -39,7 +43,15 @@ priv fn conv_pow10_exp(u: ConvUnit) -> Option<i64> {
             _ => .None,
         }
         ConvKind.Energy => match u.label {
-            "J" => .Some(0), "kJ" => .Some(3),
+            "J" => .Some(0), "kJ" => .Some(3), "MJ" => .Some(6),
+            _ => .None,
+        }
+        ConvKind.Power => match u.label {
+            "W" => .Some(0), "kW" => .Some(3),
+            _ => .None,
+        }
+        ConvKind.Pressure => match u.label {
+            "Pa" => .Some(0), "hPa" | "mbar" => .Some(2), "kPa" => .Some(3), "bar" => .Some(5),
             _ => .None,
         }
         ConvKind.Area => match u.label {
@@ -50,11 +62,24 @@ priv fn conv_pow10_exp(u: ConvUnit) -> Option<i64> {
     }
 }
 
-/// Base-10 exponent for decimal bit units (kept separate from bytes because 1 byte = 8 bits).
+/// Base-10 exponent for secondary decimal ladders (kept separate from the primary base unit:
+/// 1 byte = 8 bits for data sizes and rates, and 1 Wh = 3600 J for watt-hours).
 priv fn conv_bit_pow10_exp(u: ConvUnit) -> Option<i64> {
-    if !(u.kind is ConvKind.Data) || u.shift != 0.0 { return .None }
-    match u.label {
-        "bit" => .Some(0), "kbit" => .Some(3), "Mbit" => .Some(6), "Gbit" => .Some(9), "Tbit" => .Some(12),
+    if u.shift != 0.0 { return .None }
+    match u.kind {
+        ConvKind.Data => match u.label {
+            "bit" => .Some(0), "kbit" => .Some(3), "Mbit" => .Some(6), "Gbit" => .Some(9), "Tbit" => .Some(12),
+            _ => .None,
+        }
+        ConvKind.DataRate => match u.label {
+            "bps" | "bit/s" => .Some(0), "kbps" | "kbit/s" => .Some(3), "Mbps" | "Mbit/s" => .Some(6),
+            "Gbps" | "Gbit/s" => .Some(9), "Tbps" | "Tbit/s" => .Some(12),
+            _ => .None,
+        }
+        ConvKind.Energy => match u.label {
+            "Wh" => .Some(0), "kWh" => .Some(3),
+            _ => .None,
+        }
         _ => .None,
     }
 }
@@ -145,6 +170,26 @@ priv fn conv_format_pow10_digits(negative: bool, mut ds: Vec<u8>, exp_in: i64) -
     .Some(bytes_into_str(out))
 }
 
+/// Parse an optional scientific-notation exponent at `at` for exact decimal arithmetic.
+/// Returns `.Some((0, at))` when absent, `.Some((exp, end))` when `|exp| <= 1000`, or `.None`
+/// when the exponent is out of range so callers fall back to `f64` formatting without overflow.
+@budget(max_heap_allocs: 0)
+priv fn conv_dec_scan_exp(s: str, at: u64) -> Option<(i64, u64)> {
+    let end = calc_scan_exp(s, at)
+    if end == at { return .Some((0, at)) }
+    let i = at + 1
+    let neg = false
+    if s.byte(i) == '-' { neg = true; i = i + 1 }
+    else if s.byte(i) == '+' { i = i + 1 }
+    let acc: i64 = 0
+    while i < end {
+        acc = acc * 10 + (s.byte(i) - '0').to_i64()
+        if acc > 1000 { return .None }
+        i = i + 1
+    }
+    .Some((if neg { 0 - acc } else { acc }, end))
+}
+
 /// Format the leading decimal literal of `lower` scaled by `10^(from_exp - to_exp)` using
 /// `conv_format` precision. Returns `.None` when the units do not share a power-of-10 ladder,
 /// the literal is oversized, or the magnitude is below 0.0001 (scientific notation fallback).
@@ -159,6 +204,7 @@ priv fn conv_exact_pow10(lower: str, from: ConvUnit, to: ConvUnit, style: Number
         i = i + 1
     }
     let span = calc_scan_decimal_in(lower, i, false, true, style) ?? return .None
+    let (sci_exp, _) = conv_dec_scan_exp(lower, span.end) ?? return .None
     let ds: Vec<u8> = []
     let frac_len: i64 = 0
     let in_frac = false
@@ -175,7 +221,7 @@ priv fn conv_exact_pow10(lower: str, from: ConvUnit, to: ConvUnit, style: Number
     }
     if ds.len() == 0 { return .Some("0") }
     if ds.len() > 64 { return .None }
-    conv_format_pow10_digits(negative, mut ds, delta - frac_len)
+    conv_format_pow10_digits(negative, mut ds, delta - frac_len + sci_exp)
 }
 
 priv fn conv_dec_norm(neg: bool, mant_in: u64, exp_in: i64) -> ConvDec {
@@ -288,6 +334,7 @@ priv fn conv_dec_parse_lit(s: str, at: u64, allow_sign: bool, style: NumberStyle
         else if s.byte(i) == '+' { i = i + 1 }
     }
     let span = calc_scan_decimal_in(s, i, false, true, style) ?? return .None
+    let (sci_exp, end) = conv_dec_scan_exp(s, span.end) ?? return .None
     let mant: u64 = 0
     let frac_len: i64 = 0
     let in_frac = false
@@ -304,7 +351,7 @@ priv fn conv_dec_parse_lit(s: str, at: u64, allow_sign: bool, style: NumberStyle
             }
         }
     }
-    .Some((conv_dec_norm(neg, mant, 0 - frac_len), span.end))
+    .Some((conv_dec_norm(neg, mant, sci_exp - frac_len), end))
 }
 
 priv fn conv_dec_parse_unary(s: str, at: u64, depth: u64, style: NumberStyle) -> Option<(ConvDec, u64)> {

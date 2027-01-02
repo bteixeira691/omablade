@@ -465,9 +465,11 @@ priv fn app_launch_script_req_with_query(mut st: LauncherState, mut vs: Launcher
     let is_path_cmd = sc.is_path_cmd
     let cwd = script_expand_cwd(sc.cwd, st_user_home(st))
     let sel = app_script_selection(st)
-    let launch_query = if root_has_staged_script(st) { "" } else { learn_query.clone() }
+    let was_staged = root_has_staged_script(st)
+    let launch_query = if was_staged { "" } else { learn_query.clone() }
+    let hist_arg = script_history_arg(sc, was_staged, st.query, args)
     let first_arg = if args.len() == 1 { args[0].clone() } else { "" }
-    if root_has_staged_script(st) {
+    if was_staged {
         app_clear_staged_root_args(mut st)
         app_set_query_plain(mut st, "")
         app_refresh_results(mut st, mut vs, host)
@@ -483,6 +485,7 @@ priv fn app_launch_script_req_with_query(mut st: LauncherState, mut vs: Launcher
         } else {
             UsageStore.record_launch(mut st.catalog.usage, key, launch_query, now_epoch_s())
             save_usage_store(st.home, st.catalog.usage)
+            app_record_script_arg(mut st, sc, hist_arg)
             st.panel.reset_to_root_on_show = true
             app_hide(mut st, host)
         }
@@ -492,6 +495,7 @@ priv fn app_launch_script_req_with_query(mut st: LauncherState, mut vs: Launcher
         let plan = app_bg_prepare_launch(mut st, host, mode, paste_back)
         let mode_code = plan.mode_code | (if copy_back { SCRIPT_COPY_BACK_BIT } else { 0 })
         let started = host_run_script(host, path, mode_code, ScriptRunContext { arg: first_arg, args: args.clone(), stdin_text: stdin_text.clone(), cwd: cwd.clone(), selection: sel.clone() })
+        if started { app_record_script_arg(mut st, sc, hist_arg) }
         app_bg_exec_finish(mut st, mut vs, host, title, plan, started, now_ns)
     }
 }

@@ -182,6 +182,7 @@ pub struct SearchInputState {
     /// When the last scroll event arrived, 0 before any; drives the auto-hide scrollbar.
     pub scroll_last_ns: u64 = 0
     pub active_arg: Option<StagedRootArg> = Option<StagedRootArg>.None
+    pub arg_recall: ArgRecallState = ArgRecallState {}
     pub context_sel: str = ""
     pub dt_memo: DevToolMemo = DevToolMemo {}
     pub clip_filter: ClipFilter = ClipFilter.All
@@ -196,6 +197,8 @@ pub struct CatalogRuntimeState {
     pub missing_hotkey_apps: Vec<str> = []
     pub cat: CatalogIndex = CatalogIndex.new()
     pub usage: UsageStore = UsageStore.new()
+    /// Per-command argument history for extension and script commands (`arg-history.tsv`).
+    pub arg_history: ArgHistory = ArgHistory.new()
     /// Monotonic deadline (ns) for flushing a deferred `usage.tsv` write, or 0 when clean.
     pub usage_save_due_ns: u64 = 0
     pub cmds: Vec<SystemCmd> = []
