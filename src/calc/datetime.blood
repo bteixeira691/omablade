@@ -527,7 +527,11 @@ priv fn dt_eval_iso_date(q: str, now_s: i64, local_offset_s: i64, fmt: LocaleFor
 @budget(max_heap_allocs: 0)
 priv fn dt_ends_with_time(query: str) -> bool {
     let e = std.text.rskip_bytes(query, query.len(), std.text.is_ascii_space)
-    let end = if e > 0 && query.byte(e - 1) == '?' { e - 1 } else { e }
+    let end = if e > 0 && query.byte(e - 1) == '?' {
+        std.text.rskip_bytes(query, e - 1, std.text.is_ascii_space)
+    } else {
+        e
+    }
     end >= 6 && std.text.is_ascii_space(query.byte(end - 5)) && std.text.eq_ignore_ascii_case(query[(end - 4)..end], "time")
 }
 
@@ -555,18 +559,18 @@ priv fn dt_may_start(query: str) -> bool {
         'a' => if dt_starts_ci(query, i, "apr") || dt_starts_ci(query, i, "aug") { return true },
         'b' => if dt_starts_ci(query, i, "bus") || dt_starts_ci(query, i, "beg") { return true },
         'c' => if dt_starts_ci(query, i, "cu") || dt_starts_ci(query, i, "chri") { return true },
-        'f' => if dt_starts_ci(query, i, "feb") { return true },
+        'f' => if dt_starts_ci(query, i, "feb") || dt_starts_ci(query, i, "fro") { return true },
         'h' => if dt_starts_ci(query, i, "hal") || dt_starts_ci(query, i, "hou") || dt_starts_ci(query, i, "how") { return true },
         'i' => if dt_starts_ci(query, i, "in ") || dt_starts_ci(query, i, "is ") || dt_starts_ci(query, i, "iso") { return true },
         'j' => if dt_starts_ci(query, i, "jan") || dt_starts_ci(query, i, "jun") || dt_starts_ci(query, i, "jul") { return true },
-        'l' => if dt_starts_ci(query, i, "las") || dt_starts_ci(query, i, "lea") { return true },
+        'l' => if dt_starts_ci(query, i, "las") || dt_starts_ci(query, i, "lea") || dt_starts_ci(query, i, "loc") { return true },
         'm' => if dt_starts_ci(query, i, "mar") || dt_starts_ci(query, i, "may") || dt_starts_ci(query, i, "mon") || dt_starts_ci(query, i, "mo ") { return true },
         'o' => if dt_starts_ci(query, i, "oct") { return true },
         'p' => if dt_starts_ci(query, i, "pre") { return true },
         's' => if dt_starts_ci(query, i, "sep") || dt_starts_ci(query, i, "sta") { return true },
         't' => if dt_starts_ci(query, i, "ti") || dt_starts_ci(query, i, "to") || dt_starts_ci(query, i, "ts") || dt_starts_ci(query, i, "th") || dt_starts_ci(query, i, "tm") { return true },
         'v' => if dt_starts_ci(query, i, "val") { return true },
-        'w' => if dt_starts_ci(query, i, "wh") || dt_starts_ci(query, i, "wee") || dt_starts_ci(query, i, "wk") { return true },
+        'w' => if dt_starts_ci(query, i, "wh") || dt_starts_ci(query, i, "wee") || dt_starts_ci(query, i, "wk") || (i + 1 < query.len() && dt_digit(query.byte(i + 1))) { return true },
         'x' => if dt_starts_ci(query, i, "xma") { return true },
         'y' => if dt_starts_ci(query, i, "yes") || dt_starts_ci(query, i, "yea") || dt_starts_ci(query, i, "yr") { return true },
         _ => (),
@@ -638,11 +642,17 @@ priv fn eval_datetime_in(query: str, now_s: i64, local_offset_s: i64, target_off
         }
         if dt_eval_timestamp(q, now_s, target_off, fmt) is .Some(a) { return .Some(a) }
         if dt_eval_convert_zone(q, now_s, local_offset_s, target_off, fmt) is .Some(a) { return .Some(a) }
+        if dt_eval_clock_span(q, fmt) is .Some(a) { return .Some(a) }
+        if dt_eval_iso_week_range(q, fmt) is .Some(a) { return .Some(a) }
         return dt_eval_natural(q, now_s, local_offset_s, fmt)
     }
     if dt_eval_world_clock(q, now_s, local_offset_s, fmt) is .Some(a) { return .Some(a) }
+    if dt_eval_local_world_clock(q, now_s, local_offset_s, fmt) is .Some(a) { return .Some(a) }
+    if dt_eval_time_diff(q, now_s, fmt) is .Some(a) { return .Some(a) }
     if dt_eval_shift(q, now_s, local_offset_s, target_off, fmt) is .Some(a) { return .Some(a) }
     if dt_eval_timestamp(q, now_s, target_off, fmt) is .Some(a) { return .Some(a) }
+    if dt_eval_clock_span(q, fmt) is .Some(a) { return .Some(a) }
+    if dt_eval_iso_week_range(q, fmt) is .Some(a) { return .Some(a) }
     dt_eval_natural(q, now_s, local_offset_s, fmt)
 }
 

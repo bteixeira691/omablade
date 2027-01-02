@@ -318,7 +318,7 @@ priv fn res_collect_inline_answers(
     }
     match eval_calc_in(query, ctx.locale) {
         .Some(ans) => {
-            let title = calc_display_in(ans.formatted, ctx.locale)
+            let title = calc_display_answer_in(ans, ctx.locale)
             pinned_inline.push(row_inline(DisplayRowKind.Calc, title, "Calculator", ans.formatted, answer_from: ans.expr, sf_symbol: "equal"))
         }
         .None => ()

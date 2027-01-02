@@ -522,6 +522,11 @@ priv fn run_mac_in(work: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
     run_mac_suite(cc, mut counts, "open_dialog", objc, ["Foundation", "ApplicationServices"], ["tests/open_dialog.m"])?
     run_mac_suite(cc, mut counts, "open_file_with_mac_test", cc.cflags,
         ["Cocoa", "Carbon", "ApplicationServices", "QuartzCore", "CoreGraphics"], ["tests/open_file_with_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "running_app_pid_mac_test", cc.cflags,
+        ["Cocoa", "ApplicationServices"], ["tests/running_app_pid_mac_test.m"])?
+    run_mac_suite(cc, mut counts, "shell_glass_mac_test", cc.cflags,
+        ["Cocoa", "Metal", "QuartzCore", "CoreText", "ImageIO", "UniformTypeIdentifiers", "Carbon", "CoreVideo", "IOSurface"],
+        ["-DUI_METAL_TEST", "-Ilibs/ui", "libs/ui/mac/metal_mac.m", "libs/ui/mac/a11y_mac.m", "tests/shell_glass_mac_test.m"])?
     run_mac_suite(cc, mut counts, "shell_mac_test", cc.cflags,
         ["Cocoa", "Metal", "QuartzCore", "CoreText", "ImageIO", "UniformTypeIdentifiers", "Carbon", "CoreVideo", "IOSurface"],
         ["-DUI_METAL_TEST", "-Ilibs/ui", "libs/ui/mac/metal_mac.m", "libs/ui/mac/a11y_mac.m", "tests/shell_mac_test.m"])?
@@ -536,6 +541,7 @@ priv fn run_mac_in(work: str) needs { std.sys.Env, std.sys.Process, std.sys.Stdi
         ["Foundation", "Security", "CoreGraphics", "IOKit"], ["tests/update_mac_test.m"])?
     run_mac_suite(cc, mut counts, "window_actions_mac_test", cc.cflags, ["Foundation", "ApplicationServices"], ["tests/window_actions_mac_test.m"])?
     run_mac_suite(cc, mut counts, "window_frame_write_test", cc.cflags, ["ApplicationServices", "CoreGraphics"], ["tests/window_frame_write_test.m"])?
+    run_mac_suite(cc, mut counts, "windows_mac_center_test", cc.cflags, ["ApplicationServices", "CoreGraphics"], ["tests/windows_mac_center_test.m"])?
     println("$MAC_TAG: all ${counts.passed} suites passed")
 }
 

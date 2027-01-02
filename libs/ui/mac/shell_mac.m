@@ -596,10 +596,146 @@ static void set_glass_kvc_safe(NSView *gv, id value, NSString *key, NSString *se
     }
 }
 
-static NSView *make_glass_view(NSRect frame, bool *native) {
+// On macOS 26+, NSGlassEffectView ramps to a lighter, less-blurred recipe when min(w, h) < 160 pt
+// (saturating at 160 pt) with no public opt-out. For floating panels, UiGlassHostView pairs the
+// visible W x H glass view with an off-bounds sibling (min(w, h) >= 160, strictly larger area while
+// compact) inside a public NSGlassEffectContainerView (spacing = 0). The container batches both and
+// adopts the larger-area child's recipe while keeping the visible bar's own W x H shape and corner
+// radius; the wrapper clips to W x H so the sibling never draws or casts a shadow outside the panel.
+static const CGFloat kGlassFullRecipeMinPt = 160.0;
+static const CGFloat kGlassSiblingGapPt = 40.0;
+
+@interface UiGlassHostView : NSView
+@property (nonatomic, strong, readonly) NSView *container;
+@property (nonatomic, strong, readonly) NSView *inner;
+@property (nonatomic, strong, readonly) NSView *primary;
+@property (nonatomic, strong, readonly) NSView *sibling;
+- (instancetype)initWithFrame:(NSRect)frame
+                    container:(NSView *)container
+                        inner:(NSView *)inner
+                      primary:(NSView *)primary
+                      sibling:(NSView *)sibling;
+- (void)syncChildFrames;
+@end
+
+@implementation UiGlassHostView
+- (instancetype)initWithFrame:(NSRect)frame
+                    container:(NSView *)container
+                        inner:(NSView *)inner
+                      primary:(NSView *)primary
+                      sibling:(NSView *)sibling {
+    self = [super initWithFrame:frame];
+    if (!self) return nil;
+    _container = container;
+    _inner = inner;
+    _primary = primary;
+    _sibling = sibling;
+    self.wantsLayer = YES;
+    self.clipsToBounds = YES;
+    self.layer.masksToBounds = YES;
+    self.accessibilityHidden = YES;
+    container.accessibilityHidden = YES;
+    sibling.accessibilityHidden = YES;
+    [inner addSubview:primary];
+    [inner addSubview:sibling];
+    set_glass_kvc_safe(container, @(0.0), @"spacing", @"setSpacing:");
+    set_glass_kvc_safe(container, inner, @"contentView", @"setContentView:");
+    [self addSubview:container];
+    [self syncChildFrames];
+    return self;
+}
+
+- (void)syncChildFrames {
+    CGFloat w = fmax(0.0, self.bounds.size.width);
+    CGFloat h = fmax(0.0, self.bounds.size.height);
+    CGFloat sib_w = fmax(w, kGlassFullRecipeMinPt);
+    if (fmin(w, h) < kGlassFullRecipeMinPt && sib_w * kGlassFullRecipeMinPt <= w * h) {
+        sib_w = ceil((w * h) / kGlassFullRecipeMinPt) + 1.0;
+    }
+    CGFloat offset = kGlassFullRecipeMinPt + kGlassSiblingGapPt;
+    CGFloat cont_w = fmax(w, sib_w);
+    CGFloat cont_h = h + offset;
+    NSRect cont_f = NSMakeRect(0.0, -offset, cont_w, cont_h);
+    NSRect inner_f = NSMakeRect(0.0, 0.0, cont_w, cont_h);
+    NSRect prim_f = NSMakeRect(0.0, offset, w, h);
+    NSRect sib_f = NSMakeRect(0.0, 0.0, sib_w, kGlassFullRecipeMinPt);
+    if (!NSEqualRects(_container.frame, cont_f)) _container.frame = cont_f;
+    if (_inner.translatesAutoresizingMaskIntoConstraints && !NSEqualRects(_inner.frame, inner_f)) {
+        _inner.frame = inner_f;
+    }
+    if (!NSEqualRects(_primary.frame, prim_f)) _primary.frame = prim_f;
+    if (!NSEqualRects(_sibling.frame, sib_f)) _sibling.frame = sib_f;
+    if (self.layer && !self.layer.masksToBounds) self.layer.masksToBounds = YES;
+}
+
+- (void)setFrameSize:(NSSize)newSize {
+    [super setFrameSize:newSize];
+    [self syncChildFrames];
+}
+
+- (void)layout {
+    [self syncChildFrames];
+    [super layout];
+}
+
+- (void)setAppearance:(NSAppearance *)appearance {
+    [super setAppearance:appearance];
+    _container.appearance = appearance;
+    _primary.appearance = appearance;
+    _sibling.appearance = appearance;
+}
+
+- (NSView *)hitTest:(NSPoint)point {
+    (void)point;
+    return nil;
+}
+
+- (BOOL)isAccessibilityElement { return NO; }
+@end
+
+static void configure_native_glass_view(NSView *gv, Class glass_cls, NSInteger style, CGFloat radius, NSColor *tint) {
+    if (!gv || !glass_cls || ![gv isKindOfClass:glass_cls]) return;
+    set_glass_kvc_safe(gv, @(style), @"style", @"setStyle:");
+    set_glass_kvc_safe(gv, @(radius), @"cornerRadius", @"setCornerRadius:");
+    set_glass_kvc_safe(gv, tint, @"tintColor", @"setTintColor:");
+}
+
+static NSView *make_glass_view(NSRect frame, bool keep_full_recipe, bool *native) {
     if (@available(macOS 26.0, *)) {
         Class cls = NSClassFromString(@"NSGlassEffectView");
         if (cls && [cls isSubclassOfClass:[NSView class]]) {
+            if (keep_full_recipe) {
+                Class ccls = NSClassFromString(@"NSGlassEffectContainerView");
+                if (ccls && [ccls isSubclassOfClass:[NSView class]] &&
+                    [ccls instancesRespondToSelector:NSSelectorFromString(@"setContentView:")] &&
+                    [ccls instancesRespondToSelector:NSSelectorFromString(@"setSpacing:")]) {
+                    @try {
+                        CGFloat w = fmax(0.0, frame.size.width);
+                        CGFloat h = fmax(0.0, frame.size.height);
+                        CGFloat offset = kGlassFullRecipeMinPt + kGlassSiblingGapPt;
+                        CGFloat sib_w = fmax(w, kGlassFullRecipeMinPt);
+                        NSRect cont_r = NSMakeRect(0.0, -offset, fmax(w, sib_w), h + offset);
+                        NSRect inner_r = NSMakeRect(0.0, 0.0, cont_r.size.width, cont_r.size.height);
+                        NSView *cv = (NSView *)[[ccls alloc] initWithFrame:cont_r];
+                        NSView *inner = [[NSView alloc] initWithFrame:inner_r];
+                        NSView *prim = (NSView *)[[cls alloc] initWithFrame:NSMakeRect(0.0, offset, w, h)];
+                        NSView *sib = (NSView *)[[cls alloc] initWithFrame:NSMakeRect(0.0, 0.0, sib_w, kGlassFullRecipeMinPt)];
+                        if (cv && inner && prim && sib) {
+                            UiGlassHostView *host = [[UiGlassHostView alloc] initWithFrame:frame
+                                                                                 container:cv
+                                                                                     inner:inner
+                                                                                   primary:prim
+                                                                                   sibling:sib];
+                            if (host) {
+                                *native = true;
+                                return host;
+                            }
+                        }
+                    } @catch (NSException *ex) {
+                        (void)ex;
+                    }
+                }
+            }
             @try {
                 NSView *gv = (NSView *)[[cls alloc] initWithFrame:frame];
                 if (gv) {
@@ -673,7 +809,7 @@ static void apply_glass_to_root(MacShell *s, NSView *root) {
     }
     if (!s->glass_view && want_glass) {
         bool native = false;
-        NSView *gv = make_glass_view(full, &native);
+        NSView *gv = make_glass_view(full, s->is_panel && !s->is_overlay, &native);
         gv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [root addSubview:gv positioned:NSWindowBelow relativeTo:(s->tint_view ? s->tint_view : s->metal_view)];
         s->glass_view = gv;
@@ -734,10 +870,14 @@ static void apply_glass_to_root(MacShell *s, NSView *root) {
             // NSGlassEffectView's own properties, set via guarded KVC so no SDK has to declare them
             // and a renamed property never throws an uncaught NSUnknownKeyException.
             Class glass_cls = NSClassFromString(@"NSGlassEffectView");
-            if (glass_cls && [gv isKindOfClass:glass_cls]) {
-                set_glass_kvc_safe(gv, @(k->style == GlassStyle_Clear ? 1 : 0), @"style", @"setStyle:");
-                set_glass_kvc_safe(gv, @(radius), @"cornerRadius", @"setCornerRadius:");
-                set_glass_kvc_safe(gv, tint, @"tintColor", @"setTintColor:");
+            NSInteger style = k->style == GlassStyle_Clear ? 1 : 0;
+            if ([gv isKindOfClass:[UiGlassHostView class]]) {
+                UiGlassHostView *host = (UiGlassHostView *)gv;
+                configure_native_glass_view(host.primary, glass_cls, style, radius, tint);
+                configure_native_glass_view(host.sibling, glass_cls, style, radius, tint);
+                [host syncChildFrames];
+            } else {
+                configure_native_glass_view(gv, glass_cls, style, radius, tint);
             }
         } else {
             gv.wantsLayer = YES;

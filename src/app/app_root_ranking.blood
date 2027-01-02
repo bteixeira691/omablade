@@ -1,0 +1,22 @@
+/// Root ranking-reset action extracted to keep `app_root_actions.blood` small.
+namespace switchblade
+
+/// Clear one item's learned ranking and argument history, refresh results, and toast the outcome.
+priv fn app_reset_item_ranking(
+    mut st: LauncherState,
+    mut vs: LauncherViewState,
+    host: HostHandle,
+    ruri: str,
+    rtitle: str,
+    now_ns: u64,
+) needs { AppServices, std.sys.Clock } {
+    let cleared_usage = ruri.len() > 0 && UsageStore.reset_item(mut st.catalog.usage, ruri)
+    let cleared_args = ruri.len() > 0 && app_clear_item_arg_history(mut st, ruri)
+    if cleared_usage { save_usage_store(st.home, st.catalog.usage) }
+    if cleared_usage || cleared_args {
+        app_refresh_results(mut st, mut vs, host)
+        app_set_toast(mut st, "Reset ranking for $rtitle", now_ns)
+    } else {
+        app_set_toast(mut st, "No learned ranking for $rtitle", now_ns)
+    }
+}

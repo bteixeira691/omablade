@@ -139,10 +139,10 @@ priv fn conv_parse_money_number(lower: str, at: u64, shorthand_only: bool, style
         i = i + 1
     }
     let span = calc_scan_decimal_in(lower, i, true, true, style) ?? return .None
-    let (exp10, end) = conv_scan_money_mag(lower, span.end)
+    let exp_end = calc_scan_exp(lower, span.end)
+    let (exp10, end): (u64, u64) = if exp_end > span.end { (0, exp_end) } else { conv_scan_money_mag(lower, span.end) }
     if shorthand_only && !span.has_under && exp10 == 0 { return .None }
-    let mag = calc_parse_span(lower, i, span, exp10) ?? return .None
-    if !is_finite_f64(mag) { return .None }
+    let mag = calc_parse_span(lower, i, span, exp_end, exp10) ?? return .None
     let value = if negative { -mag } else { mag }
     .Some(ConvNumber { value, end })
 }

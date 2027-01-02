@@ -3887,6 +3887,154 @@ uint64_t ui_metal_render(
     );
 }
 
+static bool rect_encloses(const blood_f32x4 r, float x0, float y0, float x1, float y1) {
+    const float eps = 1e-3f;
+    return r[2] > 0.0f && r[3] > 0.0f &&
+           r[0] <= x0 + eps && r[1] <= y0 + eps &&
+           r[0] + r[2] >= x1 - eps && r[1] + r[3] >= y1 - eps;
+}
+
+static bool quad_encloses_unclipped(const QuadInst *q, float x0, float y0, float x1, float y1) {
+    if ((q->flags & 32u) != 0u) return false;
+    if (!rect_encloses(q->rect, x0, y0, x1, y1)) return false;
+    const blood_f32x4 c = q->clip;
+    if (c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f || c[3] != 0.0f) {
+        if (!rect_encloses(c, x0, y0, x1, y1)) return false;
+    }
+    return true;
+}
+
+static float quad_max_radius(const QuadInst *q) {
+    return fmaxf(fmaxf((float)q->radii[0], (float)q->radii[1]),
+                 fmaxf((float)q->radii[2], (float)q->radii[3]));
+}
+
+static bool quad_hits_strip(const QuadInst *q, float x0, float y0, float x1, float y1) {
+    if (q->kind == 0u && (float)q->fill[3] <= 0.0005f &&
+        ((float)q->border[0] <= 0.01f || (float)q->second_ink[3] <= 0.001f) &&
+        ((float)q->shadow[0] <= 0.01f || (float)q->shadow[3] <= 0.001f)) {
+        return false;
+    }
+    if ((q->flags & 32u) == 0u) {
+        const blood_f32x4 c = q->clip;
+        if (c[0] != 0.0f || c[1] != 0.0f || c[2] != 0.0f || c[3] != 0.0f) {
+            if (!(c[2] > 0.0f) || !(c[3] > 0.0f) ||
+                c[0] + c[2] < x0 || c[0] > x1 || c[1] + c[3] < y0 || c[1] > y1) {
+                return false;
+            }
+        }
+    }
+    float pad = 0.0f;
+    if (q->kind == 0u && (float)q->shadow[0] > 0.01f && (float)q->shadow[3] > 0.001f) {
+        pad = (float)q->shadow[0] * 2.4f + fabsf((float)q->shadow[1]) + 2.0f;
+    }
+    return q->rect[0] + q->rect[2] + pad >= x0 && q->rect[0] - pad <= x1 &&
+           q->rect[1] + q->rect[3] + pad >= y0 && q->rect[1] - pad <= y1;
+}
+
+// Locate the enclosing base-layer QUAD_GLASS with active edge glow for a scroll-edge frost band.
+// Sets *out_under to the exact premultiplied backing color under it when the band's left gutter
+// contains only that glass quad (and plain full-coverage backing rects), or w = -1 so fs_frosted
+// un-composites the glow from the sampled gutter texel instead.
+static void frost_panel_glass(
+    const QuadInst *qdst, uint32_t base_q_end,
+    const ImageInst *idst, uint32_t base_i_count,
+    const TriInst *tdst, uint32_t base_t_count,
+    const FrostUniforms *band,
+    QuadInst *out_q, blood_f32x4 *out_under
+) {
+    memset(out_q, 0, sizeof(*out_q));
+    *out_under = (blood_f32x4){ 0.0f, 0.0f, 0.0f, -1.0f };
+    if (!qdst || base_q_end == 0u) return;
+
+    float bx0 = fmaxf(band->rect[0], 0.0f);
+    float by0 = fmaxf(band->rect[1], 0.0f);
+    float bx1 = fminf(band->rect[0] + band->rect[2], band->viewport_pt[0]);
+    float by1 = fminf(band->rect[1] + band->rect[3], band->viewport_pt[1]);
+    if (!(bx1 > bx0) || !(by1 > by0)) return;
+
+    int32_t gi = -1;
+    for (uint32_t i = 0; i < base_q_end; i++) {
+        const QuadInst *q = &qdst[i];
+        if (q->kind == 2u && quad_encloses_unclipped(q, bx0, by0, bx1, by1)) {
+            if ((float)q->border[2] > 0.0005f || (float)q->fill[3] >= 0.995f) {
+                gi = (int32_t)i;
+            }
+        } else if (q->kind == 0u && (float)q->fill[3] >= 0.995f &&
+                   quad_max_radius(q) <= 0.01f &&
+                   quad_encloses_unclipped(q, bx0, by0, bx1, by1)) {
+            gi = -1;
+        }
+    }
+    if (gi < 0 || !((float)qdst[gi].border[2] > 0.0005f)) return;
+
+    const QuadInst *gq = &qdst[gi];
+    *out_q = *gq;
+
+    float gx = band->rect[0] + fminf(5.0f, band->rect[2] * 0.5f);
+    float gx0 = gx - 0.5f, gx1 = gx + 0.5f;
+    float g_rad = quad_max_radius(gq);
+    blood_f32x4 under = { 0.0f, 0.0f, 0.0f, 0.0f };
+    bool exact = true;
+    for (uint32_t i = 0; i < (uint32_t)gi; i++) {
+        const QuadInst *q = &qdst[i];
+        if (!quad_hits_strip(q, gx0, by0, gx1, by1)) continue;
+        bool no_border = (float)q->border[0] <= 0.01f || (float)q->second_ink[3] <= 0.001f;
+        float qr = quad_max_radius(q);
+        bool covers = (qr <= 0.01f && quad_encloses_unclipped(q, bx0, by0, bx1, by1)) ||
+                      (qr <= g_rad + 0.5f && quad_encloses_unclipped(q, gq->rect[0], gq->rect[1],
+                                                                     gq->rect[0] + gq->rect[2],
+                                                                     gq->rect[1] + gq->rect[3]));
+        if (q->kind == 0u && no_border && covers) {
+            float fr = (float)q->fill[0], fg = (float)q->fill[1];
+            float fb = (float)q->fill[2], fa = fminf(fmaxf((float)q->fill[3], 0.0f), 1.0f);
+            float inv = 1.0f - fa;
+            under = (blood_f32x4){ fr + under[0] * inv, fg + under[1] * inv,
+                                   fb + under[2] * inv, fa + under[3] * inv };
+        } else {
+            exact = false;
+            break;
+        }
+    }
+    float glow_scale = 1.0f;
+    for (uint32_t i = (uint32_t)gi + 1u; i < base_q_end; i++) {
+        const QuadInst *q = &qdst[i];
+        if (!quad_hits_strip(q, gx0, by0, gx1, by1)) continue;
+        exact = false;
+        if (q->kind == 0u && quad_max_radius(q) <= 0.01f &&
+            quad_encloses_unclipped(q, bx0, by0, bx1, by1)) {
+            float fa = fminf(fmaxf((float)q->fill[3], 0.0f), 1.0f);
+            glow_scale *= (1.0f - fa);
+        }
+    }
+    if (!exact && glow_scale < 1.0f) {
+        out_q->border[2] = (_Float16)((float)out_q->border[2] * glow_scale);
+    }
+    if (exact && idst) {
+        for (uint32_t i = 0; i < base_i_count; i++) {
+            const blood_f32x4 r = idst[i].rect;
+            if (r[0] + r[2] >= gx0 && r[0] <= gx1 && r[1] + r[3] >= by0 && r[1] <= by1) {
+                exact = false;
+                break;
+            }
+        }
+    }
+    if (exact && tdst) {
+        for (uint32_t i = 0; i < base_t_count; i++) {
+            const TriInst *t = &tdst[i];
+            float tx0 = fminf(t->a[0], fminf(t->b[0], t->c[0]));
+            float tx1 = fmaxf(t->a[0], fmaxf(t->b[0], t->c[0]));
+            float ty0 = fminf(t->a[1], fminf(t->b[1], t->c[1]));
+            float ty1 = fmaxf(t->a[1], fmaxf(t->b[1], t->c[1]));
+            if (tx1 >= gx0 && tx0 <= gx1 && ty1 >= by0 && ty0 <= by1) {
+                exact = false;
+                break;
+            }
+        }
+    }
+    if (exact) *out_under = under;
+}
+
 static bool encode_frame_passes(
     UiMetal *m,
     id<MTLCommandBuffer> cb,
@@ -4005,13 +4153,24 @@ static bool encode_frame_passes(
         if (!enc) return false;
         bind_glyph_proj_px(enc, target_tex, &u);
         if (blurred || painted) {
+            const TriInst *tdst = m->slots[ri].tris.items;
             [enc setRenderPipelineState:psos.state[PIPE_FROST]];
             for (uint32_t i = 0; i < f->frost_n; i++) {
                 const bool scroll = (f->frost[i].squircle & 6u) != 0;
                 if (scroll ? !painted : !blurred) continue;
+                QuadInst glow_q;
+                blood_f32x4 glow_under = { 0.0f, 0.0f, 0.0f, -1.0f };
+                if (scroll) {
+                    frost_panel_glass(qdst, f->base_q_end, idst, f->base_i_count,
+                                      tdst, f->base_t_count, &f->frost[i], &glow_q, &glow_under);
+                } else {
+                    memset(&glow_q, 0, sizeof(glow_q));
+                }
                 [enc setFragmentTexture:(scroll ? m->scroll_tex : m->blur_tex_b) atIndex:0];
                 [enc setVertexBytes:&f->frost[i] length:sizeof(f->frost[i]) atIndex:0];
                 [enc setFragmentBytes:&f->frost[i] length:sizeof(f->frost[i]) atIndex:0];
+                [enc setFragmentBytes:&glow_q length:sizeof(glow_q) atIndex:1];
+                [enc setFragmentBytes:&glow_under length:sizeof(glow_under) atIndex:2];
                 [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6];
             }
         }
