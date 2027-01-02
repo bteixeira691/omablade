@@ -439,8 +439,8 @@ make_fake_repo() {
   cp "$ROOT/scripts/build-linux.sh" "$dest/scripts/build-linux.sh"
   cp "$ROOT/scripts/toolchain.sh" "$dest/scripts/toolchain.sh"
   cp "$ROOT/VERSION" "$dest/VERSION"
-  cp "$ROOT/packaging/omarchy/extensions/omarchy/fallback.toml" \
-    "$dest/packaging/omarchy/extensions/omarchy/fallback.toml"
+  cp "$ROOT/packaging/omarchy/extensions/omarchy/fallback.toml.in" \
+    "$dest/packaging/omarchy/extensions/omarchy/fallback.toml.in"
   local f
   for f in sync.js watch.js watch.sh run-action; do
     cp "$ROOT/packaging/omarchy/extensions/omarchy/$f" \
@@ -1389,8 +1389,8 @@ test_node_missing_fallback() {
   state="$h/.local/state/omablade"
   receipt="$state/extensions.state"
   status="$state/menu-sync.status"
-  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml")"
-  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml" | tr -d '[:space:]')"
+  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml.in")"
+  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml.in" | tr -d '[:space:]')"
 
   TEST_PATH="$NO_NODE_PATH"
   ctl_ok "$h" install --no-plugin
@@ -1401,7 +1401,7 @@ test_node_missing_fallback() {
     "fallback install warning"
   [[ -f $ext/switchblade.toml ]] || fail "fallback manifest not installed"
   assert_eq "$fallback_sha" "$(sha256 "$ext/switchblade.toml")" \
-    "fallback manifest content differs from fallback.toml"
+    "fallback manifest content differs from fallback.toml.in"
   assert_eq 600 "$(mode_of "$ext/switchblade.toml")" "fallback manifest mode"
   assert_eq "$fallback_sha" "$(receipt_field "$receipt" switchblade.toml)" \
     "receipt did not record fallback manifest hash"
@@ -2219,8 +2219,8 @@ SH
   write_stateful_stub_binary "$CASE_REPO/.build/switchblade" "$CASE_DIR/nonode-runtime"
   ext="$h/.config/switchblade/extensions/omarchy"
   state="$h/.local/state/omablade"
-  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml")"
-  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml" | tr -d '[:space:]')"
+  fallback_sha="$(sha256 "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml.in")"
+  fallback_bytes="$(wc -c < "$CASE_REPO/packaging/omarchy/extensions/omarchy/fallback.toml.in" | tr -d '[:space:]')"
   TEST_PATH="$NO_NODE_PATH"
   ctl_ok "$h" --bootstrap
   TEST_PATH=$saved_path
