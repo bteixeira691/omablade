@@ -1,7 +1,7 @@
 # Omablade
 
 <p align="center">
-  <img src="preview.png" width="128" alt="Omablade icon">
+  <img src="icon.png" width="128" alt="Omablade icon">
 </p>
 
 <p align="center">
@@ -74,7 +74,7 @@ Bootstrap is idempotent and ownership-checked: it never overwrites unmanaged or 
 
 - Prebuilt releases are `omablade-<version>-linux-x64.tar.gz` plus `.sha256`, downloaded from `https://github.com/bteixeira691/omablade/releases/download/omablade-v<version>/` (`OMABLADE_RELEASE_BASE` overrides the base URL). Installs verify the SHA-256 and GitHub build attestation (`gh attestation verify`, signer workflow `bteixeira691/omablade/.github/workflows/omablade-release.yml`).
 - `omablade-ctl install` selection order is: `--build` forces a source build; otherwise an executable local `.build/switchblade` is used; otherwise the verified prebuilt release; otherwise a source build with the pinned toolchain. A missing wgpu-native SDK is downloaded into `~/.local/wgpu-native` and verified by SHA-256.
-- When Node.js is unavailable, the bundled `fallback.toml` manifest is installed as `switchblade.toml`. Install Node later (`omarchy pkg add nodejs`) and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the live menu pack. `sync.js` only writes a manifest it owns and whose recorded SHA-256 still matches.
+- When Node.js is unavailable, the bundled fallback menu manifest is installed as `switchblade.toml`. Install Node.js later and run `node ~/.config/switchblade/extensions/omarchy/sync.js` to refresh the live menu pack. `sync.js` only writes a manifest it owns and whose recorded SHA-256 still matches.
 - Extension files (`sync.js`, `watch.js`, `watch.sh`, `run-action`, `switchblade.toml`) are recorded with SHA-256 hashes in `~/.local/state/omablade/extensions.state`; modified or unmanaged copies are preserved.
 - Manual Hyprland setup is available with `omablade-ctl setup hyprland`; pass `--omarchy-keybindings` to replace Omarchy's standard submenu shortcuts with Omablade actions. The command lists its plan and does not overwrite unrelated bindings.
 
@@ -82,8 +82,9 @@ Bootstrap is idempotent and ownership-checked: it never overwrites unmanaged or 
 
 ### Development checkout
 
+Clone `https://github.com/bteixeira691/omablade.git` with your Git client as `~/omablade`, then run:
+
 ```sh
-git clone https://github.com/bteixeira691/omablade.git ~/omablade
 cd ~/omablade
 ./bin/omablade-ctl install --build
 ```
@@ -508,7 +509,7 @@ omablade ctl logs --limit 50
 
 - **Omablade does not open:** confirm the plugin is enabled with `omarchy plugin list` and that `Alt+Space` is bound (`omablade-ctl setup hyprland` shows the plan without overwriting unrelated bindings).
 - **An Omarchy action does nothing or fails:** run `omablade-ctl doctor`, then `omablade ctl logs --limit 50`. If the manifest is stale, refresh it with `node ~/.config/switchblade/extensions/omarchy/sync.js` (Node.js required) or let the watcher run.
-- **A terminal action opens but prompts are interrupted:** make sure you are on Omablade 0.1.7 or newer; menu actions launch detached so sudo and gum prompts stay in focus. Close any terminal window opened by an older version and launch a new one.
+- **A terminal action opens but prompts are interrupted:** make sure you are on Omablade 0.1.7 or newer; menu actions launch detached so administrator password and confirmation prompts stay in focus. Close any terminal window opened by an older version and launch a new one.
 - **Bootstrap previously failed:** inspect `~/.local/state/omablade/bootstrap.status` and rerun `omablade-ctl --bootstrap`; bootstrap retries automatically after an hour or a plugin version change.
 - **Settings or extensions misbehave:** `omablade-ctl doctor` reports ownership/hash conflicts and never overwrites modified or unmanaged extension files.
 

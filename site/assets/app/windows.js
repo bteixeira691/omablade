@@ -148,7 +148,7 @@ function terminal({ close, launch, flood }) {
       case 'vi':
       case 'nvim': stuck = true; return '~\n~\n-- NORMAL --  (type :q to quit)'
       case 'nano': return 'Bold choice. Try Notes instead.'
-      case 'sudo': return 'You already have all the power this page can give.'
+      case 'root': return 'You already have all the power this page can give.'
       case 'rm': return 'rm: nothing here is yours to delete'
       case 'cd': return said ? `cd: ${said}: you’re fine where you are` : ''
       case 'switchblade': return /^(--version|-v)$/.test(said) ? 'switchblade 0.1.0 (web)' : 'It’s the window behind this one. Try switchblade --version.'

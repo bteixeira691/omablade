@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.bteixeira691.omablade",
   "name": "Omablade",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "author": "bteixeira691",
   "license": "MIT",
   "description": "Omarchy-first search launcher for Omarchy 4: apps, files, clipboard history, snippets, quicklinks, emoji, windows, calculations and browser search, plus every Omarchy menu action (themes, backgrounds, fonts, bar, power, snapshots, screen capture) with live guards and checkmarks. Follows your active Omarchy theme live. Adds a bar button, panel and service that self-install the verified launcher, menu pack, Hyprland shortcuts and Omarchy menu entry on first load; Super+Space stays Omarchy's menu.",
@@ -23,6 +23,34 @@
     "description": "Open Omablade from the bar. Follows the active Omarchy theme; on first load the service self-installs the launcher and menu pack.",
     "category": "Productivity",
     "allowMultiple": false,
-    "defaultSection": "right"
+    "defaultSection": "right",
+    "defaults": {
+      "showLabel": false,
+      "label": "Omablade",
+      "tooltip": "Open Omablade"
+    },
+    "schema": [
+      {
+        "key": "showLabel",
+        "type": "bool",
+        "label": "Show label",
+        "description": "Show the Omablade name beside the bar mark.",
+        "default": false
+      },
+      {
+        "key": "label",
+        "type": "string",
+        "label": "Label",
+        "description": "Text shown beside the bar mark when Show label is on.",
+        "default": "Omablade"
+      },
+      {
+        "key": "tooltip",
+        "type": "string",
+        "label": "Tooltip",
+        "description": "Tooltip shown when hovering the bar mark.",
+        "default": "Open Omablade"
+      }
+    ]
   }
 }
