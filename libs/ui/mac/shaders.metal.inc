@@ -284,6 +284,45 @@ vertex QuadVOut quad_vs(
     return out;
 }
 
+// The highlight takes the rim's hue at full brightness: white when the rim is neutral.
+static inline float3 glass_hi_tint(half4 second_ink) {
+    if (float(second_ink.w) > 0.0005f) {
+        float3 unpre = clamp(float3(second_ink.rgb) / max(float(second_ink.w), 0.0005f), float3(0.0f), float3(1.0f));
+        float mx = max(max(unpre.r, unpre.g), max(unpre.b, 0.001f));
+        return unpre / mx;
+    }
+    return float3(1.0f);
+}
+
+// A C-infinity smooth two-sided outward normal inside the rounded rect (max_rad prevents midline
+// steps on asymmetric radii), plus directional weights (top_light, bot_bounce, diag_tl, diag_br).
+static inline float2 glass_normal(float2 p, float2 half_sz, float max_rad, thread float4 &dir) {
+    float2 k = min(float2(max(max_rad * 1.25f, 12.0f)), max(half_sz * 0.85f, float2(2.0f)));
+    float2 d_pos = max(half_sz - p, float2(0.0f));
+    float2 d_neg = max(half_sz + p, float2(0.0f));
+    float2 raw_n = exp(-d_pos / k) - exp(-d_neg / k);
+    float2 n = raw_n / sqrt(dot(raw_n, raw_n) + 0.015f);
+    dir = float4(
+        clamp(-n.y, 0.0f, 1.0f),
+        clamp(n.y, 0.0f, 1.0f),
+        pow(clamp(dot(n, normalize(float2(-0.65f, -0.76f))), 0.0f, 1.0f), 2.1f),
+        pow(clamp(dot(n, normalize(float2(0.65f, 0.76f))), 0.0f, 1.0f), 2.4f)
+    );
+    return n;
+}
+
+static inline float4 glass_glow_term(
+    uint kind, float inset, float fill_cov, float glow_spread, float glow_str,
+    float corner_boost, float4 dir, float3 hi_tint
+) {
+    float fresnel = exp(-inset / (glow_spread * 0.36f)) * fill_cov;
+    float dir_w = (kind == 3u)
+        ? (0.45f + 0.65f * dir.x)
+        : (0.72f + 0.28f * dir.x + 0.14f * dir.y + corner_boost * (0.25f * dir.z + 0.18f * dir.w));
+    float g_amt = fresnel * glow_str * dir_w;
+    return float4(hi_tint * g_amt, clamp(g_amt * 0.82f, 0.0f, 0.88f));
+}
+
 fragment QuadFOut quad_fs(
     QuadVOut in                    [[stage_in]],
     device const QuadInst *quads   [[buffer(0)]],
@@ -425,24 +464,13 @@ fragment QuadFOut quad_fs(
         float corner_boost = float(q.shadow.y);
         float wash = float(q.shadow.z);
 
-        // A C-infinity smooth two-sided outward normal inside the rounded rect (max_rad prevents midline steps on asymmetric radii).
-        float2 k = min(float2(max(max_rad * 1.25f, 12.0f)), max(half_sz * 0.85f, float2(2.0f)));
-        float2 d_pos = max(half_sz - p, float2(0.0f));
-        float2 d_neg = max(half_sz + p, float2(0.0f));
-        float2 raw_n = exp(-d_pos / k) - exp(-d_neg / k);
-        float2 n = raw_n / sqrt(dot(raw_n, raw_n) + 0.015f);
-        float top_light = clamp(-n.y, 0.0f, 1.0f);
-        float bot_bounce = clamp(n.y, 0.0f, 1.0f);
-        float diag_tl = pow(clamp(dot(n, normalize(float2(-0.65f, -0.76f))), 0.0f, 1.0f), 2.1f);
-        float diag_br = pow(clamp(dot(n, normalize(float2(0.65f, 0.76f))), 0.0f, 1.0f), 2.4f);
-
-        // The highlight takes the rim's hue at full brightness: white when the rim is neutral.
-        float3 hi_tint = float3(1.0f);
-        if (float(q.second_ink.w) > 0.0005f) {
-            float3 unpre = clamp(float3(q.second_ink.rgb) / max(float(q.second_ink.w), 0.0005f), float3(0.0f), float3(1.0f));
-            float mx = max(max(unpre.r, unpre.g), max(unpre.b, 0.001f));
-            hi_tint = unpre / mx;
-        }
+        float4 dir;
+        float2 n = glass_normal(p, half_sz, max_rad, dir);
+        float top_light = dir.x;
+        float bot_bounce = dir.y;
+        float diag_tl = dir.z;
+        float diag_br = dir.w;
+        float3 hi_tint = glass_hi_tint(q.second_ink);
 
         float ny = clamp((in.pt.y - q.rect.y) / max(q.rect.w, 1.0f), 0.0f, 1.0f);
         float4 out_col = float4(q.fill) * fill_cov;
@@ -452,12 +480,7 @@ fragment QuadFOut quad_fs(
             out_col.a = clamp(out_col.a + sheen * 0.4f, 0.0f, 1.0f);
         }
         if (glow_str > 0.0005f) {
-            float fresnel = exp(-inset / (glow_spread * 0.36f)) * fill_cov;
-            float dir_w = (q.kind == 3u)
-                ? (0.45f + 0.65f * top_light)
-                : (0.72f + 0.28f * top_light + 0.14f * bot_bounce + corner_boost * (0.25f * diag_tl + 0.18f * diag_br));
-            float g_amt = fresnel * glow_str * dir_w;
-            float4 gc = float4(hi_tint * g_amt, clamp(g_amt * 0.82f, 0.0f, 0.88f));
+            float4 gc = glass_glow_term(q.kind, inset, fill_cov, glow_spread, glow_str, corner_boost, dir, hi_tint);
             out_col = gc + out_col * (1.0f - gc.a);
         }
         float inner_cov = clamp(0.5f - (d + bw) / (2.0f * aa), 0.0f, 1.0f);
@@ -1166,10 +1189,73 @@ fragment float4 fs_scroll_vertical(
 // The blur under the panel, bent toward its centre within a few points of the rim the way a thick
 // pane refracts, its chroma scattered a little, with a soft frost lift toward the top and a thin
 // specular rim lit from above.
+// Evaluate a QUAD_GLASS surface's Fresnel edge glow (or full interior fill + wash + glow when
+// include_base is true) at pt, sharing quad_fs's exact math.
+static inline float4 glass_eval_at(constant QuadInst &q, float2 pt, float aa, bool include_base) {
+    float2 half_sz = q.rect.zw * 0.5f;
+    float2 p = pt - (q.rect.xy + half_sz);
+    float rad = quad_corner_radius(p, q.radii);
+    float max_rad = max(max(float(q.radii.x), float(q.radii.y)), max(float(q.radii.z), float(q.radii.w)));
+    float d = (q.flags & 2u) ? sdf_continuous(p, half_sz, rad) : sdf_rrect(p, half_sz, rad, (q.flags & 1u) != 0u);
+    float fill_cov = (max_rad <= 0.01f)
+        ? ((abs(p.x) <= half_sz.x && abs(p.y) <= half_sz.y) ? 1.0f : 0.0f)
+        : clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
+    if (fill_cov <= 0.0005f) return float4(0.0f);
+    float4 dir;
+    (void)glass_normal(p, half_sz, max_rad, dir);
+    float3 hi_tint = glass_hi_tint(q.second_ink);
+    float glow_str = float(q.border.z);
+    float4 gc = (glow_str > 0.0005f)
+        ? glass_glow_term(q.kind, max(-d, 0.0f), fill_cov, max(float(q.border.y), 1.0f),
+                          glow_str, float(q.shadow.y), dir, hi_tint)
+        : float4(0.0f);
+    if (!include_base) return gc;
+    float4 out_col = float4(q.fill) * fill_cov;
+    float wash = float(q.shadow.z);
+    if (wash > 0.0005f) {
+        float ny = clamp((pt.y - q.rect.y) / max(q.rect.w, 1.0f), 0.0f, 1.0f);
+        float sheen = exp(-ny * 5.2f) * wash * fill_cov;
+        out_col.rgb += hi_tint * sheen;
+        out_col.a = clamp(out_col.a + sheen * 0.4f, 0.0f, 1.0f);
+    }
+    if (glow_str > 0.0005f) out_col = gc + out_col * (1.0f - gc.a);
+    return out_col;
+}
+
+// Match fs_scroll_vertical's vertical kernel when removing edge glow from a sampled gutter texel.
+static inline float4 scroll_glow_vertical(constant QuadInst &q, constant FrostUniforms &f,
+                                          float2 pt, float aa, float tex_h) {
+    float t = scroll_depth(pt.y, f);
+    bool chrome = f.rect.w > 28.0f;
+    float radius_pt = chrome ? 14.0f * smoothstep(0.0f, 0.74f, t)
+                             : 8.0f * smoothstep(0.0f, 0.78f, t);
+    float px_per_pt = tex_h / max(f.viewport_pt.y, 1e-4f);
+    float radius = radius_pt * f.alpha * px_per_pt;
+    float4 sum = glass_eval_at(q, pt, aa, false);
+    if (radius <= 1.0f) return sum;
+    float lo_y = chrome ? 8.0f : (f.rect.y + 0.5f / px_per_pt);
+    float hi_y = max(lo_y, chrome ? (f.viewport_pt.y - 8.0f) : (f.rect.y + f.rect.w - 0.5f / px_per_pt));
+    float weight = 1.0f;
+    for (float i = 1.0f; i < radius; i += 2.0f) {
+        float2 x = float2(i, i + 1.0f) / radius;
+        float2 w = saturate(1.0f - x * x);
+        w *= w;
+        w *= w;
+        float pair = w.x + w.y;
+        float off_pt = (i + w.y / max(pair, 1e-8f)) / px_per_pt;
+        sum += pair * (glass_eval_at(q, float2(pt.x, clamp(pt.y + off_pt, lo_y, hi_y)), aa, false)
+                     + glass_eval_at(q, float2(pt.x, clamp(pt.y - off_pt, lo_y, hi_y)), aa, false));
+        weight += 2.0f * pair;
+    }
+    return sum / weight;
+}
+
 fragment FrostedFOut fs_frosted(
-    FrostedVOut in             [[stage_in]],
-    constant FrostUniforms &f  [[buffer(0)]],
-    texture2d<float> blurred   [[texture(0)]]
+    FrostedVOut in              [[stage_in]],
+    constant FrostUniforms &f   [[buffer(0)]],
+    constant QuadInst &glow_q   [[buffer(1)]],
+    constant float4 &glow_under [[buffer(2)]],
+    texture2d<float> blurred    [[texture(0)]]
 ) {
     float2 half_sz = f.rect.zw * 0.5f;
     float2 p = in.pt - (f.rect.xy + half_sz);
@@ -1212,6 +1298,23 @@ fragment FrostedFOut fs_frosted(
                                 : clamp(in.pt.y, f.rect.y + 0.5f, f.rect.y + f.rect.w - 0.5f);
         float2 gutter = float2(f.rect.x + min(5.0f, half_sz.x), gutter_y);
         float4 glass = blurred.sample(s, gutter / f.viewport_pt, level(0));
+        if (float(glow_q.border.z) > 0.0005f) {
+            // The left gutter sits inside the enclosing panel's Fresnel edge glow.
+            // Evaluate the exact panel glass at in.pt when the gutter is unobstructed
+            // (avoiding 8-bit sRGB subtraction noise on dark translucent panels), or
+            // remove the gutter's glow and re-apply it at in.pt when another layer sits there.
+            if (glow_under.w >= 0.0f) {
+                float4 surf = glass_eval_at(glow_q, in.pt, aa, true);
+                surf.rgb = max(surf.rgb + ign_dither(in.pos.xy) * surf.a, float3(0.0f));
+                glass = surf + glow_under * (1.0f - surf.a);
+            } else {
+                float4 gc_g = scroll_glow_vertical(glow_q, f, gutter, aa, float(blurred.get_height()));
+                float4 base = max(glass - gc_g, float4(0.0f)) / max(1.0f - gc_g.a, 1e-4f);
+                base.a = min(base.a, 1.0f);
+                float4 gc_p = glass_eval_at(glow_q, in.pt, aa, false);
+                glass = gc_p + base * (1.0f - gc_p.a);
+            }
+        }
         if (chrome) {
             float transmission = pow(1.0f - smoothstep(0.0f, 0.76f, t), 2.85f);
             float veil = (1.0f - transmission) * f.alpha;

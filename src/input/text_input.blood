@@ -448,6 +448,7 @@ priv fn app_sync_query_metrics(mut st: LauncherState, host: HostHandle) needs { 
 
 priv fn app_set_query_plain(mut st: LauncherState, text: str) {
     app_clear_query_preedit(mut st)
+    ArgRecallState.reset(mut st.input.arg_recall)
     st.query = text.clone()
     st.input.query_cursor = st.query.len()
     st.input.query_anchor = st.query.len()
@@ -497,6 +498,7 @@ priv fn app_commit_query_edit(
         sp_push_undo(mut st)
     }
     app_clear_query_preedit(mut st)
+    ArgRecallState.reset(mut st.input.arg_recall)
     st.query = ns
     st.input.query_cursor = nc
     st.input.query_anchor = na

@@ -88,6 +88,7 @@ priv fn root_has_staged_create_event(st: LauncherState) -> bool {
 /// Clear any staged Root argument chip.
 priv fn app_clear_staged_root_args(mut st: LauncherState) {
     st.input.active_arg = Option<StagedRootArg>.None
+    ArgRecallState.reset(mut st.input.arg_recall)
 }
 
 /// Stage inline argument input in Root (triggered by `⇥` or `Enter Argument`).
@@ -105,14 +106,16 @@ priv fn app_stage_root_arg(mut st: LauncherState, mut vs: LauncherViewState, hos
     app_refresh_results(mut st, mut vs, host)
 }
 
-priv fn app_launch_ext_argv(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, cmd: ExtCmd, argv: Vec<str>, cwd: str, sel: str, now_ns: u64) needs { AppServices, std.sys.Clock } {
+priv fn app_launch_ext_argv(mut st: LauncherState, mut vs: LauncherViewState, host: HostHandle, cmd: ExtCmd, argv: Vec<str>, cwd: str, sel: str, now_ns: u64) -> bool needs { AppServices, std.sys.Clock } {
     if !st.is_live() {
         app_set_toast(mut st, "Ran ${cmd.title}", now_ns)
+        false
     } else {
         let plan = app_bg_prepare_launch(mut st, host, cmd.mode, cmd.mode is ScriptMode.Paste)
         let mode_code = plan.mode_code | (if cmd.mode is ScriptMode.FullOutput { SCRIPT_COPY_BACK_BIT } else { 0 })
         let started = host_ext_run_argv(host, cmd.uri_key, argv, mode_code, ExtRunContext { stdin_text: "", cwd: cwd.clone(), selection: sel.clone(), app_path: cmd.app_path.clone() })
         app_bg_exec_finish(mut st, mut vs, host, cmd.title, plan, started, now_ns)
+        started
     }
 }
 
@@ -199,6 +202,7 @@ priv fn app_launch_ext_cmd_sel(
             } else if !st.is_live() {
                 app_set_toast(mut st, "Opened ${cmd.title}", now_ns)
             } else if host_open_ext_url(url) {
+                app_record_ext_arg(mut st, cmd, arg)
                 st.panel.reset_to_root_on_show = true
                 app_hide(mut st, host)
             } else {
@@ -212,14 +216,23 @@ priv fn app_launch_ext_cmd_sel(
                 return ()
             }
             let cwd = script_expand_cwd(cmd.cwd, st_user_home(st))
-            app_launch_ext_argv(mut st, mut vs, host, cmd, expanded, cwd, sel, now_ns)
+            if app_launch_ext_argv(mut st, mut vs, host, cmd, expanded, cwd, sel, now_ns) {
+                app_record_ext_arg(mut st, cmd, arg)
+            }
         }
         ExtExec.AppleScript { script } => {
             let osa_argv: Vec<str> = ["/usr/bin/osascript", "-e", ext_expand_applescript(script, subst)]
-            app_launch_ext_argv(mut st, mut vs, host, cmd, osa_argv, "", sel, now_ns)
+            if app_launch_ext_argv(mut st, mut vs, host, cmd, osa_argv, "", sel, now_ns) {
+                app_record_ext_arg(mut st, cmd, arg)
+            }
         }
-        ExtExec.Prompt { .. } => app_ai_launch(mut st, mut vs, host, cmd, arg, now_ns)
-        ExtExec.Wasm { command, no_view, inline } => if !inline { app_launch_wasm_plugin(mut st, mut vs, host, cmd, command, no_view, arg, selection_override, now_ns) }
+        ExtExec.Prompt { .. } => {
+            if st.overrides.opencode_enabled { app_record_ext_arg(mut st, cmd, arg) }
+            app_ai_launch(mut st, mut vs, host, cmd, arg, now_ns)
+        }
+        ExtExec.Wasm { command, no_view, inline } => if !inline && app_launch_wasm_plugin(mut st, mut vs, host, cmd, command, no_view, arg, selection_override, now_ns) {
+            app_record_ext_arg(mut st, cmd, arg)
+        }
         ExtExec.Menu => ()
     }
 }

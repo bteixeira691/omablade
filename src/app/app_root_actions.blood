@@ -450,13 +450,7 @@ priv fn app_exec_root_action(mut st: LauncherState, mut vs: LauncherViewState, h
             let ruri = st.rows[row_idx].uri_key.clone()
             let rtitle = st.rows[row_idx].title.clone()
             match action {
-                RowActionKind.ResetItemRanking => if ruri.len() > 0 && UsageStore.reset_item(mut st.catalog.usage, ruri) {
-                    save_usage_store(st.home, st.catalog.usage)
-                    app_refresh_results(mut st, mut vs, host)
-                    app_set_toast(mut st, "Reset ranking for $rtitle", now_ns)
-                } else {
-                    app_set_toast(mut st, "No learned ranking for $rtitle", now_ns)
-                }
+                RowActionKind.ResetItemRanking => app_reset_item_ranking(mut st, mut vs, host, ruri, rtitle, now_ns)
                 RowActionKind.ResetQueryRanking => {
                     let q_low = std.text.lower(std.text.trim(st.query))
                     if ruri.len() > 0 && UsageStore.reset_query(mut st.catalog.usage, ruri, q_low) {

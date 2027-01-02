@@ -237,3 +237,44 @@ test "new fourths, sixths, and Center Two Thirds map, rank in Root search, and r
         assert cmd_at(cmds, rows[0].cmd_id).action == act
     }
 }
+
+test "macOS Center uses the center frame op and keeps the main window restore slot intact" {
+    let head = "WINFRAME_V1\nPRIMARY\t900.00\nSCR\t0\t0.00\t0.00\t1440.00\t900.00\t0.00\t70.00\t1440.00\t805.00\t2.00\n"
+    let main_geom = win_geometry_parse_tsv("${head}TARGET\t2001\t101\t80.00\t90.00\t900.00\t600.00\t0\t0\tEditor\n") ?? WinGeometry.demo()
+    let dlg_geom = win_geometry_parse_tsv("${head}TARGET\t2001\t202\t120.00\t140.00\t320.00\t240.00\t0\t0\tEditor\t0\n") ?? WinGeometry.demo()
+    let big_dlg = win_geometry_parse_tsv("${head}TARGET\t2001\t203\t10.00\t30.00\t1600.00\t900.00\t0\t0\tEditor\t0\n") ?? WinGeometry.demo()
+    let host = HostHandle { raw: 0 }
+
+    provide { std.sys.Host, WindowsSimStore, AppTest } { provide { Windows.Sim, Clipboard.None, Apps.None } {
+        let st = test_launcher(ViewMode.Root, false)
+        st.platform = Platform.MacOS
+        app_apply_window_plan(mut st, host, WinCommand.LeftHalf, main_geom, 0.0, 1000)
+        app_apply_window_plan(mut st, host, WinCommand.Center, dlg_geom, 0.0, 2000)
+        assert WindowsSimControl.ops() == ["frame:101:2001", "move:202:2001"]
+
+        // Restoring the main window still returns its own original frame, not the dialog's.
+        let main_after = win_geometry_parse_tsv("${head}TARGET\t2001\t101\t0.00\t25.00\t720.00\t805.00\t0\t0\tEditor\n") ?? WinGeometry.demo()
+        match win_plan_command(mut st.live.win_layout, WinCommand.Restore, main_after, 0.0, 3000) {
+            WinPlan.SetFrame { rect, .. } => assert rect == ui.Rect.new(80.0, 90.0, 900.0, 600.0)
+            _ => assert false
+        }
+
+        // Fixed-size dialog larger than the visible display keeps its exact size on Center.
+        let big_layout = WindowLayoutState {}
+        match win_plan_command(mut big_layout, WinCommand.Center, big_dlg, 0.0, 4000) {
+            WinPlan.SetFrame { rect, .. } => assert rect.w == 1600.0 && rect.h == 900.0
+            _ => assert false
+        }
+
+        // Non-macOS Center continues using the regular set_frame op.
+        let st_win = test_launcher(ViewMode.Root, false)
+        st_win.platform = Platform.Windows
+        app_apply_window_plan(mut st_win, host, WinCommand.Center, dlg_geom, 0.0, 5000)
+        assert WindowsSimControl.ops() == ["frame:101:2001", "move:202:2001", "frame:202:2001"]
+    } }
+
+    provide { std.sys.Host } {
+        let h: str = std.sys.Fs.read_text("libs/switchblade_host/mac/window_target_mac.h")?
+        assert !h.contains("NSLog") && !h.contains("printf") && !h.contains("CGWindowListCreateImage")
+    }
+}
