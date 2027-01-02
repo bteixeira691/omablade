@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.bteixeira691.omablade",
   "name": "Omablade",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "author": "bteixeira691",
   "license": "MIT",
   "description": "Omarchy-first search launcher for Omarchy 4: apps, files, clipboard history, snippets, quicklinks, emoji, windows, calculations and browser search, plus every Omarchy menu action (themes, backgrounds, fonts, bar, power, snapshots, screen capture) with live guards and checkmarks. Follows your active Omarchy theme live. Adds a bar button, panel and service that self-install the verified launcher, menu pack, Hyprland shortcuts and Omarchy menu entry on first load; Super+Space stays Omarchy's menu.",
